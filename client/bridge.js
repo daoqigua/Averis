@@ -123,13 +123,15 @@
     Promise.resolve(t.launchPromise).then(waitSettled).then(function () {
       if (!active()) return;
       return collectArtifacts(t).then(function (a) {
+        if (t.terminal && t.terminal.completionStatus === 'TEAM_REVIEW_PENDING') return a;
         return checkPaperLanguage(a, t.req && t.req.config && t.req.config.lang).then(function (message) { t.languageCheck = message; return a; });
       }).then(function (a) {
         if (!active()) return;
         var r = t.terminal || {};
         var error = t.terminalFailed || !t.terminal || r.completionStatus === 'INCOMPLETE' || r.completionEligible === false;
-        t.status = error ? 'failed' : 'done';
-        if (cb) cb({ type: error ? 'error' : 'done', result: r, artifacts: a, artifactWarning: t.artifactWarning || '', languageCheck: t.languageCheck || '',
+        var review = !error && r.completionStatus === 'TEAM_REVIEW_PENDING';
+        t.status = error ? 'failed' : review ? 'stopped' : 'done';
+        if (cb) cb({ type: error ? 'error' : review ? 'team-review' : 'done', result: r, artifacts: a, artifactWarning: t.artifactWarning || '', languageCheck: t.languageCheck || '',
           text: error ? (r.message || r.error || '任务已结束，但未收到完成确认；已保留项目文件，请核对后继续。') : '' });
       });
     }).catch(function (e) {
@@ -219,17 +221,19 @@
       var task = state.tasks[liveTaskId];
       if (!task || task.status !== 'running') return;
       var t = ev && ev.type, p = (ev && ev.payload) || {};
+      if(p.projectPath && task.projectPath && p.projectPath.replace(/\\/g,'/').toLowerCase()!==task.projectPath.replace(/\\/g,'/').toLowerCase())return;
+      if(p.runId) {
+        if(task.runId && task.runId!==p.runId)return;
+        if(task.sequence!=null && p.sequence<=task.sequence)return;
+        task.runId=p.runId;task.sequence=p.sequence;
+      }
       // 文本输出 → 直接作为求解过程文字
       if (t === 'agent-block' && p.block_type === 'text' && p.op === 'delta' && p.content) {
         cb({ type: 'text', text: p.content }); return;
       }
-      // 工具调用 → 依据文件路径映射到 5 个阶段（复用内核阶段识别）
+      // 工具请求不等于业务阶段完成；尤其 Read PDF 不能被显示成“导出”。
       if (t === 'agent-block' && p.block_type === 'tool_use' && p.op === 'end') {
-        var stage = inferStage(p.meta && p.meta.input);
-        if (stage >= 0 && (task.stageIndex == null || stage >= task.stageIndex)) {
-          task.stageIndex = stage;
-          cb({ type: 'stage', index: stage, stage: STAGES[stage].id, label: STAGES[stage].label });
-        }
+        cb({type:'activity',toolName:p.meta && p.meta.toolName || '工具'});
         return;
       }
       // 新任务真正启动（内核 state running）才开门闩：此前到达的收尾事件一律视为幽灵
@@ -241,13 +245,14 @@
       }
       // 只接收 runner 的权威 done；system end 仅代表一个展示块结束。
       if (t === 'done' && state.liveArmed) { finishLive(p, false); return; }
+      if (t === 'state' && p.status === 'stopped' && p.completionStatus === 'TEAM_REVIEW_PENDING' && state.liveArmed) { finishLive(p, false); return; }
       if (t === 'state' && p.status === 'idle' && state.liveArmed) { finishLive(); return; }
       if (t === 'error' && p.message) { finishLive(p, true); return; }
       if (t === 'state' && p.status === 'error') { finishLive(p, true); return; }
     });
   }
 
-  // 从工具入参里嗅探文件路径，判断当前处于哪个阶段
+    // 兼容旧样例的路径分类器；真实运行展示不再据此宣称业务阶段。
   function inferStage(meta) {
     var s = JSON.stringify(meta || '');
     if (/xelatex|pandoc|word-export|编译/i.test(s) || /论文[\\/].*\.(pdf|docx)/i.test(s)) return 4;
@@ -261,9 +266,10 @@
 
   function submitLive(req, onProgress) {
     var id = 'task-live-' + (++state.seq);
+    var clientRunId = global.crypto && global.crypto.randomUUID ? global.crypto.randomUUID() : id+'-'+Date.now();
     liveTaskId = id;
     state.liveGen++; state.liveArmed = false;   // 新任务先关门闩，等 state running 再开
-    state.tasks[id] = { req: req, status: 'running', artifacts: [], projectPath: '' };
+    state.tasks[id] = { req: req, status: 'running', artifacts: [], projectPath: '', runId:clientRunId };
     bindLiveEvents(onProgress);
 
     var api = global.electronAPI;
@@ -283,7 +289,8 @@
     // 新题装配新工作区；续改必须复用选中的原任务，不重新装配模板。
     var ready = Promise.resolve();
     if (!projectPath && typeof api.prepareWorkspace === 'function') {
-      ready = Promise.resolve(api.prepareWorkspace()).then(function (r) {
+      var template = req.config && req.config.template;
+      ready = Promise.resolve(api.prepareWorkspace(template === '正大杯' || req.config && req.config.projectTitle ? { template: template,projectName:req.config && req.config.projectTitle } : undefined)).then(function (r) {
         if (!active()) return;
         if (r && r.assemblyError) throw new Error('工作区装配失败：' + r.assemblyError);
         if (!r || !r.workDir) throw new Error('未取得新任务工作目录');
@@ -301,7 +308,11 @@
         apiKey: apiConfig.apiKey || '',
         apiModel: apiConfig.apiModel || '',
         apiFormat: apiConfig.apiFormat || 'auto',
-        projectName: req.prompt.slice(0, 24),
+        useStoredConnection: apiConfig.useStoredConnection === true,
+        connectionRevision: apiConfig.connectionRevision,
+        discussionMode: req.discussionMode === true,
+        clientRunId: clientRunId,
+        projectName: req.config && req.config.projectTitle || req.prompt.slice(0, 24),
         _taskType: modifyMode ? 'modify' : 'solve',
         resumeExisting: resumeExisting,
         writingLang: req.config && (req.config.lang === 'English' || req.config.lang === 'en') ? 'en' : 'zh',

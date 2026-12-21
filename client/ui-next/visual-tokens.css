@@ -1,0 +1,406 @@
+/* Averis visual direction — Pure White / Agent Blue.
+   Local/offline system font stack only: no runtime remote font requests. */
+body.av-next {
+  --av-canvas: var(--av-custom-light-bg, #ffffff);
+  --av-bg: var(--av-canvas);
+  --av-surface: var(--av-canvas);
+  --av-surface-2: #f7f8fa;
+  --av-surface-raised: var(--av-canvas);
+  --av-border: #e6e8ec;
+  --av-border-strong: #cfd4dc;
+  --av-text: var(--av-custom-light-fg, #111111);
+  --av-muted: #454545;
+  --av-faint: #666666;
+  --av-blue: var(--av-custom-light-accent, #2563eb);
+  --av-blue-soft: #eef4ff;
+  --av-blue-deep: #1f3f7a;
+  --av-accent: #4f7fe8;
+  --av-mark-path-1: #2856b5;
+  --av-mark-path-2: #2563eb;
+  --av-green: #137c65;
+  --av-amber: #8a5a00;
+  --av-red: #b4232f;
+  --av-focus: #1a73e8;
+  --av-shadow: 0 8px 24px rgba(32, 33, 36, .08);
+  --av-font-ui: "Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --av-font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+  --av-font-code: "Cascadia Code", "Consolas", monospace;
+  font-family: var(--av-font-ui);
+  font-size: var(--av-font-size, 15px);
+  line-height: 1.6;
+}
+body.av-next[data-theme="dark"] {
+  --av-canvas: var(--av-custom-dark-bg, #0f1115);
+  --av-bg: var(--av-canvas);
+  --av-surface: #191b20;
+  --av-surface-2: #22252b;
+  --av-surface-raised: #292d34;
+  --av-border: #353a43;
+  --av-border-strong: #515862;
+  --av-text: var(--av-custom-dark-fg, #f1f3f4);
+  --av-muted: #bdc1c6;
+  --av-faint: #949aa3;
+  --av-blue: var(--av-custom-dark-accent, #8ab4f8);
+  --av-blue-soft: #202c3f;
+  --av-blue-deep: #b8d2ff;
+  --av-accent: #8ab4f8;
+  --av-mark-path-1: #b8d2ff;
+  --av-mark-path-2: #8ab4f8;
+  --av-green: #62c59b;
+  --av-amber: #f0bd62;
+  --av-red: #ff858a;
+  --av-focus: #8ab4f8;
+  --av-shadow: 0 16px 40px rgba(0, 0, 0, .3);
+}
+/* Pure-white is the default; all surfaces follow the selected local palette. */
+body.av-next {
+  --av-surface: var(--av-canvas);
+  --av-surface-raised: var(--av-canvas);
+  --av-surface-2: color-mix(in srgb,var(--av-canvas) 96%,var(--av-text));
+  --av-muted: color-mix(in srgb,var(--av-text) 86%,var(--av-canvas));
+  --av-faint: color-mix(in srgb,var(--av-text) 74%,var(--av-canvas));
+  --av-border: color-mix(in srgb,var(--av-text) 13%,var(--av-canvas));
+  --av-border-strong: color-mix(in srgb,var(--av-text) 27%,var(--av-canvas));
+  --av-blue-soft: color-mix(in srgb,var(--av-blue) 8%,var(--av-canvas));
+  --av-blue-deep: var(--av-blue);
+  --av-focus: var(--av-blue);
+  --av-accent: var(--av-blue);
+}
+body.av-next[data-theme="dark"] {
+  --av-surface: color-mix(in srgb,var(--av-canvas) 96%,var(--av-text));
+  --av-surface-2: color-mix(in srgb,var(--av-canvas) 92%,var(--av-text));
+  --av-surface-raised: var(--av-surface-2);
+  --av-muted: color-mix(in srgb,var(--av-text) 78%,var(--av-canvas));
+  --av-faint: color-mix(in srgb,var(--av-text) 70%,var(--av-canvas));
+  --av-border: color-mix(in srgb,var(--av-text) 15%,var(--av-canvas));
+  --av-border-strong: color-mix(in srgb,var(--av-text) 30%,var(--av-canvas));
+  --av-blue-soft: color-mix(in srgb,var(--av-blue) 12%,var(--av-canvas));
+  --av-blue-deep: var(--av-blue);
+  --av-focus: var(--av-blue);
+  --av-accent: var(--av-blue);
+}
+body.av-next[data-contrast="strong"] {
+  --av-muted: color-mix(in srgb,var(--av-text) 90%,var(--av-canvas));
+  --av-faint: var(--av-muted);
+  --av-border: color-mix(in srgb,var(--av-text) 40%,var(--av-canvas));
+  --av-border-strong: color-mix(in srgb,var(--av-text) 60%,var(--av-canvas));
+}
+body.av-next .av-main, body.av-next .av-body, body.av-next #avShell { background:var(--av-bg); }
+body.av-next .av-sidebar { background:var(--av-surface-2); }
+body.av-next button, body.av-next input, body.av-next select, body.av-next textarea { font-family:var(--av-font-ui); }
+body.av-next ::selection { background:var(--av-blue-soft); color:var(--av-text); }
+body.av-next .av-logo { display:grid; place-items:center; width:25px; height:25px; border-radius:8px; background:var(--av-blue-soft); color:var(--av-blue); }
+body.av-next .av-logo svg { width:20px; height:20px; }
+body.av-next .av-brand { font-family:var(--av-font-display); letter-spacing:.015em; }
+body.av-next .av-brand > span:last-child { font-weight:650; }
+body.av-next .av-title-project, body.av-next .av-model, body.av-next .av-project-template { color:var(--av-muted); }
+body.av-next .av-title-project { font-family:var(--av-font-display); font-weight:500; letter-spacing:.018em; }
+body.av-next .av-brand > span:last-child { font-size:calc(15px * var(--av-font-scale,1)); letter-spacing:.055em; font-weight:650; }
+body.av-next .av-primary { background:var(--av-blue); border-color:var(--av-blue); color:var(--av-on-accent,#fff); }
+body.av-next[data-theme="dark"] .av-primary { color:var(--av-on-accent,#101114); }
+body.av-next .av-status.running, body.av-next .av-project-status[data-status="running"] { color:var(--av-blue); }
+body.av-next .av-project.active { color:var(--av-blue-deep); background:var(--av-blue-soft); }
+body.av-next .av-project-status i, body.av-next .av-status i { background:var(--av-faint); }
+body.av-next .av-status.running i, body.av-next .av-project-status[data-status="running"] i { background:var(--av-accent); }
+body.av-next .av-msg .av-bubble { border-radius:12px; }
+body.av-next .av-msg.user .av-bubble { background:var(--av-blue-soft); color:var(--av-text); }
+body.av-next .av-welcome h1, body.av-next .av-page-head h1, body.av-next .av-chat-head h1 { font-family:var(--av-font-display); letter-spacing:-.015em; }
+body.av-next .av-welcome h1 { font-size:clamp(28px,3vw,34px); line-height:1.2; }
+body.av-next .av-welcome p { max-width:540px; font-size:calc(15px * var(--av-font-scale,1)); line-height:1.7; }
+body.av-next .av-thread, body.av-next .av-composer { width:min(810px,calc(100% - 48px)); }
+body.av-next .av-thread { padding-top:30px; }
+body.av-next .av-chat-template { color:var(--av-faint); }
+body.av-next .av-check p, body.av-next .av-project-status, body.av-next .av-empty-small { font-size:calc(12px * var(--av-font-scale,1)); }
+body.av-next button:focus-visible, body.av-next input:focus-visible,
+body.av-next textarea:focus-visible, body.av-next select:focus-visible { outline-color:var(--av-focus); }
+body.av-next .av-pulse { background:var(--av-accent); }
+body.av-next .av-inspector-ui { font-family:var(--av-font-ui); color:var(--av-text); --av-i-text:var(--av-text); --av-i-muted:var(--av-muted); --av-i-blue:var(--av-blue); --av-i-border:var(--av-border); --av-i-surface:var(--av-surface); --av-i-soft:var(--av-surface-2); }
+body.av-next .av-settings-ui { font-family:var(--av-font-ui); color:var(--av-text); }
+body.av-next .av-primary { color:var(--av-on-accent,#fff); }
+
+/* Consistent iOS-like interaction layer for the next workbench. */
+body.av-next button { -webkit-tap-highlight-color:transparent; transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .12s ease,opacity .16s ease; }
+body.av-next button:active:not(:disabled) { transform:scale(.985); }
+body.av-next .av-primary,body.av-next .av-ghost { min-height:40px; padding:9px 14px; border-radius:11px; font-weight:600; }
+body.av-next .av-primary { box-shadow:0 1px 2px color-mix(in srgb,var(--av-blue) 24%,transparent); }
+body.av-next .av-primary:hover { filter:none; box-shadow:0 3px 10px color-mix(in srgb,var(--av-blue) 26%,transparent); }
+body.av-next .av-ghost { border-color:var(--av-border-strong); }
+body.av-next .av-ghost:hover { color:var(--av-blue); border-color:color-mix(in srgb,var(--av-blue) 38%,var(--av-border)); background:var(--av-blue-soft); }
+body.av-next .av-icon { width:34px; height:34px; min-width:34px; border-radius:10px; }
+body.av-next .av-link { min-height:40px; padding:8px 14px; border-radius:10px; font-weight:550; }
+body.av-next .av-link:hover { background:var(--av-blue-soft); color:var(--av-blue-deep); }
+body.av-next .av-tabs button { min-height:40px; border-radius:10px 10px 0 0; }
+body.av-next .av-side-foot button,body.av-next .av-project { min-height:40px; border-radius:10px; }
+body.av-next button:disabled { cursor:not-allowed; }
+@media(prefers-reduced-motion:reduce) { body.av-next button { transition:none !important; } body.av-next button:active:not(:disabled) { transform:none; } }
+
+/* Ambient canvas and material tokens. These are local gradients, so glass remains useful even with an opaque window. */
+body.av-next {
+  --av-stage: #fafbfc;
+  --av-ambient-1: rgba(111, 164, 255, .06);
+  --av-ambient-2: rgba(186, 132, 255, .045);
+  --av-ambient-3: rgba(72, 207, 192, .035);
+  --av-glass-fill: rgba(255, 255, 255, .64);
+  --av-glass-fill-strong: rgba(255, 255, 255, .80);
+  --av-glass-border: rgba(255, 255, 255, .76);
+  --av-glass-highlight: rgba(255, 255, 255, .72);
+  --av-glass-shadow: 0 18px 48px rgba(33, 61, 103, .16), 0 2px 8px rgba(33, 61, 103, .08);
+  --av-material-blur: 20px;
+  --av-material-saturate: 145%;
+}
+body.av-next[data-theme="dark"] {
+  --av-stage: #151b26;
+  --av-ambient-1: rgba(48, 108, 220, .24);
+  --av-ambient-2: rgba(129, 78, 207, .17);
+  --av-ambient-3: rgba(31, 171, 165, .11);
+  --av-glass-fill: rgba(20, 29, 46, .70);
+  --av-glass-fill-strong: rgba(23, 33, 53, .84);
+  --av-glass-border: rgba(178, 204, 255, .24);
+  --av-glass-highlight: rgba(210, 226, 255, .18);
+  --av-glass-shadow: 0 22px 52px rgba(0, 0, 0, .34), 0 2px 10px rgba(0, 0, 0, .22);
+}
+/* Explicit material modes make the visual treatment predictable and accessible. */
+body.av-next[data-material="glass"] {
+  --av-material-blur: 24px;
+  --av-material-saturate: 155%;
+  --av-glass-fill: color-mix(in srgb,var(--av-surface) var(--av-material-alpha),transparent);
+}
+body.av-next[data-material="soft-glass"] {
+  --av-material-blur: 14px;
+  --av-material-saturate: 125%;
+  --av-glass-fill: color-mix(in srgb,var(--av-surface) var(--av-material-alpha),transparent);
+}
+body.av-next[data-theme="dark"][data-material="soft-glass"] {
+  --av-glass-fill: color-mix(in srgb,var(--av-surface) var(--av-material-alpha),transparent);
+}
+body.av-next[data-material="solid"], body.av-next[data-material="performance"] {
+  --av-material-blur: 0px;
+  --av-material-saturate: 100%;
+  --av-glass-fill: var(--av-surface);
+  --av-glass-fill-strong: var(--av-surface-raised);
+  --av-glass-border: var(--av-border);
+  --av-glass-highlight: transparent;
+  --av-glass-shadow: var(--av-shadow);
+}
+body.av-next[data-material="solid"] .av-main, body.av-next[data-material="performance"] .av-main {
+  --av-stage: var(--av-bg);
+}
+/* The stage stays atmospheric rather than becoming a white sheet behind chat. */
+body.av-next .av-main { background: var(--av-stage); }
+body.av-next .av-content { background: transparent; }
+
+/* Production workbench aligned with the isolated demo v2: neutral canvas, quiet navigation,
+   and one clearly bounded Composer card. These rules change presentation only. */
+body.av-next:not([data-theme="dark"]) {
+  --av-stage:var(--av-canvas);
+  --av-sidebar-bg:#f7f7f8;
+  --av-ambient-1:rgba(118,130,146,.018);
+  --av-ambient-2:rgba(137,143,153,.014);
+  --av-ambient-3:rgba(113,128,137,.012);
+}
+body.av-next[data-theme="dark"] { --av-sidebar-bg:var(--av-surface-2); }
+@media (min-width:861px) {
+  body.av-next .av-sidebar { width:208px; flex-basis:208px; background:var(--av-sidebar-bg,var(--av-surface-2)); }
+}
+body.av-next .av-new {
+  min-height:38px;
+  padding:7px 12px;
+  border:1px solid var(--av-border);
+  border-radius:8px;
+  background:var(--av-surface-2);
+  color:var(--av-text);
+  box-shadow:none;
+  font-weight:550;
+}
+body.av-next .av-new:hover:not(:disabled) {
+  border-color:var(--av-border-strong);
+  background:color-mix(in srgb,var(--av-text) 5%,var(--av-surface-2));
+  color:var(--av-text);
+  box-shadow:none;
+}
+body.av-next .av-project.active {
+  border-color:transparent;
+  background:color-mix(in srgb,var(--av-text) 5%,var(--av-surface-2));
+  color:var(--av-text);
+}
+body.av-next:not([data-theme="dark"]):not([data-native-material="mica"]) .av-main {
+  --av-stage:var(--av-canvas);
+  background:var(--av-canvas);
+}
+body.av-next .av-chat-head {
+  flex-basis:44px;
+  height:44px;
+  min-height:44px;
+  background:transparent;
+  border-bottom-color:color-mix(in srgb,var(--av-border) 72%,transparent);
+}
+body.av-next .av-thread { width:min(740px,calc(100% - 40px)); padding:22px 0 24px; }
+body.av-next .av-thread-empty {
+  width:min(620px,100%);
+  padding:18px 10px;
+  text-align:center;
+}
+body.av-next .av-thread-empty h2 {
+  max-width:560px;
+  margin:0 auto 8px;
+  font-size:clamp(20px,2.2vw,24px);
+  font-weight:550;
+  line-height:1.35;
+  letter-spacing:-.012em;
+}
+body.av-next .av-thread-empty p { max-width:480px; margin:0 auto; font-size:13px; line-height:1.6; }
+body.av-next .av-empty-actions { width:min(420px,100%); margin:14px auto 0; }
+body.av-next .av-empty-action { min-height:36px; padding:6px 8px; font-size:13px; }
+body.av-next .av-composer-wrap {
+  display:flex;
+  flex:none;
+  align-items:center;
+  padding:10px 20px 18px;
+  border-top:0;
+  background:var(--av-canvas);
+}
+body.av-next .av-composer {
+  width:min(740px,100%);
+  margin:0 auto;
+  border:1px solid var(--av-border);
+  border-radius:17px;
+  background:var(--av-surface);
+  box-shadow:0 3px 12px rgba(25,32,44,.055);
+}
+body.av-next .av-composer-context {
+  width:auto;
+  min-height:29px;
+  padding:3px 12px 0;
+  color:var(--av-muted);
+  font-size:11px;
+}
+body.av-next .av-composer-source {
+  padding:0;
+  border:0;
+  border-radius:0;
+  color:var(--av-faint);
+  background:transparent;
+}
+body.av-next .av-composer textarea { min-height:64px; max-height:190px; padding:8px 13px 7px; resize:none; overflow-y:hidden; outline:0; box-shadow:none; box-sizing:border-box; }
+body.av-next .av-composer-footer {
+  padding:4px 9px 7px;
+  border-top:1px solid color-mix(in srgb,var(--av-border) 68%,transparent);
+}
+body.av-next .av-composer:focus-within {
+  border-color:color-mix(in srgb,var(--av-blue) 48%,var(--av-border));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--av-blue) 12%,transparent);
+}
+body.av-next .av-welcome-center { width:min(740px,100%); justify-content:flex-end; padding:12px 0 clamp(20px,5vh,44px); }
+body.av-next .av-welcome-symbol { display:none; }
+body.av-next .av-welcome-composer { width:min(760px,100%); }
+body.av-next .av-welcome-composer .av-source-row {
+  gap:6px;
+  margin:0 10px 4px;
+}
+body.av-next .av-welcome-composer .av-file-actions {
+  gap:8px;
+  margin:0 7px;
+  border:0;
+  color:var(--av-faint);
+}
+body.av-next .av-welcome-composer .av-file-actions .av-ghost {
+  min-height:32px;
+  padding:5px 8px;
+  border-color:transparent;
+  background:transparent;
+}
+body.av-next .av-welcome-composer .av-file-actions .av-ghost:hover {
+  background:var(--av-blue-soft);
+}
+body.av-next .av-welcome-composer .av-files { margin:2px 10px 7px; }
+body.av-next .av-sr-only {
+  position:absolute;
+  width:1px;
+  height:1px;
+  padding:0;
+  margin:-1px;
+  overflow:hidden;
+  clip:rect(0,0,0,0);
+  white-space:nowrap;
+  border:0;
+}
+@media (max-width:860px) {
+  body.av-next .av-composer-wrap { padding:8px 12px max(12px,env(safe-area-inset-bottom)); }
+  body.av-next .av-composer-footer { align-items:center; flex-direction:row; }
+  body.av-next .av-composer-tools { flex-wrap:wrap; }
+  body.av-next .av-composer-actions { width:auto; justify-content:flex-end; }
+  body.av-next .av-composer-note { max-width:170px; white-space:nowrap; }
+  body.av-next .av-welcome-composer { width:100%; }
+}
+@media (prefers-reduced-transparency:reduce) {
+  body.av-next .av-composer { background:var(--av-surface); backdrop-filter:none; -webkit-backdrop-filter:none; }
+}
+@media (forced-colors:active) {
+  body.av-next .av-sidebar { background:Canvas; }
+  body.av-next .av-new,body.av-next .av-project.active { color:CanvasText; background:Canvas; border-color:CanvasText; }
+  body.av-next .av-thread-empty h2,body.av-next .av-thread-empty p { color:CanvasText; }
+  body.av-next .av-composer-wrap { background:Canvas; border-color:CanvasText; }
+  body.av-next .av-composer { color:CanvasText; background:Canvas; border-color:CanvasText; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
+  body.av-next .av-composer-footer { border-color:CanvasText; }
+}
+
+/* Antigravity-style adaptive composer: grow with content, no resize grip or nested focus frame. */
+body.av-next .av-welcome-composer,
+body.av-next .av-composer { overflow:hidden; }
+body.av-next .av-welcome-composer textarea {
+  min-height:54px;
+  max-height:160px;
+  resize:none!important;
+  overflow-y:hidden;
+  outline:0!important;
+  box-shadow:none!important;
+  box-sizing:border-box;
+  -webkit-appearance:none;
+  appearance:none;
+  field-sizing:content;
+}
+body.av-next .av-composer textarea {
+  min-height:64px;
+  max-height:190px;
+  resize:none!important;
+  overflow-y:hidden;
+  outline:0!important;
+  box-shadow:none!important;
+  box-sizing:border-box;
+  -webkit-appearance:none;
+  appearance:none;
+  field-sizing:content;
+}
+body.av-next .av-welcome-composer textarea::selection,
+body.av-next .av-composer textarea::selection { background:color-mix(in srgb,var(--av-blue) 24%,transparent); }
+
+/* Screenshot pass: the ready-project launch rows now sit directly above their Composer. */
+body.av-next .av-thread.av-thread-launch {
+  justify-content:flex-end;
+  padding-bottom:0;
+}
+body.av-next .av-thread-launch .av-thread-empty { margin:0 auto 10px; }
+body.av-next .av-thread-empty p { font-size:calc(14px * var(--av-font-scale,1)); }
+body.av-next .av-empty-action { font-size:calc(14px * var(--av-font-scale,1)); }
+body.av-next .av-suggestion-arrow {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:18px;
+  flex:none;
+  color:var(--av-faint);
+  font-size:16px;
+  line-height:1;
+  opacity:.5;
+  transition:opacity .12s ease;
+}
+body.av-next .av-empty-action:hover .av-suggestion-arrow,
+body.av-next .av-empty-action:focus-visible .av-suggestion-arrow,
+body.av-next .av-welcome-suggestion:hover .av-suggestion-arrow,
+body.av-next .av-welcome-suggestion:focus-visible .av-suggestion-arrow { opacity:.92; }
+@media (prefers-reduced-motion:reduce) {
+  body.av-next .av-suggestion-arrow { transition:none; }
+}
+@media (forced-colors:active) {
+  body.av-next .av-suggestion-arrow { color:CanvasText; opacity:1; }
+}

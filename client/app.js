@@ -94,18 +94,26 @@
 
   // ---------- 导航 ----------
   function switchView(v) {
-    $$('.rail-item[data-view]').forEach(function (b) { b.classList.toggle('active', b.dataset.view === v); });
+    $$('.rail-item[data-view], #navResources').forEach(function (b) {
+      var active = b.id === 'navResources' ? v === 'resources' : b.dataset.view === (v === 'models' ? 'me' : v === 'editor' ? 'workbench' : v);
+      b.classList.toggle('active', active);
+      if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
     $$('.view').forEach(function (s) { s.classList.toggle('active', s.id === 'view-' + v); });
     if (v === 'me') renderMeReal();   // 每次进入「我的」刷新真实用量
-    if (v === 'editor') edInit();     // 编辑器懒初始化（首次进入才连内核写作项目）
+    if (v === 'editor') {
+      edInit();
+      var current = selectedSession();
+      if (current && current.real && current.path && !sameProjectPath(current.path, edProject && edProject.path)) edAttachProject({ name:current.title,path:current.path });
+    }
     if (v === 'workbench') loadRealSessions(); // 回工作台刷新真实任务历史
   }
   $$('.rail-item[data-view]').forEach(function (btn) {
-    btn.addEventListener('click', function () { switchView(btn.dataset.view); });
+    btn.addEventListener('click', function () { switchView(btn.dataset.view==='me'?'models':btn.dataset.view); });
   });
   $('#btnAvatar').addEventListener('click', function () { switchView('me'); });
   $('#btnGoWorkbench').addEventListener('click', function () { switchView('workbench'); $('#chatInput').focus(); });
-  $('#btnHelp').addEventListener('click', function () { toast('Averis：粘贴赛题 → 自动求解 → 论文/代码/支撑材料，一屏完成。', { icon: 'spark' }); });
+  $('#btnHelp').addEventListener('click', function () { toast('Averis：新建项目 → 添加资料 → 对话处理 → 核对成果。资源库用于查找图表参考；设置用于管理模型连接。', { icon: 'info' }); });
   // 顶栏模型徽标：未配置时直接进入 API 配置，已配置时也作为快捷入口
   $('#topModelChip').addEventListener('click', function () { openApiSettings(); });
   $('#topModelChip').addEventListener('keydown', function (e) {
@@ -145,15 +153,16 @@
     { id: 's2', title: '多孔膜光反射性能优化', badge: '已完成', time: '昨天', icon: 'flask', demo: true },
     { id: 's3', title: '微电网电力协调调度', badge: '求解中', time: '2 天前', icon: 'bolt', run: true, demo: true }
   ];
-  var activeSessionId = 's1';
+  var activeSessionId = null;
   var sessionQuery = '';
 
   function renderSessions() {
+    if (window.AverisWorkspace) window.AverisWorkspace.refresh();
     var q = sessionQuery.trim().toLowerCase();
     var list = sessions.filter(function (s) { return !q || s.title.toLowerCase().indexOf(q) >= 0; });
     var box = $('#sessionList');
     if (!list.length) {
-      box.innerHTML = '<div class="session-empty">' + (q ? '没有匹配「' + esc(sessionQuery.trim()) + '」的会话' : '还没有会话<br>点上方「新任务」开始') + '</div>';
+      box.innerHTML = '<div class="session-empty">' + (q ? '没有匹配「' + esc(sessionQuery.trim()) + '」的项目' : '还没有项目<br>点上方「新建」开始') + '</div>';
       return;
     }
     // 桌面端（live）里这三条是内置样例：徽标统一标「演示」，不挂假的「求解中」动画
@@ -323,6 +332,11 @@
         if (step && index >= 0 && index <= 4 && index % 1 === 0 && label && desc) {
           push({ type: 'stage', index: index, label: label.textContent || '', desc: desc.textContent || '' });
         } else pushText(node.textContent || '');
+        return;
+      }
+      if (chatHasClass(node, 'wb-run-trace')) {
+        var summary = node.querySelector('summary');
+        if (summary) push({ type: 'paragraph', text: summary.textContent || '', tone: 'default' });
         return;
       }
       if (chatHasClass(node, 'agent-stream')) { push({ type: 'stream', text: node.textContent || '' }); return; }
@@ -571,17 +585,20 @@
     if (busy()) { toast('请先停止当前任务，再切换会话', { icon: 'info' }); return; }
     var s = sessions.find(function (x) { return x.id === id; });
     if (!s) return;
+    if (window.AverisWorkspace) window.AverisWorkspace.captureDraft();
     saveSessionView(undefined, true); activeSessionId = id; modeManual = false;
+    if(s.template)cfg.template=s.template;
     if (s.real && modes.indexOf(s.mode) >= 0) modeIdx = modes.indexOf(s.mode);
     switchView('workbench');
     $('#chatTitle').textContent = s.title; $('#topProjectChip').textContent = s.title;
     $('#chatFlow').innerHTML = s.chatHtml || '';
     if (!s.chatHtml) addTransientMsg(s.real
       ? '已选择原任务：' + esc(s.title) + '。输入修改要求即可在原项目继续处理；本次未加载历史对话，修改时会读取项目文件。'
-      : '这是演示会话；真实解题请点击「新任务」。');
+      : s.draftProject?'项目草稿已就绪，可以添加资料、讨论或提交本轮任务。':'这是演示会话；真实解题请点击「新任务」。');
     $('#stageBar').hidden = true;
     renderOutputs(s.artifacts || [], !!s.demo);
     $('#chatInput').value = ''; uploads = { problem: [], data: [] }; renderAttachments();
+    if (window.AverisWorkspace) window.AverisWorkspace.restoreDraft();
     renderSessions(); syncSend(); $('#chatInput').focus();
     if (s.real) {
       pending = true; syncSend();
@@ -619,14 +636,15 @@
         return (s.local || (s.real && s.id === activeSessionId)) && hide.indexOf(id) < 0;
       });
       var history = tasks.filter(function (t) {
-        return hide.indexOf(sessionIdForPath(t.path)) < 0 && t.started !== false && t.status !== '未启动';
+        return hide.indexOf(sessionIdForPath(t.path)) < 0 && (t.created || (t.started !== false && t.status !== '未启动'));
       }).map(function (t) {
         var id = sessionIdForPath(t.path);
         var existing = old.find(function (s) { return sameProjectPath(s.path, t.path); });
-        if (existing && local.indexOf(existing) >= 0) { existing.id = id; existing.path = t.path; return existing; }
+        if (existing && local.indexOf(existing) >= 0) { if(existing.real)existing.id = id; existing.path = t.path; return existing; }
         var m = String(t.dirName || '').match(/^(.+?)_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})/);
         return Object.assign({}, existing || {}, {
-          id: id, title: m ? m[1] : t.name, badge: t.status, real: true, path: t.path,
+          id: id, title: t.title || (m ? m[1] : t.name), badge: t.status, real: t.started!==false, path: t.path,
+          draftProject:t.started===false,preparedPath:t.started===false?t.path:null,template:t.template || (existing&&existing.template),
           time: m ? (m[3] + '-' + m[4] + ' ' + m[5] + ':' + m[6]) : '',
           icon: t.status === '已完成' ? 'chart' : (t.status === '进行中' ? 'bolt' : 'flask')
         });
@@ -638,17 +656,22 @@
     }).catch(function () {});
   }
   function openTaskInEditor(s) {
-    if (edDirty) { toast('编辑器有未保存的修改，请先保存，再打开其他项目', { icon: 'info' }); return; }
+    if (edDirty || edSavePending || edLoading || edCompiling || edWordBusy) { toast('请先保存并等待编辑器操作完成，再打开其他项目', { icon: 'info' }); return false; }
+    if (busy()) { toast('任务运行或收尾期间不能进入手动论文编辑，请结束当前任务后再试', { icon: 'info' }); return false; }
+    if (!s || typeof s.path !== 'string' || !s.path) { toast('当前项目没有可打开的本机路径', { icon: 'info' }); return false; }
+    edReturnToNext = true;
     switchView('editor');
     edInit();
-    edAttachProject({ name: s.title, path: s.path, texFile: null, pdfFile: null });
-    toast('已在编辑器打开：' + s.title, { icon: 'check' });
+    edAttachProject({ name: s.title || s.name || '项目', path: s.path, texFile: null, pdfFile: s.pdfFile || null, manualPaperEdit: !!s.manualPaperEdit });
+    toast(s.pdfFile ? '已打开只读 PDF 预览；如需手动修改，请创建或导入 LaTeX 源稿。' : '已打开论文编辑工作区；修改 LaTeX 源文件后可保存并重新编译。', { icon: 'check' });
+    return true;
   }
   loadRealSessions();
 
   // Ctrl+K 聚焦搜索
   document.addEventListener('keydown', function (e) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (document.body.classList.contains('av-next')) return;
       e.preventDefault(); switchView('workbench'); $('#sessionSearch').focus(); $('#sessionSearch').select();
     }
   });
@@ -672,6 +695,7 @@
         b.addEventListener('click', function () { uploads[b.dataset.kind].splice(+b.dataset.i, 1); renderAttachments(); });
       });
     });
+    if (typeof syncSend === 'function') syncSend();
   }
   function addFiles(fileList, kind) {
     var list = uploads[kind], n = 0, rejected = [];
@@ -749,11 +773,11 @@
     var selReal = !!(s && s.real && s.path);
     var intent = classifyPrompt(text);
     if (busy() || !text || intent === 'new') { row.hidden = true; return; }
-    var target = selReal ? s : latestRealSession();
+    var target = selReal ? s : null;
     var label = modes[intentModeIndex(intent)];
     if (!target) {
       pill.className = 'intent-pill warn';
-      pill.textContent = '还没有可修改的项目：先上传赛题并完成一次求解';
+      pill.textContent = '请先从左侧选择要修改的项目；不会自动修改最近项目';
       if (change) change.hidden = true;
       row.hidden = false;
       return;
@@ -897,6 +921,7 @@
 
   // ---------- 对话流 ----------
   function addMsg(who, html) {
+    var follow = chatNearEnd();
     var ws = $('#welcomeState'); if (ws) ws.style.display = 'none';
     var wrap = document.createElement('div');
     wrap.className = 'msg ' + who;
@@ -904,7 +929,7 @@
       '<div class="msg-body">' + (who === 'ai' ? '<div class="msg-label">Averis</div>' : '') +
       '<div class="msg-text">' + html + '</div></div>';
     $('#chatFlow').appendChild(wrap);
-    $('#chatFlow').scrollTop = $('#chatFlow').scrollHeight;
+    followChat(follow);
     return wrap;
   }
   var running = false;
@@ -913,9 +938,37 @@
   var currentTaskId = null;
   var demoTask = false;      // 本次提交是否为例题演示（不接模型）
   var outputsDemo = false;   // 当前产出清单是否为演示样例
+  function chatNearEnd() {
+    var flow = $('#chatFlow');
+    return !flow.clientHeight || flow.scrollHeight - flow.clientHeight - flow.scrollTop < 64;
+  }
+  function followChat(follow) {
+    var flow = $('#chatFlow');
+    if (follow) flow.scrollTop = flow.scrollHeight;
+    updateChatJump();
+  }
+  function updateChatJump() { $('#btnChatLatest').hidden = chatNearEnd(); }
+  function setChatStatus(text) {
+    $('#chatStatus').textContent = text;
+    $('#wbComposeStatus').textContent = text;
+  }
+  function logToolRequest(container, name) {
+    var trace = container.querySelector('.wb-run-trace');
+    if (!trace) {
+      container.innerHTML = '<details class="wb-run-trace"><summary></summary><ul></ul></details>';
+      trace = container.querySelector('.wb-run-trace');
+    }
+    var list = trace.querySelector('ul'), item = document.createElement('li');
+    item.textContent = name;
+    list.appendChild(item);
+    var count = Number(trace.dataset.count || 0) + 1;
+    trace.dataset.count = count;
+    if (list.children.length > 50) list.firstElementChild.remove();
+    trace.querySelector('summary').textContent = '工具请求 · ' + count + ' 次' + (count > 50 ? '（最近 50 次）' : '');
+  }
   function busy() { return running || pending || stopping || appClosing; }
   function syncSend() {
-    $('#btnSend').disabled = busy() || !$('#chatInput').value.trim();
+    $('#btnSend').disabled = busy() || (!$('#chatInput').value.trim() && !(uploads && (uploads.problem.length || uploads.data.length)));
     var s = selectedSession(), real = !!(s && s.real && s.path);
     $('#taskContext').hidden = !real;
     $('#taskPath').textContent = real ? s.path : '';
@@ -923,12 +976,17 @@
     $('#btnTaskEditor').disabled = busy() || !real;
     $('#btnTaskVersions').disabled = busy() || !real;
     $('#btnMode').disabled = busy() || !real;
+    $('#wbAction').disabled = busy();
+    $('#btnStop').disabled = stopping;
     $('#modeLabel').textContent = real ? ((modes && modes[modeIdx]) || '按要求修改') : '新题求解';
+    $('#btnMode').title = $('#modeLabel').textContent;
+    $('#btnMode').setAttribute('aria-label', '修改范围：' + $('#modeLabel').textContent);
     updateIntentChip();
   }
 
   function send(text, internal) {
     text = (text || '').trim();
+    if (!text && uploads && (uploads.problem.length || uploads.data.length)) text = '请检查本轮上传的材料，整理目标与缺失项，说明下一步。';
     if (!text || busy()) return;
     var selected = selectedSession();
     var modifying = !!(selected && selected.real && selected.path);
@@ -941,25 +999,14 @@
         $('#modeLabel').textContent = modes[modeIdx];
       }
     }
-    // 未选项目但明显是修改请求：自动选中最近的真实项目，再按修改模式提交
-    if (!internal && live && !demoTask && !modifying && intent !== 'new') {
-      var target = latestRealSession();
-      if (!target) { toast('还没有可修改的项目：请先上传赛题并完成一次求解', { icon: 'info' }); return; }
-      var savedUploads = uploads;
-      var idx2 = intentModeIndex(intent);
-      modeIdx = idx2 >= 0 ? idx2 : 0;
-      target.mode = modes[modeIdx];
-      modeManual = false;
-      Promise.resolve(activateSession(target.id)).then(function () {
-        if (activeSessionId !== target.id) return;
-        uploads = savedUploads; renderAttachments();
-        send(text, true);
-      }).catch(function (e) { toast('切换项目失败：' + ((e && e.message) || e), { icon: 'info' }); });
+    // 修改既有成果必须明确选择目标；新建的草稿可以先讨论或核对材料。
+    if (!internal && live && !demoTask && !modifying && !(selected && selected.draftProject) && intent !== 'new') {
+      toast('请先在左侧选择目标项目，再提交修改。输入和附件已保留。', { icon:'info' });
       return;
     }
-    if (!internal && live && !demoTask && !modifying) {
+    if (!internal && live && !demoTask && !modifying && !(window.AverisWorkspace && window.AverisWorkspace.discussion())) {
       var _hasProblem = uploads.problem.length > 0;
-      if (!_hasProblem && text.replace(/\s/g, '').length < 30) {
+      if (cfg.template !== '正大杯' && !_hasProblem && !uploads.data.length && text.replace(/\s/g, '').length < 30) {
         toast('请先点「题目」添加赛题文件；或粘贴至少 30 字的完整题面。「附件资料」是可选的数据文件。', { icon: 'info' });
         return;
       }
@@ -971,15 +1018,17 @@
 
   function startSend(text, resumeExisting) {
     if (appClosing) return;
+    if (window.AverisWorkspace) window.AverisWorkspace.clearDraft();
     $('#chatInput').value = ''; syncSend();
     var isDemo = demoTask || !live;
     var session = selectedSession();
+    if(isDemo && !session){session={id:'demo-'+Date.now(),title:'界面演示',demo:true,local:true};sessions.unshift(session);activeSessionId=session.id;}
     var existing = !!(!isDemo && session && session.real && session.path);
     var reusePrepared = !!(!isDemo && !existing && session && !session.real && session.preparedPath);
     resumeExisting = resumeExisting === true && existing;
     var modifying = existing && !resumeExisting;
     var failedContinuation = existing && !resumeExisting && ['失败', '待补齐', '已停止'].indexOf(session.badge) >= 0;
-    if (!isDemo && !existing && !reusePrepared) {
+    if (!isDemo && !existing && !reusePrepared && !(session && session.draftProject)) {
       saveSessionView(undefined, true);
       session = { id: 'pending-' + Date.now(), title: text.slice(0, 24), badge: '准备中',
         time: '刚刚', icon: 'bolt', run: true, local: true };
@@ -1011,13 +1060,16 @@
     if (isDemo) cfgChip += '<div><span class="attach-chip demo">' + svg('flask', 12) + ' 例题演示 · 不接模型</span></div>';
     else if (attNames.length) cfgChip += '<div><span class="attach-chip demo">' + svg('info', 12) + ' 文件将按「题目 / 附件资料」复制进 题目/ 与 数据/ 参与求解</span></div>';
     addMsg('user', esc(text) + att + cfgChip);
+    followChat(true);
     if (existing) saveSessionView(session, true);
     if (failedContinuation) addMsg('ai', '继续说明：将在原项目 ' + esc(session.path) + ' 继续未完成部分；本次会调用模型并消耗模型额度。若原模型会话不可用，将依据项目文件重建上下文。');
     uploads = { problem: [], data: [] }; renderAttachments();
 
     running = true; syncSend();
     $('#btnSend').hidden = true; $('#btnStop').hidden = false;
-    $('#chatStatus').textContent = modifying ? '修改中' : '求解中'; $('#chatStatus').classList.add('running');
+    var discussionMode = !!(window.AverisWorkspace && window.AverisWorkspace.discussion());
+    setChatStatus(isDemo ? '演示中' : discussionMode ? '讨论中' : modifying ? '修改中' : '求解中');
+    $('#chatStatus').classList.add('running');
     $('#chatFlow').setAttribute('aria-busy', 'true');
     $('#topProjectChip').textContent = existing ? session.title : text.slice(0, 14) + (text.length > 14 ? '…' : '');
     $('#chatTitle').textContent = existing ? session.title : text.slice(0, 24) + (text.length > 24 ? '…' : '');
@@ -1033,12 +1085,15 @@
       '。请严格按以上配置执行本次求解与论文写作。';
     // 演示流程不写真实目录：阶段解说里去掉 outDir，避免误导为已落盘
     var reqCfg = Object.assign({}, cfg, isDemo ? { outDir: '' } : {});
+    reqCfg.projectTitle=session.title;
     if (modifying) {
       cfgBlock = '[修改配置] 论文语言：' + cfg.lang + '。只修改用户指定内容，保留其余已有结果；论文语言适用于正文、摘要和图表，不要求对话改用该语言。';
       if (modeIdx === 1) cfgBlock += ' 本次范围仅论文内容与排版；不修改原始数据、求解代码或模型计算结果，若必须改动这些内容请先说明并停止。';
       if (modeIdx === 2) cfgBlock += ' 只重做用户明确指定的小问及其关联论文章节；未指明小问时先询问，不自行扩大到整题。';
     }
-    currentTaskId = (isDemo ? bridge.submitDemo : bridge.submit)({ prompt: text + '\n\n' + cfgBlock, mode: modes[modeIdx], projectPath: existing ? session.path : (reusePrepared ? session.preparedPath : ''), modifyMode: modifying, resumeExisting: resumeExisting, reusePrepared: reusePrepared, recentChat: recentChat, attachments: attNames, attachmentPaths: attPaths, attachmentKinds: attachmentKinds, config: reqCfg }, function (ev) {
+    currentTaskId = (isDemo ? bridge.submitDemo : bridge.submit)({ prompt: text + '\n\n' + cfgBlock, mode: modes[modeIdx], projectPath: existing ? session.path : (reusePrepared ? session.preparedPath : ''), modifyMode: modifying, resumeExisting: resumeExisting, reusePrepared: reusePrepared, discussionMode: discussionMode, recentChat: recentChat, attachments: attNames, attachmentPaths: attPaths, attachmentKinds: attachmentKinds, config: reqCfg }, function (ev) {
+      var follow = chatNearEnd();
+      if (window.AverisWorkspace) window.AverisWorkspace.onRunEvent(ev);
       if (ev.artifactWarning) { addMsg('ai', esc(ev.artifactWarning)); }
       if (ev.languageCheck) { addMsg('ai', esc(ev.languageCheck)); }
       if (ev.type === 'prepared' || ev.type === 'started') {
@@ -1048,10 +1103,10 @@
             taskStarted = true; session.real = true; session.preparedPath = null;
             session.id = sessionIdForPath(ev.projectPath);
             activeSessionId = session.id;
-          } else {
+          } else if(!existing) {
             session.real = false; session.preparedPath = ev.projectPath;
           }
-          session.lang = reqCfg.lang;
+          session.lang = reqCfg.lang;session.template=reqCfg.template;
           session.badge = ev.type === 'started' ? (modifying ? '修改中' : '求解中') : '准备中';
           renderSessions(); renderRecent(); syncSend();
           if (ev.type === 'started') saveSessionView(session, true);
@@ -1076,15 +1131,20 @@
         var streamEl = textEl.querySelector('.agent-stream');
         if (streamEl) streamEl.appendChild(document.createTextNode(ev.text));
         scheduleChatSave();
-        $('#chatFlow').scrollTop = $('#chatFlow').scrollHeight;
+      } else if(ev.type==='activity') {
+        if(!started){textEl.innerHTML='<div class="agent-stage"></div><div class="agent-stream"></div>';started=true;}
+        logToolRequest(textEl.querySelector('.agent-stage'), String(ev.toolName || '工具'));
+        scheduleChatSave();
       } else if (ev.type === 'settling') {
-        $('#chatStatus').textContent = '收尾未确认';
+        setChatStatus('收尾未确认');
         toast(ev.text, { icon: 'info' });
       } else if (ev.type === 'error') {
         textEl.innerHTML += '<p style="color:var(--err)"><strong>未完成：</strong>' + esc(String(ev.text)) + '</p>';
         if (!isDemo) {
+          $('#chatInput').value=text;
+          uploads={problem:attachedFiles.filter(function(a){return a.kind==='problem';}),data:attachedFiles.filter(function(a){return a.kind==='data';})};renderAttachments();
           session.run = false;
-          if (!taskStarted && session.preparedPath) {
+          if (!taskStarted && session.preparedPath && !existing) {
             session.real = false; session.badge = '启动失败';
             uploads = { problem: attachedFiles.filter(function (a) { return a.kind === 'problem'; }),
               data: attachedFiles.filter(function (a) { return a.kind === 'data'; }) };
@@ -1096,12 +1156,19 @@
           if (ev.artifacts) { session.artifacts = ev.artifacts; renderOutputs(ev.artifacts, false); }
         }
         finish();
+      } else if (ev.type === 'team-review') {
+        session.run = false;
+        session.badge = '待队员确认';
+        session.result = ev.result || {};
+        session.artifacts = ev.artifacts || [];
+        renderOutputs(session.artifacts, false);
+        finish(false);
       } else if (ev.type === 'done') {
         var demo = isDemo || ev.demo;
         var arts = (ev.artifacts && ev.artifacts.length) ? ev.artifacts : [];
         textEl.innerHTML += demo
-          ? '<p><strong style="color:var(--ok);display:inline-flex;align-items:center;gap:5px;vertical-align:middle">' + svg('check', 14) + ' 演示完成</strong>　以上为样例求解流程，右侧「产出文件」为演示清单：未生成真实文件，也未调用任何模型。</p>'
-          : '<p><strong style="color:var(--ok);display:inline-flex;align-items:center;gap:5px;vertical-align:middle">' + svg('check', 14) + ' 执行结束</strong>　' + (arts.length ? '产出文件已按实际生成列于右侧「产出文件」（点击可打开）。' : '未扫描到产出文件，请点「打开工作目录」核实。') + '</p>';
+          ? '<p><strong style="color:var(--ok);display:inline-flex;align-items:center;gap:5px;vertical-align:middle">' + svg('check', 14) + ' 演示完成</strong>　以上为样例求解流程，未生成真实文件，也未调用任何模型。</p>'
+          : '<p><strong style="color:var(--ok);display:inline-flex;align-items:center;gap:5px;vertical-align:middle">' + svg('check', 14) + ' 执行结束</strong>　' + (arts.length ? '实际生成的文件可在「成果」页面查看。' : '未扫描到产出文件，请打开项目工作目录核实。') + '</p>';
         if (!demo) {
           var result = ev.result || {};
           textEl.innerHTML += '<p><strong>结果待人工核查</strong>：执行结束不代表论文可直接提交。质量状态：' + esc(result.qualityStatus || 'UNKNOWN') +
@@ -1112,13 +1179,14 @@
         renderOutputs(arts, demo);
         finish(true);
         if (cfg.autoOpen) {
-          if (!demo && live && cfg.outDir) {
-            try { window.electronAPI.openInFinder(cfg.outDir); } catch (e) {}
+          if (!demo && live && session.path) {
+            try { window.electronAPI.openInFinder(session.path); } catch (e) {}
           } else {
             toast(demo ? '演示模式：无真实产出目录' : '求解完成，产出目录：' + (cfg.outDir || '默认工作区'), { icon: 'folder' });
           }
         }
       }
+      followChat(follow);
     });
   }
 
@@ -1131,7 +1199,7 @@
     running = false;
     demoTask = false;
     $('#btnSend').hidden = false; $('#btnStop').hidden = true;
-    $('#chatStatus').textContent = '就绪'; $('#chatStatus').classList.remove('running');
+    setChatStatus(session && session.badge || '就绪'); $('#chatStatus').classList.remove('running');
     $('#chatFlow').removeAttribute('aria-busy');
     if (completed) showStageBar(bridge.STAGES.length);
     currentTaskId = null;
@@ -1139,23 +1207,27 @@
   }
 
   $('#btnSend').addEventListener('click', function () { send($('#chatInput').value); });
+  $('#chatFlow').addEventListener('scroll', updateChatJump, { passive: true });
+  $('#btnChatLatest').addEventListener('click', function () { followChat(true); $('#chatInput').focus({ preventScroll: true }); });
 
   $('#btnStop').addEventListener('click', function () {
     if (stopping) return;
     var id = currentTaskId;
     stopping = true; syncSend();
-    $('#chatStatus').textContent = '停止中';
+    setChatStatus('停止中');
     Promise.resolve(id ? bridge.abort(id) : null).then(function () {
       stopping = false; currentTaskId = null;
+      if(window.AverisWorkspace)window.AverisWorkspace.onRunEvent({type:'stopped'});
       toast('已停止当前任务', { icon: 'info' }); finish();
     }).catch(function (e) {
       stopping = false; running = true; syncSend();
-      $('#chatStatus').textContent = '停止未确认';
+      setChatStatus('停止未确认');
       toast((e && e.message) || '停止未确认，请重试停止，不要启动新任务', { icon: 'info' });
     });
   });
   $('#chatInput').addEventListener('input', syncSend);
   $('#chatInput').addEventListener('keydown', function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(this.value); }
   });
   syncSend();
@@ -1164,9 +1236,11 @@
   var welcomeTemplate = $('#welcomeState').cloneNode(true);
   $('#btnNewTask').addEventListener('click', function () {
     if (busy()) { toast('请先停止当前任务，再新建任务', { icon: 'info' }); return; }
+    if (window.AverisWorkspace) window.AverisWorkspace.captureDraft();
     saveSessionView(undefined, true); activeSessionId = null; modeManual = false;
     uploads = { problem: [], data: [] }; renderAttachments();
     $('#chatInput').value = ''; renderSessions(); syncSend();
+    if (window.AverisWorkspace) window.AverisWorkspace.restoreDraft();
     var flow = $('#chatFlow');
     flow.innerHTML = '';
     var fresh = welcomeTemplate.cloneNode(true);
@@ -1265,14 +1339,7 @@
     }
     var s = selectedSession();
     if (!s || !s.real || !s.path) {
-      // 欢迎页的「修改论文 / 重做某一问」默认指向最近的真实项目；不自动发送，用户仍可核对。
-      s = sessions.filter(function (x) { return x.real && x.path; })[0];
-      if (!s) { toast('还没有可修改的项目：先上传赛题并完成一次求解', { icon: 'info' }); return; }
-      var activation = activateSession(s.id);
-      if (activeSessionId !== s.id) return;   // 激活被忙状态拒绝时不要继续改模式
-      // 等历史加载完成再改模式：避免把欢迎页/临时提示当成对话写回磁盘
-      Promise.resolve(activation).then(function () { applyQuickMode(s, action); });
-      return;
+      toast('请从项目列表选择目标项目后再修改。', {icon:'info'}); return;
     }
     applyQuickMode(s, action);
   }
@@ -1293,8 +1360,8 @@
   // ---------- 编辑器：LaTeX 工作台 ----------
   // exe：内核写作项目（真实磁盘文件 + TinyTeX 编译 + pandoc 导出 Word）；浏览器：内存演示样例，诚实标注。
   var edInited = false, edLive = false, edProject = null, edNodes = [], edActive = null;
-  var edDirty = false, edUndoStack = [], edRedoStack = [], edLastVal = '', edPdf = '', edCompiling = false, edWordBusy = false;
-  var edLastPushTs = 0, edEditTimer = null, edLineH = 0;
+  var edDirty = false, edUndoStack = [], edRedoStack = [], edLastVal = '', edPdf = '', edPdfStatus = 'none', edPdfRenderSeq = 0, edCanCompile = false, edCompiling = false, edWordBusy = false, edLoading = false;
+  var edLastPushTs = 0, edEditTimer = null, edLineH = 0, edReturnToNext = false;
   var edDemo = {
     '论文/摘要.tex': '\\begin{abstract}\n% 演示样例（数值仅示意，不代表真实计算结果）\n某酯化反应在 343–403 K、0.4–1.6 MPa 区间的 27 组饱和蒸气压实测值与 Antoine 方程的最大相对偏差为 3.1%，误差集中在高压段。本文先按温度分段标定参数，再用差分进化处理分段边界的连续性，27 组数据的最大相对偏差降至 1.4%。边界温度 ±5 K 扰动下，偏差变化不超过 0.3 个百分点。\n\n\\textbf{针对问题二：}……\n\\keywords{饱和蒸气压；Antoine 方程；分段标定；差分进化；灵敏度分析}\n\\end{abstract}',
     '论文/模型的建立与求解.tex': '\\section{模型的建立与求解}\n\\subsection{问题一}\n\\subsubsection{数据预处理}\n附件 27 组记录中，343 K 以下 4 组压力单位缺失，按量级判定为 kPa 并统一换算；403 K 处 1 组读数与相邻点偏离 18%，按三倍标准差准则剔除。处理后 23 组用于标定。\n\\subsubsection{模型建立}\n……\n\\subsection{问题二}\n……\n\\subsubsection{灵敏度分析}\n……',
@@ -1389,13 +1456,14 @@
     order.forEach(function (g) {
       html += '<div class="tree-folder">' + esc(g) + '</div>';
       groups[g].forEach(function (n) {
-        html += '<div class="tree-file' + (edActive && edActive.rel === n.rel ? ' active' : '') + '" data-rel="' + esc(n.rel) + '" role="button" tabindex="0">' + svg(FILE_ICON[n.type] || 'file', 15) + '<span class="tf-name">' + esc(n.name) + '</span></div>';
+        var selectedNode = edActive ? edActive.rel === n.rel : n.type === 'pdf' && edPdf === n.path;
+        html += '<div class="tree-file' + (selectedNode ? ' active' : '') + '" data-rel="' + esc(n.rel) + '" role="button" tabindex="0">' + svg(FILE_ICON[n.type] || 'file', 15) + '<span class="tf-name">' + esc(n.name) + '</span></div>';
       });
     });
-    if (!edNodes.length) html = '<div class="ol-empty">空项目：点「＋ 新建」创建第一个 .tex 文件。</div>';
+    if (!edNodes.length) html = '<div class="ol-empty">' + (edProject && edProject.manualPaperEdit ? '此项目没有 LaTeX 源文件。添加原始 .tex 源文件，或点「＋ 新建」开始一份新的可编译论文；PDF 本身不能还原成源文件。' : '空项目：点「＋ 新建」创建第一个 .tex 文件。') + '</div>';
     $('#fileTree').innerHTML = html;
     $$('.tree-file', $('#fileTree')).forEach(function (el) {
-      function go() { var n = edNodes.filter(function (x) { return x.rel === el.dataset.rel; })[0]; if (n) edOpen(n); }
+      function go() { var n = edNodes.filter(function (x) { return x.rel === el.dataset.rel; })[0]; if (n) { if (n.type === 'pdf') edOpenPdf(n); else edOpen(n); } }
       el.addEventListener('click', go);
       el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     });
@@ -1422,31 +1490,99 @@
   }
   function edPushUndo(prev) { edUndoStack.push(prev); if (edUndoStack.length > 200) edUndoStack.shift(); edRedoStack = []; }
   function edSyncDirty() { if (edLive && window.electronAPI && typeof window.electronAPI.setPaperDirty === 'function') { try { window.electronAPI.setPaperDirty(edDirty); } catch (e) {} } }
+  function edHasDocumentClass(content) { return /\\documentclass(?:\[[^\]]*\])?\s*\{/.test(String(content || '')); }
+  function edUpdateCompileAvailability() {
+    var textarea = $('#editorText'), compileButton = $('#edCompile');
+    edCanCompile = !!(edActive && edActive.type === 'tex' && textarea && edHasDocumentClass(textarea.value));
+    if (compileButton) {
+      compileButton.disabled = !edCanCompile || edLoading || edCompiling;
+      compileButton.title = edCanCompile ? '编译 Ctrl+B（本机 TinyTeX）' : '这是章节或文本文件；请打开含 \\documentclass 的论文主 .tex 文件';
+    }
+    return edCanCompile;
+  }
   function edAfterEdit() {
     edDirty = true; edPathLabel(); edSyncDirty();
+    edUpdateCompileAvailability();
+    if (edActive && edActive.type === 'tex' && edPdf && edPdfStatus !== 'stale') {
+      edPdfStatus = 'stale';
+      edRenderPdf();
+    }
     // gutter/outline 防抖：避免每键入全量重建（大文件 O(n) 卡顿）
     clearTimeout(edEditTimer);
     edEditTimer = setTimeout(function () { edGutter(); edOutline(); }, 120);
   }
   var edOpenSeq = 0, edSavePending = 0, edSavePromise = null;
+  function edChoosePdfForTex(node) {
+    var pdfs = edNodes.filter(function (x) { return x.type === 'pdf'; });
+    if (edProject && edProject.pdfFile) {
+      var explicit = String(edProject.pdfFile).replace(/\\/g, '/').toLowerCase();
+      var requested = pdfs.filter(function (x) { return x.rel.toLowerCase() === explicit; })[0];
+      if (requested) return requested;
+    }
+    if (node) {
+      var sibling = node.rel.replace(/\.tex$/i, '.pdf').toLowerCase();
+      var match = pdfs.filter(function (x) { return x.rel.toLowerCase() === sibling; })[0];
+      if (match) return match;
+    }
+    var pref = ['论文/论文.pdf', '论文/main.pdf', '论文.pdf', 'main.pdf'];
+    for (var i = 0; i < pref.length; i++) {
+      var match = pdfs.filter(function (x) { return x.rel.toLowerCase() === pref[i].toLowerCase(); })[0];
+      if (match) return match;
+    }
+    return null;
+  }
+  function edOpenPdf(node) {
+    if (!node || node.type !== 'pdf') return;
+    if (edCompiling) { toast('编译完成后再切换 PDF 预览', { icon: 'info' }); return; }
+    edPdf = node.path; edPdfStatus = edDirty && edActive?.type === 'tex' ? 'stale' : 'existing'; edRenderPdf();
+    edLog('已切换到 PDF 只读预览：' + node.rel);
+  }
   function edOpen(n, jumpLine) {
+    if (!n) return;
     if (edLive && /\.(docx|xlsx|xls|pdf|png|jpe?g|gif|zip|exe)$/i.test(n.name)) { toast('二进制文件不在代码编辑器中打开：' + n.rel, { icon: 'info' }); return; }
+    if (edLoading) { toast('请等待当前文件读取完成，再切换文件', { icon: 'info' }); return; }
+    if (edCompiling) { toast('编译期间不能切换编辑文件', { icon: 'info' }); return; }
     if (edDirty || edSavePending) { toast('请先保存当前修改并等待保存完成，再切换文件', { icon: 'info' }); return; }
-    var seq = ++edOpenSeq;
-    edActive = n; edDirty = false; edUndoStack = []; edRedoStack = []; edLastPushTs = 0; edSyncDirty();
+    var seq = ++edOpenSeq, textarea = $('#editorText'), compileButton = $('#edCompile');
+    edLoading = true;
+    if (textarea) textarea.disabled = true;
+    if (compileButton) { compileButton.disabled = true; compileButton.title = '正在读取文件…'; }
+    edSetStatus('run', '读取中');
     function fill(content) {
-      if (seq !== edOpenSeq) return;   // 丢弃慢响应：避免 A 的内容覆盖已切换到的 B
-      edLastVal = content; $('#editorText').value = content; $('#editorText').scrollTop = 0;
+      if (seq !== edOpenSeq) return;
+      edLoading = false;
+      if (textarea) textarea.disabled = false;
+      edActive = n; edDirty = false; edUndoStack = []; edRedoStack = []; edLastPushTs = 0; edSyncDirty();
+      edLastVal = content; textarea.value = content; textarea.scrollTop = 0;
+      edUpdateCompileAvailability();
       $('#edEmpty').hidden = true; $('#edCode').hidden = false;
+      var manualActions = $('#edManualActions'); if (manualActions) manualActions.hidden = true;
+      if (n.type === 'tex') {
+        var pdf = edChoosePdfForTex(n);
+        edPdf = pdf ? pdf.path : '';
+        edPdfStatus = pdf ? 'existing' : 'none';
+        if (edProject && edProject.pdfFile) edProject.pdfFile = null;
+        edRenderPdf();
+      }
+      edSetStatus('ready', edCanCompile ? '主文件已打开' : '章节 · 不可编译');
       edPathLabel(); edGutter(); edOutline(); edRenderTree();
       if (jumpLine != null) edJumpLine(jumpLine);
+    }
+    function fail(error) {
+      if (seq !== edOpenSeq) return;
+      edLoading = false;
+      if (textarea) textarea.disabled = false;
+      edUpdateCompileAvailability();
+      edSetStatus('err', '读取失败'); edPathLabel(); edRenderTree();
+      edLog('读取文件失败：' + (error || '未知错误'), 'lg-err');
+      toast('读取文件失败；未清空或覆盖当前内容。' + (error ? ' ' + error : ''), { icon: 'info' });
     }
     if (edLive) {
       window.electronAPI.readFileContent(n.path).then(function (r) {
         if (seq !== edOpenSeq) return;
-        if (!r || !r.success) { toast('读取失败：' + ((r && r.error) || '未知错误'), { icon: 'info' }); fill(''); return; }
-        fill(r.text != null ? r.text : (r.content || ''));
-      }).catch(function (e) { if (seq === edOpenSeq) { toast('读取异常：' + e.message, { icon: 'info' }); fill(''); } });
+        if (!r || !r.success || (r.text == null && r.content == null)) { fail((r && r.error) || '文件内容不可用'); return; }
+        fill(String(r.text != null ? r.text : r.content));
+      }).catch(function (e) { fail(e && e.message); });
     } else {
       var draft = null; try { draft = localStorage.getItem('averis.ed.draft.' + n.rel); } catch (e) {}
       fill(draft != null ? draft : (edDemo[n.rel] || ''));
@@ -1456,8 +1592,17 @@
     var node = edActive;   // 快照：回调只操作发起时的文件，保存途中切文件不串写/不清新文件 dirty
     if (!node) { if (!silent) toast('先打开一个文件再保存', { icon: 'info' }); return Promise.resolve(false); }
     var val = $('#editorText').value;
+    var needsPaperSnapshot = edDirty && /\.tex$/i.test(node.name || node.rel);
     edLastPushTs = 0;      // 保存强制结束 undo 合批
-    var run = function () { return window.electronAPI.writeFileContent(node.path, val); };
+    var run = async function () {
+      if (needsPaperSnapshot) {
+        if (typeof window.electronAPI.averisCreateRevision !== 'function') throw new Error('当前版本缺少论文修改前快照保护，未写入文件');
+        var snapshot = await window.electronAPI.averisCreateRevision(edProject && edProject.path, '手动编辑论文前自动快照');
+        if (!snapshot || !snapshot.success) throw new Error((snapshot && snapshot.error) || '论文修改前快照失败，未写入文件');
+        edLog('已创建修改前安全快照 ' + ((snapshot.revision && snapshot.revision.id) || ''), 'lg-ok');
+      }
+      return window.electronAPI.writeFileContent(node.path, val);
+    };
     var request = edSavePending++ ? Promise.resolve(edSavePromise).then(run) : Promise.resolve().then(run);
     var operation = request.then(function (r) {
       if (!r || !r.success) { toast('保存失败：' + ((r && r.error) || '未知错误'), { icon: 'info' }); edLog('保存失败：' + ((r && r.error) || ''), 'lg-err'); return false; }
@@ -1491,8 +1636,9 @@
   }
   function edResetAfterRestore(projectPath) {
     if (!sameEditorProject(projectPath)) return;
-    edOpenSeq++; edActive = null; edPdf = ''; edNodes = []; edProject = null;
+    edOpenSeq++; edActive = null; edPdf = ''; edPdfStatus = 'none'; edNodes = []; edProject = null;
     edDirty = false; edUndoStack = []; edRedoStack = []; edLastVal = '';
+    var compileButton = $('#edCompile'); if (compileButton) { compileButton.disabled = true; compileButton.title = '请先打开论文主 .tex 文件再编译'; }
     $('#editorText').value = ''; $('#edCode').hidden = true; $('#edEmpty').hidden = false;
     edRenderTree(); edRenderPdf(); edSyncDirty();
   }
@@ -1515,16 +1661,23 @@
     edUndoStack.push(ta.value); ta.value = edRedoStack.pop(); edLastVal = ta.value; edAfterEdit();
   }
   function edPdfFrame(src) { return '<iframe src="' + src + '" title="PDF 预览"></iframe>'; }
-  function edPdfSrc() {
-    // encodeURI 不转义 # 与 ?：路径含它们会截断 file URL，先手动百分号编码
-    var p = edPdf.replace(/\\/g, '/').replace(/#/g, '%23').replace(/\?/g, '%3F');
+  function edPdfSrc(filePath) {
+    var p = String(filePath || edPdf).replace(/\\/g, '/').replace(/#/g, '%23').replace(/\?/g, '%3F');
     return encodeURI('file:///' + p) + '#toolbar=0&navpanes=0&view=FitH&t=' + Date.now();
+  }
+  function edPdfStatusLabel() {
+    if (edPdfStatus === 'stale') return '源文件有未编译修改 · 显示最近一次成功的 PDF';
+    if (edPdfStatus === 'compiled') return '最近一次编译成功 · PDF 为只读预览';
+    return '项目已有 PDF · 只读预览；修改源文件后需重新编译';
+  }
+  function edPdfMarkup(filePath) {
+    return '<div class="ed-preview-stack"><div class="ed-preview-status">' + esc(edPdfStatusLabel()) + '</div>' + edPdfFrame(edPdfSrc(filePath)) + '</div>';
   }
   // 全屏预览：焦点存还 + Esc 关闭（统一 Esc 栈在下方注册）
   var edFullReturnFocus = null;
   function edOpenFull() {
     $('#edFullTitle').textContent = 'PDF 预览 · ' + edPdf.split(/[\\/]/).pop();
-    $('#edFullPane').innerHTML = edPdfFrame(edPdfSrc());
+    $('#edFullPane').innerHTML = edPdfMarkup(edPdf);
     edFullReturnFocus = document.activeElement;
     $('#edFull').hidden = false;
     var c = $('#edFullClose'); if (c) c.focus();
@@ -1535,45 +1688,48 @@
     edFullReturnFocus = null;
   }
   function edRenderPdf() {
-    var pane = $('#editorPreview');
+    var pane = $('#editorPreview'), seq = ++edPdfRenderSeq, filePath = edPdf;
     if (!edLive) { pane.innerHTML = '<div class="preview-empty"><span>' + svg('file', 30) + '</span>浏览器演示模式：编译与 PDF 预览<br>请在 Averis.exe 编辑器中体验</div>'; return; }
-    if (!edPdf) { pane.innerHTML = '<div class="preview-empty"><span>' + svg('file', 30) + '</span>编译后 PDF 将在此显示</div>'; return; }
-    window.electronAPI.checkPdfValid(edPdf).then(function (ok) {
+    if (!filePath) { pane.innerHTML = '<div class="preview-empty"><span>' + svg('file', 30) + '</span>编译后 PDF 将在此显示</div>'; return; }
+    window.electronAPI.checkPdfValid(filePath).then(function (ok) {
+      if (seq !== edPdfRenderSeq || filePath !== edPdf) return;
       if (!ok) { pane.innerHTML = '<div class="preview-empty"><span>' + svg('info', 30) + '</span>PDF 不完整（可能编译中断）<br>请重新编译后再预览</div>'; return; }
-      pane.innerHTML = edPdfFrame(edPdfSrc());
-      if (!$('#edFull').hidden) $('#edFullPane').innerHTML = edPdfFrame(edPdfSrc());
-    }).catch(function () { pane.innerHTML = edPdfFrame(edPdfSrc()); });
+      pane.innerHTML = edPdfMarkup(filePath);
+      if (!$('#edFull').hidden) $('#edFullPane').innerHTML = edPdfMarkup(filePath);
+    }).catch(function () { if (seq === edPdfRenderSeq && filePath === edPdf) pane.innerHTML = edPdfMarkup(filePath); });
   }
   function edCompile() {
-    if (edCompiling) return;
+    if (edCompiling || edLoading) return;
     if (!edLive) {
       edLogOpen(true); edLog('浏览器演示模式无法调用本机 TinyTeX：请打开 Averis.exe，在编辑器中编译真实项目。', 'lg-err');
       edSetStatus('na', '不可用'); toast('浏览器演示模式不支持编译，请使用 Averis.exe', { icon: 'info' }); return;
     }
-    if (!edActive || edActive.type !== 'tex') { toast('请先打开一个 .tex 文件再编译', { icon: 'info' }); return; }
-    edCompiling = true; $('#edCompile').classList.add('busy');
-    edSetStatus('run', '编译中'); edLogOpen(true);
-    var engine = $('#edEngine').value, single = $('#edSinglePass').checked;
-    var t0 = Date.now();
-    edLog('开始编译 · 引擎 ' + engine + (single ? ' · 单轮' : ' · 双轮') + ' · ' + edActive.rel);
-    var go = function () {
-      window.electronAPI.directCompile(edActive.path, edProject.path, single, engine).then(function (r) {
-        var sec = ((Date.now() - t0) / 1000).toFixed(1);
-        if (r && r.success) {
-          edPdf = r.pdfPath;
-          edLog('编译成功 · 耗时 ' + sec + 's · 生成 ' + r.pdfPath.split(/[\\/]/).pop(), 'lg-ok');
-          edSetStatus('ok', '成功'); edRenderPdf(); toast('编译成功，PDF 已更新到右侧预览', { icon: 'check' });
-        } else {
-          var err = (r && r.error) || '未知错误';
-          err.split('\n').slice(-40).forEach(function (ln) { edLog(ln, 'lg-err'); });
-          edLog('编译失败 · 耗时 ' + sec + 's', 'lg-err');
-          edSetStatus('err', '失败'); toast('编译失败：详见编译输出', { icon: 'info' });
-        }
-      }).catch(function (e) {
-        edLog('编译异常：' + e.message, 'lg-err'); edSetStatus('err', '失败');
-      }).then(function () { edCompiling = false; $('#edCompile').classList.remove('busy'); });
-    };
-    if (edDirty) edSave(true).then(function (ok) { if (ok === false) { edCompiling = false; $('#edCompile').classList.remove('busy'); edSetStatus('err', '失败'); toast('保存失败，已中止编译', { icon: 'info' }); return; } go(); }); else go();
+    if (!edUpdateCompileAvailability() || !edProject?.path) { toast('请先打开含 \\documentclass 的论文主 .tex 文件再编译', { icon: 'info' }); return; }
+    const source=edActive, project=edProject, sourcePath=source.path, projectPath=project.path;
+    const textarea=$('#editorText'), compileButton=$('#edCompile');
+    edCompiling=true;
+    if(compileButton){compileButton.classList.add('busy');compileButton.disabled=true;}
+    if(textarea)textarea.disabled=true;
+    edSetStatus('run','编译中');edLogOpen(true);
+    const engine=$('#edEngine').value,single=$('#edSinglePass').checked,t0=Date.now();
+    edLog('开始编译 · 引擎 '+engine+(single?' · 单轮':' · 双轮')+' · '+source.rel);
+    const finish=()=>{edCompiling=false;if(textarea)textarea.disabled=false;if(compileButton)compileButton.classList.remove('busy');edUpdateCompileAvailability();};
+    const markStale=()=>{if(edPdf){edPdfStatus='stale';edRenderPdf();}};
+    const go=()=>window.electronAPI.directCompile(sourcePath,projectPath,single,engine).then(r=>{
+      const sec=((Date.now()-t0)/1000).toFixed(1);
+      if(edProject!==project||edActive!==source){edLog('编译结果已到达，但编辑上下文已改变；未切换当前预览。','lg-err');return;}
+      if(r&&r.success&&typeof r.pdfPath==='string'&&r.pdfPath){
+        edPdf=r.pdfPath;edPdfStatus='compiled';
+        edLog('编译成功 · 耗时 '+sec+'s · 生成 '+r.pdfPath.split(/[\\/]/).pop(),'lg-ok');
+        edSetStatus('ok','成功');edRenderPdf();toast('编译成功，PDF 已更新到右侧预览',{icon:'check'});
+      }else{
+        const err=(r&&r.error)||'编译未返回有效 PDF';err.split(/\r?\n/).slice(-40).forEach(ln=>edLog(ln,'lg-err'));
+        edLog('编译失败 · 耗时 '+sec+'s；保留上次成功的预览。','lg-err');edSetStatus('err','失败');markStale();
+        toast('编译失败：保留上次成功的 PDF，详见编译输出',{icon:'info'});
+      }
+    }).catch(e=>{edLog('编译异常：'+e.message+'；保留上次成功的预览。','lg-err');edSetStatus('err','失败');markStale();}).finally(finish);
+    if(edDirty)edSave(true).then(ok=>{if(ok===false){edSetStatus('err','失败');edLog('源码保存失败，已中止编译；PDF 未改变。','lg-err');finish();toast('保存失败，已中止编译',{icon:'info'});return;}go();}).catch(e=>{edSetStatus('err','失败');edLog('源码保存异常：'+e.message+'；已中止编译。','lg-err');finish();});
+    else go();
   }
   function edExportWord() {
     if (edWordBusy) return;
@@ -1594,62 +1750,124 @@
     if (edDirty) edSave(true).then(function (ok) { if (ok === false) { edWordBusy = false; edSetStatus('err', '失败'); toast('保存失败，已中止导出', { icon: 'info' }); return; } go(); }); else go();
   }
   function edNewFile() {
+    if (edLoading || edCompiling || edWordBusy || edSavePending) { toast('请等待当前编辑器操作结束后再新建文件', { icon: 'info' }); return; }
     var name = ($('#edNewName').value || '').trim().replace(/[<>:"/\\|?*]/g, '_');
     if (!name) { toast('请输入文件名', { icon: 'info' }); return; }
     if (name.indexOf('.') < 0) name += '.tex';
     var rel = '论文/' + name;
-    if (edNodes.some(function (n) { return n.rel === rel; })) { toast('已存在同名文件：' + rel + '（未覆盖）', { icon: 'info' }); return; }
-    var skeleton = '\\section{' + name.replace(/\.[^.]+$/, '') + '}\n\n';
+    if (edNodes.some(function (n) { return n.rel.toLowerCase() === rel.toLowerCase(); })) { toast('已存在同名文件：' + rel + '（未覆盖）', { icon: 'info' }); return; }
+    var firstManualSource = !!(edProject && edProject.manualPaperEdit) && !edNodes.some(function (n) { return n.type === 'tex'; }) && /\.tex$/i.test(name);
+    var skeleton = firstManualSource
+      ? '\\documentclass[UTF8,12pt]{ctexart}\n\\usepackage[a4paper,margin=2.5cm]{geometry}\n\\usepackage{graphicx}\n\\usepackage{booktabs}\n\\title{论文标题}\n\\author{}\n\\date{\\today}\n\\begin{document}\n\\maketitle\n\\begin{abstract}\n请在此填写摘要。\n\\end{abstract}\n\\section{引言}\n请在此开始撰写。\n\\end{document}\n'
+      : '\\section{' + name.replace(/\.[^.]+$/, '') + '}\n\n';
     $('#edNewPop').hidden = true; $('#edNewName').value = '';
     if (edLive) {
-      var dir = edProject.path + '\\论文';
-      var target = dir + '\\' + name;
-      window.electronAPI.pathExists(target).then(function (exists) {
-        if (exists) { toast('已存在同名文件：' + rel + '（未覆盖）', { icon: 'info' }); return null; }
-        return window.electronAPI.createFolder(dir).then(function () {
-          return window.electronAPI.writeFileContent(target, skeleton);
-        }).then(function (r) {
-          if (!r || !r.success) { toast('新建失败：' + ((r && r.error) || ''), { icon: 'info' }); return; }
-          edLog('新建文件 ' + rel, 'lg-ok'); edRefreshTree();
-          edOpen({ rel: rel, path: target, name: name, type: edType(name), dir: '论文' });
-          toast('已创建 ' + rel, { icon: 'check' });
-        });
-      }).catch(function (e) { toast('新建失败：' + e.message, { icon: 'info' }); edLog('新建异常：' + e.message, 'lg-err'); });
+      var project = edProject, dir = project.path + '\\论文', target = dir + '\\' + name;
+      edLoading = true;
+      var createFile = async function () {
+        if (firstManualSource) {
+          if (typeof window.electronAPI.averisCreateRevision !== 'function') throw new Error('当前版本没有项目快照保护，未创建 LaTeX 源文件');
+          var before = await window.electronAPI.averisCreateRevision(project.path, '创建论文源文件前自动快照');
+          if (!before || !before.success) throw new Error((before && before.error) || '创建前快照失败，未写入源文件');
+          edLog('已创建新建论文前安全快照 ' + ((before.revision && before.revision.id) || ''), 'lg-ok');
+        }
+        if (edProject !== project) throw new Error('当前项目已切换，未创建文件');
+        if (await window.electronAPI.pathExists(target)) throw new Error('已存在同名文件：' + rel + '（未覆盖）');
+        await window.electronAPI.createFolder(dir);
+        var result = await window.electronAPI.writeFileContent(target, skeleton);
+        if (!result || !result.success) throw new Error((result && result.error) || '写入失败');
+        return {rel:rel,target:target};
+      };
+      createFile().then(function(created) {
+        if (!created || edProject !== project) { edLoading=false; return; }
+        edLoading=false;
+        edLog('新建文件 ' + created.rel, 'lg-ok'); edRefreshTree();
+        var manualActions = $('#edManualActions'); if (manualActions) manualActions.hidden = true;
+        if (firstManualSource) project.pdfFile=null;
+        edOpen({ rel:created.rel, path:created.target, name:name, type:edType(name), dir:'论文' });
+        toast(firstManualSource ? '已创建完整 LaTeX 论文稿，可编辑后保存并编译。' : '已创建 ' + created.rel, { icon:'check' });
+      }).catch(function(e) { edLoading=false; if(edProject===project){toast('新建失败：'+e.message,{icon:'info'});edLog('新建异常：'+e.message,'lg-err');} });
     } else {
       edDemo[rel] = skeleton;
-      edNodes.push({ rel: rel, path: 'demo:' + rel, name: name, type: edType(name), dir: '论文' });
+      edNodes.push({ rel:rel, path:'demo:'+rel, name:name, type:edType(name), dir:'论文' });
       edRenderTree(); edOpen(edNodes[edNodes.length - 1]);
-      toast('演示新建：' + rel + '（内存样例）', { icon: 'check' });
+      toast('演示新建：' + rel + '（内存样例）', { icon:'check' });
     }
   }
   function edAttachProject(p) {
-    if (edDirty) { toast('请先保存当前编辑内容，再切换项目', { icon: 'info' }); return; }
-    edOpenSeq++; edActive = null; edPdf = null; edNodes = [];
+    if (edDirty || edSavePending || edLoading || edCompiling || edWordBusy) { toast('请先保存并等待编辑器操作完成，再切换项目', { icon: 'info' }); return; }
+    edOpenSeq++; edActive = null; edPdf = null; edPdfStatus = 'none'; edNodes = [];
+    var manualActions = $('#edManualActions'); if (manualActions) manualActions.hidden = true;
+    var compileButton = $('#edCompile'); if (compileButton) { compileButton.disabled = true; compileButton.title = '请先打开论文主 .tex 文件再编译'; }
+    var emptyText = $('#edEmpty p'); if (emptyText) emptyText.textContent = p.manualPaperEdit ? '正在检查项目中的 LaTeX 源文件与 PDF…' : '从左侧新建或选择任务，然后打开 .tex 文件';
+    edCanCompile = false;
     $('#editorText').value = ''; $('#edCode').hidden = true; $('#edEmpty').hidden = false;
     edRenderTree(); edRenderPdf();
-    edProject = p; edLog('打开写作项目：' + p.name, 'lg-ok');
+    edProject = p; var paperProjectName=$('#edPaperProjectName'); if(paperProjectName) paperProjectName.textContent=p.name||'当前项目'; edLog('打开写作项目：' + p.name, 'lg-ok');
     edRefreshTree().then(function () {
       if (edProject !== p) return;
+      var texNodes = edNodes.filter(function (x) { return x.type === 'tex'; });
       var node = null;
+      function findTex(rel) { var target = String(rel || '').replace(/\\/g, '/').toLowerCase(); return texNodes.filter(function (x) { return x.rel.toLowerCase() === target; })[0] || null; }
       if (p.texFile) {
-        var rel = p.texFile.replace(/\\/g, '/');
-        node = { rel: rel, path: p.path + '\\' + p.texFile, name: rel.split('/').pop(), type: 'tex', dir: rel.indexOf('/') >= 0 ? rel.slice(0, rel.lastIndexOf('/')) : '' };
+        node = findTex(p.texFile);
+        if (!node) edLog('指定的 LaTeX 源文件不存在：' + p.texFile, 'lg-err');
       } else {
-        // 同步来的项目可能只有 论文/ 章节而无根主文件：按优先级挑一个 .tex 打开
         var pref = ['论文/论文.tex', '论文/main.tex', '论文.tex', 'main.tex'];
-        for (var i = 0; i < pref.length && !node; i++) node = edNodes.filter(function (x) { return x.rel === pref[i]; })[0] || null;
-        if (!node) node = edNodes.filter(function (x) { return x.type === 'tex'; })[0] || null;
-        if (node) edLog('项目根目录无主 .tex，已打开 ' + node.rel + '（章节文件单独编译可能缺少导言区）');
-        else edLog('项目内没有 .tex 文件：点「＋ 新建」创建第一个文件');
+        for (var i = 0; i < pref.length && !node; i++) node = findTex(pref[i]);
+        if (!node) {
+          var rootTex = texNodes.filter(function (x) { return !x.dir; });
+          if (rootTex.length === 1) node = rootTex[0];
+        }
       }
-      if (node) edOpen(node);
-      if (p.pdfFile) { edPdf = p.path + '\\' + p.pdfFile; edRenderPdf(); }
+      var pdfNode = null, projectPdfs = edNodes.filter(function (x) { return x.type === 'pdf'; });
+      if (p.pdfFile) {
+        var requestedPdf = p.pdfFile.replace(/\\/g, '/').toLowerCase();
+        pdfNode = edNodes.filter(function (x) { return x.type === 'pdf' && x.rel.toLowerCase() === requestedPdf; })[0] || null;
+      }
+      if (!edPdf && node) {
+        var sibling = node.rel.replace(/\.tex$/i, '.pdf').toLowerCase();
+        pdfNode = edNodes.filter(function (x) { return x.type === 'pdf' && x.rel.toLowerCase() === sibling; })[0] || null;
+      }
+      if (!pdfNode && !edPdf) {
+        var pdfPref = ['论文/论文.pdf', '论文/main.pdf', '论文.pdf', 'main.pdf'];
+        for (var j = 0; j < pdfPref.length && !pdfNode; j++) pdfNode = edNodes.filter(function (x) { return x.type === 'pdf' && x.rel.toLowerCase() === pdfPref[j].toLowerCase(); })[0] || null;
+        if (!pdfNode && projectPdfs.length === 1) pdfNode = projectPdfs[0];
+      }
+      if (pdfNode) { edPdf = pdfNode.path; edPdfStatus = 'existing'; }
+
+      if (node) {
+        edOpen(node);
+        if (p.manualPaperEdit) edLog('已打开 LaTeX 源文件：' + node.rel + '。编辑后保存，再点击编译更新 PDF。', 'lg-ok');
+      } else if (p.manualPaperEdit) {
+        var manualActions = $('#edManualActions'), createButton = $('#edManualCreateTex'), manualHelp = $('#edManualHelp');
+        if (manualActions) manualActions.hidden = texNodes.length > 0;
+         var importButton = $('#edManualImportTex'); if(importButton) importButton.hidden = texNodes.length > 0;
+        if (createButton) createButton.textContent = edPdf ? '另起一份可编辑论文草稿' : '新建可编译论文草稿';
+        if (manualHelp) manualHelp.textContent = edPdf
+          ? '现有 PDF 保持只读；新建的是独立 LaTeX 稿，不会从 PDF 自动转换或覆盖原文件。'
+          : '将创建独立、可编译的 LaTeX 论文主文件；不会覆盖现有文件。';
+        var message = texNodes.length
+          ? (edPdf ? '检测到 LaTeX 文件与 PDF，但无法确认哪个 .tex 是论文主文件。请选择主源文件；右侧 PDF 是现存只读预览。' : '检测到 LaTeX 文件，但无法确认哪一个是论文主文件。请从左侧选择真正的主 .tex 文件；章节文件通常不能单独编译。')
+          : projectPdfs.length > 1 && !edPdf
+            ? '项目包含多个 PDF。请从左侧选择要预览的文件；PDF 只读。手动改稿仍需要原始 .tex 源文件。'
+            : edPdf
+              ? '当前项目只有 PDF：右侧预览为只读。要手动修改论文，请导入原始 .tex 源文件；PDF 无法还原为 LaTeX。'
+              : '当前项目没有 LaTeX 源文件或 PDF。请先导入原始 .tex 源文件；若没有原稿，可创建新的空白 LaTeX 文档，但不会从 PDF 自动恢复正文。';
+        var emptyText = $('#edEmpty p'); if (emptyText) emptyText.textContent = message;
+        edLog(message, edPdf ? 'lg-ok' : 'lg-err');
+        if (!texNodes.length && edPdf) toast('当前只有只读 PDF。手动改稿需要原始 .tex 源文件。', { icon: 'info' });
+        else if (texNodes.length) toast('请选择论文主 .tex 文件；章节文件不能自动判断主文档。', { icon: 'info' });
+      }
+      if (edPdf) edRenderPdf();
     });
   }
   function edInit() {
     if (edInited) return; edInited = true;
     edLive = bridge.isLive();
-    $$('[data-ico]').forEach(function (el) { el.innerHTML = svg(el.dataset.ico, +(el.dataset.icoSize || 15)); });
+    $('#edCompile').disabled = true;
+    $('#edCompile').title = '请先打开论文主 .tex 文件再编译';
+    $('[data-ico]').forEach(function (el) { el.insertAdjacentHTML('afterbegin', svg(el.dataset.ico, +(el.dataset.icoSize || 15))); });
     $('#edDemoBadge').hidden = edLive;
     var ta = $('#editorText');
     ta.addEventListener('input', function () {
@@ -1668,6 +1886,8 @@
       else if (k === 'z' && !e.shiftKey) { e.preventDefault(); edUndo(); }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); edRedo(); }
     });
+    var backToProject = $('#edBackToProject');
+    if (backToProject) backToProject.addEventListener('click', function () { window.AverisApp?.returnFromEditor?.(); });
     $('#edUndo').addEventListener('click', edUndo);
     $('#edRedo').addEventListener('click', edRedo);
     $('#edBold').addEventListener('click', function () { edInsert('\\textbf{', '}', '加粗文字'); });
@@ -1692,6 +1912,29 @@
     $('#edConsoleToggle').addEventListener('click', function () { edLogOpen($('#edLog').hidden); });
     $('#edSettingsBtn').addEventListener('click', function (e) { e.stopPropagation(); $('#edSettings').hidden = !$('#edSettings').hidden; $('#edNewPop').hidden = true; });
     $('#btnEdNew').addEventListener('click', function (e) { e.stopPropagation(); $('#edNewPop').hidden = !$('#edNewPop').hidden; $('#edSettings').hidden = true; if (!$('#edNewPop').hidden) $('#edNewName').focus(); });
+    var importManualPaper=$('#edManualImportTex');
+     if(importManualPaper)importManualPaper.addEventListener('click',async function(){
+       if(!edProject||!edLive)return toast('请在 Averis.exe 的真实项目中导入 LaTeX 源文件。',{icon:'info'});
+       if(busy()||edDirty||edSavePending||edLoading||edCompiling||edWordBusy)return toast('请先保存并等待当前操作完成。',{icon:'info'});
+       if(typeof window.AverisApp?.averisImportPaperSource!=='function')return toast('当前版本暂不支持导入 LaTeX 源文件。',{icon:'info'});
+       importManualPaper.disabled=true;
+       try{
+         var result=await window.AverisApp.averisImportPaperSource(edProject.path);
+         if(!result||result.success!==true){if(!result?.cancelled)toast(result?.error||'导入失败，原文件未更改。',{icon:'info'});return;}
+         await edRefreshTree();
+         var imported=edNodes.find(function(n){return n.rel===result.relativePath;});
+         if(imported){$('#edManualActions').hidden=true;edOpen(imported);edLog('已导入并打开 LaTeX 源文件：'+imported.rel+'。','lg-ok');}
+         else toast('文件已安全导入，但文件列表刷新失败；请刷新文件树后打开。',{icon:'info'});
+       }catch(error){toast('导入失败：'+(error?.message||String(error)),{icon:'info'});}
+       finally{importManualPaper.disabled=false;}
+     });
+     var createManualPaper=$('#edManualCreateTex');
+    if(createManualPaper)createManualPaper.addEventListener('click',function(){
+      if(!edProject||!edLive)return toast('请在 Averis.exe 的真实项目中创建 LaTeX 草稿。',{icon:'info'});
+      if(busy())return toast('请先结束当前项目任务，再创建论文草稿。',{icon:'info'});
+      if(edDirty||edSavePending||edLoading||edCompiling||edWordBusy)return toast('请先保存并等待编辑器操作完成。',{icon:'info'});
+      $('#edNewPop').hidden=false;$('#edSettings').hidden=true;$('#edNewName').value='论文.tex';$('#edNewName').focus();
+    });
     $('#edNewOk').addEventListener('click', edNewFile);
     $('#edNewName').addEventListener('keydown', function (e) { if (e.key === 'Enter') edNewFile(); });
     document.addEventListener('click', function (e) {
@@ -1732,19 +1975,9 @@
       window.electronAPI.latexDetectSystem().then(function (d) {
         edLog('系统 LaTeX：' + (d && d.success ? d.path : '未检测到') + ' · 编译使用内置 TinyTeX（编译时按需校验引擎）');
       }).catch(function () { edLog('系统 LaTeX 检测跳过 · 编译使用内置 TinyTeX（编译时按需校验引擎）'); });
-      window.electronAPI.writeListProjects().then(function (r) {
-        if (edProject) return; // 已从会话历史手动打开项目，不再自动覆盖
-        var ps = (r && r.projects) || [];
-        if (ps.length) { edAttachProject(ps[0]); return; }
-        window.electronAPI.writeCreateProject('Averis 示例论文').then(function (c) {
-          if (!c || !c.success) { edLog('创建示例项目失败：' + ((c && c.error) || ''), 'lg-err'); edSetStatus('err', '失败'); return; }
-          window.electronAPI.writeListProjects().then(function (r2) {
-            if (edProject) return;
-            var ps2 = (r2 && r2.projects) || [];
-            if (ps2.length) edAttachProject(ps2[0]); else edLog('写作项目列表为空', 'lg-err');
-          });
-        });
-      });
+      /* Project identity belongs to the selected workspace, not a separate writing project. */
+      var selectedProject = selectedSession();
+      if (selectedProject && selectedProject.real && selectedProject.path) edAttachProject({ name:selectedProject.title,path:selectedProject.path });
     } else {
       edSetStatus('na', '演示');
       edLogOpen(true);
@@ -2242,12 +2475,14 @@
   function renderApiStatus() {
     var ready = apiConfigured();
     var c = window.AVERIS_API_CONFIG || {};
+    var test = window.AVERIS_CONNECTION_TEST;
+    var tested = !!(test && test.signature === JSON.stringify([c.apiBase,c.apiModel,c.apiFormat]) && test.revision===c.connectionRevision && test.success);
     var p = providerById(c.apiProvider || $('#setApiProvider').value || 'custom');
     var badge = $('#apiStateBadge');
-    if (badge) { badge.textContent = ready ? '已连接' : '未配置'; badge.className = 'api-state ' + (ready ? 'ok' : 'warn'); }
+    if (badge) { badge.textContent = ready ? (tested ? '连接已验证' : '已保存，未验证') : '未配置'; badge.className = 'api-state ' + (tested ? 'ok' : 'warn'); }
     var dot = $('#apiStatusDot'); if (dot) dot.className = 'api-status-dot' + (ready ? ' ok' : '');
-    var t = $('#apiStatusTitle'); if (t) t.textContent = ready ? '可以开始真实求解' : '尚未配置模型';
-    var d = $('#apiStatusDesc'); if (d) d.textContent = ready ? ('已连接 ' + p.name + '；修改端点或模型后会自动保存。') : '填入 API Key 并测试连接后，回到工作台即可开始真实求解。';
+    var t = $('#apiStatusTitle'); if (t) t.textContent = ready ? (tested ? '最近一次连接测试成功' : '连接配置已保存，尚未验证可用性') : '尚未配置模型';
+    var d = $('#apiStatusDesc'); if (d) d.textContent = ready ? ('服务商：' + p.name + '。更改端点或模型只影响下次运行；测试连接会发起最小请求。') : '填写端点、密钥和模型后测试连接。';
     var meta = $('#apiStatusMeta'); if (meta) meta.textContent = ready ? ((c.apiModel || '') + (c.apiBase ? (' · ' + c.apiBase) : '')) : '未选择服务商';
     var ed = $('#apiEntryDot'); if (ed) ed.className = 'api-entry-dot' + (ready ? ' ok' : '');
     var et = $('#apiEntryTitle'); if (et) et.textContent = ready ? (c.apiModel || '已配置模型') : '尚未配置模型';
@@ -2262,6 +2497,17 @@
     sel.value = current || p.def || ids[0] || '';
   }
   // ---------- 厂商全量模型清单弹层 ----------
+  function selectApiModel(id) {
+    var model = String(id || '').trim(); if (!model) return;
+    var provider = providerById($('#setApiProvider').value);
+    $('#setApiModel').value = model;
+    syncModelSelect(provider, model);
+    if (!Array.prototype.some.call($('#modelSuggestions').options, function (option) { return option.value === model; })) {
+      $('#modelSuggestions').insertAdjacentHTML('beforeend', '<option value="' + esc(model) + '"></option>');
+    }
+    syncApiConfig();
+    if (!$('#modelPicker').hidden) renderModelPicker();
+  }
   function renderModelPicker() {
     var p = providerById($('#setApiProvider').value);
     var q = ($('#modelPickerFilter').value || '').trim().toLowerCase();
@@ -2271,10 +2517,18 @@
     if (!models.length) {
       list.innerHTML = '<div class="model-picker-empty">自定义端点：模型 ID 由你的网关决定，请直接在上方输入框填写。</div>';
     } else {
+      var currentId = $('#setApiModel').value.trim();
+      var selectedIsInList = models.some(function (m) { return m.id === currentId; });
+      var currentRow = currentId && !selectedIsInList
+        ? '<div class="model-picker-current"><span><small>当前输入 / 不在目录列表</small><code>' + esc(currentId) + '</code></span><span class="current-check">' + svg('check', 14) + '</span></div>'
+        : '';
       var rows = models.filter(function (m) { return !q || m.id.toLowerCase().indexOf(q) >= 0 || (m.d || '').toLowerCase().indexOf(q) >= 0; });
-      list.innerHTML = rows.length
-        ? rows.map(function (m) { return '<button type="button" class="model-picker-row" data-id="' + esc(m.id) + '"><span class="mp-id">' + esc(m.id) + '</span><span class="mp-d">' + esc(m.d || '') + '</span></button>'; }).join('')
-        : '<div class="model-picker-empty">没有匹配「' + esc(q) + '」的模型，可清空筛选或直接输入模型 ID。</div>';
+      list.innerHTML = currentRow + (rows.length
+        ? rows.map(function (m) {
+            var selected = m.id === currentId;
+            return '<button type="button" class="model-picker-row' + (selected ? ' selected' : '') + '" data-id="' + esc(m.id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '"><span class="model-picker-row-copy"><span class="mp-id">' + esc(m.id) + '</span><span class="mp-d">' + esc(m.d || '') + '</span></span><span class="model-picker-row-check">' + (selected ? svg('check', 15) : '') + '</span></button>';
+          }).join('')
+        : currentRow ? '' : '<div class="model-picker-empty">没有匹配「' + esc(q) + '」的模型，可清空筛选或直接输入模型 ID。</div>');
     }
     var live = liveCatalogFor(p);
     $('#modelPickerFoot').textContent = live ? ('实时目录 · ' + String(live.at || '').slice(0, 16).replace('T', ' ') + ' 获取 · 以厂商控制台为准') : ('目录快照 ' + CATALOG_DATE + ' · 以厂商控制台为准 · 也可在上方输入框手动填写任意模型 ID');
@@ -2303,10 +2557,9 @@
     var b = e.target && e.target.closest ? e.target.closest('.model-picker-row') : null;
     if (!b) return;
     var id = b.getAttribute('data-id');
-    $('#setApiModel').value = id;
-    syncApiConfig();
+    selectApiModel(id);
     closeModelPicker();
-    toast('已选模型：' + id, { icon: 'check' });
+    toast('已选择模型：' + id + '；将用于下一次运行', { icon: 'check' });
   });
   document.addEventListener('click', function (e) {
     if ($('#modelPicker').hidden) return;
@@ -2341,24 +2594,37 @@
       toast('配置中的模型「' + migratedFrom + '」已下线或即将下线，已迁移为「' + savedModel + '」', { icon: 'info' });
     }
   }
+  var apiSaveEpoch=0, apiSaveQueue=Promise.resolve();
   function syncApiConfig() {
     var out = {
       apiProvider: $('#setApiProvider').value,
       apiBase: $('#setApiBase').value.trim(),
       apiKey: $('#setApiKey').value.trim(),
-      apiModel: $('#setApiModel').value.trim() || 'deepseek-flash',
+      apiModel: $('#setApiModel').value.trim(),
       apiFormat: $('#setApiFormat').value,
       paperFormat: $('#setTemplate').value
     };
-    try { localStorage.setItem(API_KEY, JSON.stringify(out)); }
-    catch (e) { toast('API 配置保存失败：本机存储不可用或已满（' + e.message + '）', { icon: 'info' }); }
-    window.AVERIS_API_CONFIG = out;
+    var epoch=++apiSaveEpoch;
+    window.AVERIS_CONNECTION_TEST=null;window.AVERIS_CONNECTION_ERROR='';
+    function applied(connection) {
+      if(epoch!==apiSaveEpoch)return true;
+      window.AVERIS_API_CONFIG=connection;
+      try{localStorage.setItem(API_KEY,JSON.stringify(connection));}catch(e){toast('连接已保存，但本机显示缓存写入失败：'+e.message,{icon:'info'});}
+      if(connection.useStoredConnection&&$('#setApiKey').value===out.apiKey)$('#setApiKey').value='';
+      if(connection.useStoredConnection)$('#setApiKey').placeholder='密钥已加密保存；留空保留原密钥';
+      renderApiStatus();renderApiChip();if(window.AverisWorkspace)window.AverisWorkspace.refresh();return true;
+    }
+    if(window.electronAPI && window.electronAPI.averisWorkbench) {
+      apiSaveQueue=apiSaveQueue.catch(function(){}).then(function(){return window.electronAPI.averisWorkbench('connectionSave',out);});
+      window.AVERIS_CONNECTION_READY=apiSaveQueue.then(function(r){if(!r||!r.success)throw Error(r&&r.error||'连接保存失败');return applied(r.connection);}).catch(function(e){if(epoch===apiSaveEpoch){window.AVERIS_CONNECTION_ERROR=e.message;toast('配置未保存：'+e.message,{icon:'info'});}return false;});
+    } else window.AVERIS_CONNECTION_READY=Promise.resolve(applied(out));
     renderApiChip();
     renderApiStatus();
     updateCatalogBadge();
     // 求解配置抽屉的模型与 API 模型保持同一概念：API 侧改模型时同步抽屉（启动时亦对齐）
     if (typeof cfg !== 'undefined' && cfg && cfg.model !== out.apiModel) { cfg.model = out.apiModel; saveCfg(); fillCfgControls(); }
     if (typeof cfg !== 'undefined' && cfg) renderCfgStrip();
+    return window.AVERIS_CONNECTION_READY;
   }
   $('#setApiProvider').addEventListener('change', function () {
     var p = providerById(this.value);
@@ -2377,8 +2643,13 @@
     if (!$('#modelPicker').hidden) renderModelPicker();
     syncApiConfig();
   });
-  ['#setApiBase', '#setApiKey', '#setApiModel', '#setApiFormat', '#setTemplate'].forEach(function (sel) {
-    $(sel).addEventListener('change', function () { syncApiConfig(); toast('API 配置已保存', { icon: 'check' }); });
+  ['#setApiBase', '#setApiKey', '#setApiFormat', '#setTemplate'].forEach(function (sel) {
+    $(sel).addEventListener('change', function () { syncApiConfig(); });
+  });
+  $('#setApiModel').addEventListener('change', function () {
+    syncModelSelect(providerById($('#setApiProvider').value), this.value.trim());
+    if (!$('#modelPicker').hidden) renderModelPicker();
+    syncApiConfig();
   });
   var providerGridEl = $('#providerGrid');
   if (providerGridEl) providerGridEl.addEventListener('click', function (e) {
@@ -2400,12 +2671,14 @@
   if (refreshBtn) refreshBtn.addEventListener('click', function () {
     var out = $('#modelRefreshResult');
     var c = probeCfg();
-    if (!c.base || !c.key) { out.className = 'model-refresh-result err'; out.textContent = '先填写 Base URL 与 API Key，再拉取目录'; return; }
+    if (!c.base || (!c.key && !(window.AVERIS_API_CONFIG||{}).hasKey)) { out.className = 'model-refresh-result err'; out.textContent = '先保存 Base URL 与 API Key，再拉取目录'; return; }
     if (!live || typeof window.electronAPI.averisApiProbe !== 'function') { out.className = 'model-refresh-result err'; out.textContent = '浏览器演示环境不支持拉取，请在桌面端使用'; return; }
     refreshBtn.disabled = true;
     out.className = 'model-refresh-result'; out.textContent = '正在向服务商拉取…';
-    Promise.resolve(window.electronAPI.averisApiProbe({ mode: 'models', base: c.base, key: c.key, format: c.format, model: c.model || 'x' }))
+    var catalogIdentity=JSON.stringify([c.base,c.model,c.format]);
+    Promise.resolve(window.AVERIS_CONNECTION_READY).then(function(ok){if(ok===false)throw Error(window.AVERIS_CONNECTION_ERROR||'连接保存未完成');return window.electronAPI.averisApiProbe({ mode: 'models', base: c.base, key: c.key, format: c.format, model: c.model || 'x',useStoredConnection:!!(window.AVERIS_API_CONFIG||{}).useStoredConnection });})
       .then(function (r) {
+        var now=probeCfg();if(catalogIdentity!==JSON.stringify([now.base,now.model,now.format]))return;
         if (!r || !r.success) throw new Error((r && r.error) || '拉取失败');
         var p = providerById($('#setApiProvider').value);
         liveCatalogs[p.id] = { at: new Date().toISOString(), models: (r.models || []).map(function (m) { return { id: m.id, owned: m.owned || '' }; }) };
@@ -2414,7 +2687,7 @@
         fillModelSuggestions(p); syncModelSelect(p, cur);
         if (!$('#modelPicker').hidden) renderModelPicker();
         updateCatalogBadge();
-        out.className = 'model-refresh-result ok'; out.textContent = '已获取 ' + (r.count || (r.models || []).length) + ' 个模型，已保存';
+        out.className = 'model-refresh-result ok'; out.textContent = '已获取 ' + (r.count || (r.models || []).length) + ' 个模型；点「全部模型」选择后用于下一次运行。目录已保存在本机。';
         toast('已从服务商同步模型目录', { icon: 'check' });
       })
       .catch(function (e) { out.className = 'model-refresh-result err'; out.textContent = '拉取失败：' + ((e && e.message) || e); })
@@ -2428,11 +2701,18 @@
   // ---------- 端点探测：测延迟 / 测缓存命中（主进程发请求，避开浏览器 CORS） ----------
   function probeCfg() {
     return {
-      base: $('#setApiBase').value.trim(),
+      base: $('#setApiBase').value.trim().replace(/\/+$/,''),
       key: $('#setApiKey').value.trim(),
       model: $('#setApiModel').value.trim(),
       format: $('#setApiFormat').value
     };
+  }
+  function friendlyProbeError(message) {
+    var raw=String(message||'未知错误');
+    if(/only accepts streaming|stream\s*:\s*true|stream.{0,64}true|streaming.{0,40}(required|only)/i.test(raw)) {
+      return '该服务端要求 SSE 流式输出。Averis 已以 stream:true 请求；请确认网关支持 SSE 并透传 text/event-stream。原始响应：' + raw;
+    }
+    return raw;
   }
   function runProbe(mode) {
     var out = $('#apiProbeResult');
@@ -2442,19 +2722,28 @@
       out.className = 'api-probe-result err'; return;
     }
     var c = probeCfg();
-    if (!c.base || !c.key || !c.model) {
+    if (!c.base || (!c.key && !(window.AVERIS_API_CONFIG || {}).hasKey) || !c.model) {
       out.textContent = '请先填写 Base URL、API Key 与模型，再探测。';
       out.className = 'api-probe-result err'; return;
     }
     b1.disabled = b2.disabled = true;
     out.className = 'api-probe-result';
     out.textContent = mode === 'latency' ? '正在测延迟（最小请求，max_tokens=1）…' : '正在测缓存命中（连发两次相同长提示，读第二次 usage）…';
-    Promise.resolve(window.electronAPI.averisApiProbe(Object.assign({ mode: mode }, c))).then(function (r) {
+    var probeIdentity = JSON.stringify([c.base,c.model,c.format]),probeRevision;
+    Promise.resolve(window.AVERIS_CONNECTION_READY).then(function(ok) {
+      if(ok===false)throw Error(window.AVERIS_CONNECTION_ERROR || '连接保存未完成');
+      probeRevision=(window.AVERIS_API_CONFIG||{}).connectionRevision;
+      return window.electronAPI.averisApiProbe(Object.assign({ mode: mode, useStoredConnection:!!(window.AVERIS_API_CONFIG || {}).useStoredConnection }, c));
+    }).then(function (r) {
       r = r || {};
+      var now=probeCfg();
+      if(probeIdentity!==JSON.stringify([now.base,now.model,now.format])||probeRevision!==(window.AVERIS_API_CONFIG||{}).connectionRevision)return;
+      window.AVERIS_CONNECTION_TEST={signature:probeIdentity,revision:probeRevision,success:r.success===true,at:new Date().toISOString()};
+      renderApiStatus();
       if (mode === 'latency') {
         out.textContent = r.success
           ? '延迟 ' + r.ms + ' ms · HTTP ' + r.status + ' · 模型 ' + c.model
-          : '失败：' + (r.error || '未知错误') + (r.ms ? '（' + r.ms + ' ms）' : '');
+          : '失败：' + friendlyProbeError(r.error || '未知错误') + (r.ms ? '（' + r.ms + ' ms）' : '');
       } else if (r.success) {
         if (r.hit == null) {
           out.textContent = '两次请求 ' + r.ms1 + ' / ' + r.ms2 + ' ms；该厂商未返回缓存字段（不支持或未启用上下文缓存）。';
@@ -2464,7 +2753,7 @@
           out.textContent = '缓存命中 ' + r.hit + ' tokens / 未命中 ' + (r.miss == null ? '—' : r.miss) + '（命中率 ' + pct + '%）· 两次 ' + r.ms1 + ' / ' + r.ms2 + ' ms';
         }
       } else {
-        out.textContent = '失败：' + (r.error || '未知错误');
+        out.textContent = '失败：' + friendlyProbeError(r.error || '未知错误');
       }
       out.className = 'api-probe-result ' + (r.success ? 'ok' : 'err');
     }).catch(function (e) {
@@ -2514,6 +2803,7 @@
   $('#btnCollapseOutput').addEventListener('click', function () { togglePanel('output'); });
   document.addEventListener('keydown', function (e) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (document.body.classList.contains('av-next')) return;
     if (!$('#view-workbench').classList.contains('active')) return;
     var k = e.key.toLowerCase();
     if (k === 'b') { e.preventDefault(); togglePanel('sessions'); }
@@ -2552,13 +2842,54 @@
 
   function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) {} }
 
+  function applySolveConfig(value) {
+    var next = value && typeof value === 'object' ? value : {};
+    var previousTemplate = cfg.template;
+    var previousModel = cfg.model;
+    if (typeof next.template === 'string' && next.template.trim()) cfg.template = next.template.trim();
+    if (['本科组', '研究生组'].indexOf(next.group) >= 0) cfg.group = next.group;
+    if (['中文', 'English'].indexOf(next.lang) >= 0) cfg.lang = next.lang;
+    if (typeof next.team === 'string') cfg.team = next.team.trim().slice(0, 24);
+    if (typeof next.model === 'string' && next.model.trim()) cfg.model = next.model.trim();
+    if (typeof next.envCheck === 'boolean') cfg.envCheck = next.envCheck;
+    if (typeof next.autoOpen === 'boolean') cfg.autoOpen = next.autoOpen;
+    // 输出目录沿用抽屉的后端确认流程，只有设置成功后才更新 cfg.outDir。
+    saveCfg();
+    fillCfgControls();
+    renderCfgStrip();
+    if (cfg.template !== previousTemplate) {
+      ensureOption($('#setTemplate'), cfg.template);
+      $('#setTemplate').value = cfg.template;
+      applyTemplateLive(cfg.template);
+    }
+    if (cfg.model !== previousModel) {
+      ensureOption($('#setModel'), cfg.model);
+      ensureOption($('#setApiModel'), cfg.model);
+      $('#setModel').value = cfg.model;
+      $('#setApiModel').value = cfg.model;
+    }
+    if (cfg.template !== previousTemplate || cfg.model !== previousModel) syncApiConfig();
+    return Object.assign({}, cfg);
+  }
+
+  function applyProjectPreferences(value) {
+    var next = value && typeof value === 'object' ? value : {};
+    if (['中文', 'English'].indexOf(next.lang) >= 0) cfg.lang = next.lang;
+    if (['本科组', '研究生组'].indexOf(next.group) >= 0) cfg.group = next.group;
+    if (typeof next.team === 'string') cfg.team = next.team.trim().slice(0, 24);
+    // 项目偏好属于当前项目，避免覆盖全局求解默认。项目抽屉的显式修改仍由原控件保存。
+    fillCfgControls();
+    renderCfgStrip();
+    return Object.assign({}, cfg);
+  }
+
   function baseName(p) { return String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p; }
 
   // 模型 API 是否可用于真实求解：只有 base + key 同时存在才算就绪。
   //   本机后端代理是有意留空配置的场景，由首次启动对话框的「仍然启动」放行。
   function apiConfigured() {
     var c = window.AVERIS_API_CONFIG || {};
-    return !!(c.apiBase && c.apiKey);
+    return !!(c.apiBase && (c.apiKey || c.hasKey));
   }
   function renderApiChip() {
     var chip = $('#topModelChip');
@@ -2625,6 +2956,7 @@
     tsel.innerHTML = templateNames.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('');
     if (templateNames.indexOf(cfg.template) < 0) { templateNames.push(cfg.template); tsel.innerHTML += '<option value="' + esc(cfg.template) + '">' + esc(cfg.template) + '</option>'; }
     tsel.value = cfg.template;
+    tsel.disabled=!!(selectedSession() && selectedSession().real);
     segSet('#cfgGroup', cfg.group);
     segSet('#cfgLang', cfg.lang);
     $('#cfgTeam').value = cfg.team;
@@ -2865,15 +3197,17 @@
   function preflight() {
     var gate = !live ? Promise.resolve(true)
       : (typeof apiSetupGate === 'function' ? apiSetupGate() : Promise.resolve(true));
-    return gate.then(function (ready) {
+    return gate.then(function(ready) {return window.AVERIS_CONNECTION_READY ? Promise.resolve(window.AVERIS_CONNECTION_READY).then(function(ok){return ready && ok!==false;}) : ready;}).then(function (ready) {
       if (!ready) return false;
       if (!cfg.envCheck) return true;   // 环境自检可关闭，但模型就绪检查仍生效
+      if (window.AverisWorkspace && !window.AverisWorkspace.requiredEnvironment().length) return true;
       return Promise.resolve().then(function () {
         if (typeof window.electronAPI.checkEnvironment !== 'function') throw new Error('自检接口不可用');
         return window.electronAPI.checkEnvironment();
       }).then(function (r) {
         var res = (r && r.results) || {};
-        var bad = ['python', 'latex', 'pandoc'].filter(function (k) { return !res[k] || res[k].ok !== true; });
+        var required = window.AverisWorkspace ? window.AverisWorkspace.requiredEnvironment() : ['python', 'latex', 'pandoc'];
+        var bad = required.filter(function (k) { return !res[k] || res[k].ok !== true; });
         if (bad.length) {
           toast('环境自检未通过：' + bad.join(' / ') + '，请先修复环境或在求解配置中关闭自检', { icon: 'info' });
           return false;
@@ -2904,5 +3238,65 @@
     get edNodes() { return edNodes; }, get running() { return running; },
     get pending() { return pending; }, get stopping() { return stopping; },
     edOpen: edOpen, edSave: edSave, edRefreshTree: edRefreshTree, send: function (t) { return send(t, true); }, toast: toast
+  };
+  window.AverisApp = {
+    selected: selectedSession,
+    createDraft:function(title,template,projectPath){
+      if(busy())return false;
+      if(window.AverisWorkspace)window.AverisWorkspace.captureDraft();
+      saveSessionView(undefined,true);
+      var s={id:'draft-'+Date.now(),title:title,badge:'草稿',local:true,draftProject:true,template:template,real:false,path:projectPath||'',preparedPath:projectPath||''};
+      sessions.unshift(s);activeSessionId=s.id;cfg.template=template;saveCfg();
+      $('#chatTitle').textContent=title;$('#topProjectChip').textContent=title;
+      $('#chatFlow').innerHTML='';$('#chatInput').value='';uploads={problem:[],data:[]};
+      renderAttachments();renderSessions();syncSend();switchView('workbench');return true;
+    },
+    draftSessions:function(items){items.forEach(function(s){if(s.draftProject&&!sessions.some(function(x){return x.id===s.id;}))sessions.unshift(s);});renderSessions();},
+    sessions:function(){return sessions;},
+    busy:busy,
+    chatRunning:function(){return running||stopping;},
+    setChatStatus:setChatStatus,
+    updateChatJump:updateChatJump,
+    uploads:function(){return uploads;},
+    restoreUploads:function(value){uploads=value||{problem:[],data:[]};renderAttachments();},
+    config:function(){return cfg;},
+    solveTemplates:function(){var names=templateNames.slice();if(cfg.template&&names.indexOf(cfg.template)<0)names.push(cfg.template);return names;},
+    modelProviders:function(){
+      return PROVIDERS.map(function (p) {
+        return {
+          id:p.id, name:p.name, base:p.base || '', format:p.format || 'auto', def:p.def || '',
+          models:(p.models || []).map(function (m) { return { id:m.id, d:m.d || '' }; })
+        };
+      });
+    },
+    applySolveConfig:applySolveConfig,
+    applyProjectPreferences:applyProjectPreferences,
+    setTemplate:function(value){cfg.template=value;saveCfg();fillCfgControls();renderCfgStrip();},
+    openSolveConfig:function(){if($('#cfgDrawer').classList.contains('open'))closeCfg();else openCfg();},
+    openCurrentFolder:function(){
+      var s=selectedSession(),folder=s&&s.path||cfg.outDir;
+      if(live&&folder&&window.electronAPI&&typeof window.electronAPI.openInFinder==='function'){
+        try{window.electronAPI.openInFinder(folder);return;}catch(e){}
+      }
+      toast('论文生成目录：'+(cfg.outDir||'默认工作区（可在求解配置中修改）'),{icon:'folder'});
+    },
+    activate:activateSession,
+    view:switchView,
+    newProject:function(){ $('#btnNewTask').click(); },
+    submit:send,
+    refreshConfig:function(){renderApiStatus();renderApiChip();renderCfgStrip();},
+    returnFromEditor:function(){
+      if(edDirty||edSavePending||edLoading||edCompiling||edWordBusy){toast('请先保存修改并等待编辑器操作完成，再返回项目',{icon:'info'});return false;}
+      if(edReturnToNext&&window.AverisNextWorkbench&&typeof window.AverisNextWorkbench.returnFromEditor==='function'){
+        const returned=window.AverisNextWorkbench.returnFromEditor();
+        if(returned!==false){edReturnToNext=false;return true;}
+      }
+      edReturnToNext=false;switchView('workbench');return true;
+    },
+    openProjectInEditor:function(project){
+      if(!project||typeof project.path!=='string'||!project.path){toast('当前项目没有可打开的本机路径',{icon:'info'});return false;}
+      return openTaskInEditor({title:project.title||project.name||'项目',path:project.path,pdfFile:project.pdfFile||null,manualPaperEdit:true,real:true});
+    },
+    editor:function(){var s=selectedSession();if(s&&s.real)openTaskInEditor(s);else toast('请先选择真实项目',{icon:'info'});}
   };
 })();

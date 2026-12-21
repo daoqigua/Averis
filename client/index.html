@@ -4,9 +4,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Averis · AI Modeling & Research Studio</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230071E3'/%3E%3Cpath d='M16 6 L26 26 H21.5 L16 14 L10.5 26 H6 Z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css">
+<title>Averis · 让研究过程清晰</title>
+<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r9">
+<link rel="stylesheet" href="styles.css?v=5.1.0-r9">
+<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r9">
+  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r9">
+<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r9">
+<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r9">
+<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r9">
 </head>
 <body>
 <div class="app-shell">
@@ -37,24 +42,25 @@
   <div class="workspace">
     <!-- ============ 侧边导航（仅 3 项） ============ -->
     <nav class="rail" aria-label="主导航">
-      <button class="rail-item active" data-view="workbench" title="工作台">
+      <button class="rail-item active" data-view="workbench" title="项目" aria-label="项目" aria-current="page">
         <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="1.7" rx="2"/><path d="M8 9h8M8 13h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <span>工作台</span>
+        <span>项目</span>
       </button>
-      <button class="rail-item" data-view="editor" title="编辑器">
+      <button class="rail-item legacy-nav" data-view="editor" title="编辑器">
         <svg viewBox="0 0 24 24" width="21" height="21"><path d="M4 5h16v14H4z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 5v14" stroke="currentColor" stroke-width="1.7"/><path d="M13 9h4M13 13h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span>编辑器</span>
       </button>
-      <button class="rail-item" data-view="models" title="模型与 API">
+      <button class="rail-item legacy-nav" data-view="models" title="模型与 API">
         <svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M18.5 16l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor"/></svg>
         <span>模型</span>
       </button>
-      <button class="rail-item" data-view="me" title="我的">
+      <button class="rail-item" id="navResources" title="资源库" aria-label="资源库"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 10h18M9 10v10" stroke="currentColor" stroke-width="1.7"/></svg><span>资源库</span></button>
+      <button class="rail-item" data-view="me" title="设置" aria-label="设置">
         <svg viewBox="0 0 24 24" width="21" height="21"><circle cx="12" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        <span>我的</span>
+        <span>设置</span>
       </button>
       <div class="rail-spacer"></div>
-      <button class="rail-item rail-bottom" id="btnHelp" title="帮助">
+      <button class="rail-item rail-bottom" id="btnHelp" title="帮助" aria-label="帮助">
         <svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.5 9a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1 1-1.1 1.8M12 17h.01" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>
         <span>帮助</span>
       </button>
@@ -68,11 +74,11 @@
         <aside class="session-panel" id="sessionPanel">
           <div class="panel-inner">
           <div class="panel-head">
-            <h2>会话</h2>
+            <h2>项目</h2>
             <div style="display:flex;align-items:center;gap:6px">
               <button class="primary-btn sm" id="btnNewTask">
                 <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                新任务
+                新建
               </button>
               <button class="icon-btn panel-collapse" id="btnCollapseSessions" title="收起会话栏（Ctrl+B）" aria-label="收起会话栏">
                 <svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 5v14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -81,7 +87,7 @@
           </div>
           <div class="session-search">
             <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            <input type="text" id="sessionSearch" placeholder="搜索会话" aria-label="搜索会话">
+            <input type="text" id="sessionSearch" placeholder="搜索项目" aria-label="搜索项目">
             <kbd>Ctrl K</kbd>
           </div>
           <div class="session-list" id="sessionList"></div>
@@ -113,6 +119,9 @@
             </div>
           </div>
 
+          <div class="wb-projectbar"><nav id="projectTabs" aria-label="项目页面"><button data-tab="overview" type="button">概览</button><button data-tab="conversation" type="button">对话</button><button data-tab="materials" type="button">资料</button><button data-tab="results" type="button">成果</button></nav><span id="wbModel" title="新设置在下次运行生效">未配置模型</span></div>
+          <div id="wbNotice" role="status" hidden></div>
+          <div id="projectPage" class="wb-project-page" hidden></div>
           <div class="config-strip" id="configStrip" aria-label="当前求解配置"></div>
           <div class="task-context" id="taskContext" hidden>
             <span id="taskPath" title="当前任务目录"></span>
@@ -146,8 +155,7 @@
                   <path d="M16 3 L29 28 H23 L16 13 L9 28 H3 Z" fill="currentColor"/>
                 </svg>
               </div>
-              <h1>把赛题交给 <em>Averis</em></h1>
-              <p>点「题目」上传赛题（必填），点「附件资料」上传数据（可选）。<br>也可直接粘贴题目文字；求解、改论文、补图表都在这一段对话里完成。<br><span class="welcome-tip">修改时直接说改哪里即可，Averis 会自动识别「只改论文 / 重做某一问」，无需先点卡片。</span></p>
+              <h1>开始对话</h1>
               <div class="quick-starts">
                 <button class="quick-card" data-action="attach-problem">
                   <span class="qc-ico"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14 3v5h4M9 13h6M9 17h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
@@ -168,13 +176,14 @@
               <div class="welcome-cap">
                 <span class="cap-item"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>内置 Python 求解器</span>
                 <span class="cap-item"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>XeLaTeX 排版</span>
-                <span class="cap-item"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>离线运行 · 数据不出本机</span>
+                <span class="cap-item">文件保存在本机；模型请求发送至所选服务商</span>
               </div>
             </div>
           </div>
 
           <!-- 输入区 -->
           <div class="composer-wrap">
+            <button class="icon-btn wb-chat-jump" id="btnChatLatest" type="button" title="回到最新消息" aria-label="回到最新消息" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 5v14M5.5 12.5 12 19l6.5-6.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <div class="stage-bar" id="stageBar" hidden>
               <div class="stage-track" id="stageTrack"></div>
             </div>
@@ -183,12 +192,17 @@
               <button class="text-btn" id="intentChange" type="button">更改</button>
             </div>
             <div class="composer" id="composer">
-              <div class="attach-row" id="attachRowProblem" hidden></div>
-              <div class="attach-row" id="attachRowData" hidden></div>
-              <textarea id="chatInput" rows="2" placeholder="描述你的题目或要修改的内容…（Enter 发送，Shift+Enter 换行）" aria-label="输入题目或修改要求"></textarea>
+              <div class="wb-compose-files">
+                <div class="attach-row" id="attachRowProblem" hidden></div>
+                <div class="attach-row" id="attachRowData" hidden></div>
+              </div>
+              <textarea id="chatInput" rows="2" placeholder="输入题目、研究问题或修改要求…" aria-label="输入题目或修改要求"></textarea>
               <div class="composer-toolbar">
                 <div class="toolbar-left">
-                  <button class="tool-btn is-primary" id="btnAttachProblem" title="添加赛题题目（PDF/Word/图片/文本，必填）">
+                  <details class="wb-attach-menu" id="wbAttachMenu">
+                  <summary class="icon-btn" title="添加材料" aria-label="添加材料"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></summary>
+                  <div class="wb-attach-actions">
+                  <button class="tool-btn" id="btnAttachProblem" type="button" title="添加赛题题目（PDF、Word、图片或文本）">
                     <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 3h9l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v5h5M9 13h6M9 17h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
                     题目
                   </button>
@@ -196,23 +210,31 @@
                     <svg viewBox="0 0 24 24" width="16" height="16"><path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.4 3.4 0 1 1 4.8 4.8l-9.2 9.2a1.8 1.8 0 0 1-2.5-2.5l8.5-8.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
                     附件资料
                   </button>
-                  <button class="tool-btn" id="btnMode" title="任务模式">
-                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                  <button class="tool-btn" id="btnChartLibrary" type="button" title="打开科研图表库">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 3v18h18M9 17v-4m5 4V9m5 8V5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+                    图表库
+                  </button>
+                  </div>
+                  </details>
+                  <select id="wbAction" aria-label="本轮操作" title="本轮操作：执行任务或只读讨论"><option value="work">执行任务</option><option value="discussion">只读讨论</option></select>
+                  <button class="tool-btn wb-mode" id="btnMode" type="button" title="修改范围">
+                    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
                     <span id="modeLabel">完整求解</span>
                   </button>
                   <input type="file" id="avatarInput" accept="image/png,image/jpeg,image/webp" hidden><input type="file" id="problemInput" multiple accept=".pdf,.doc,.docx,.wps,.rtf,.txt,.md,.markdown,.html,.htm,.tex,.png,.jpg,.jpeg,.webp" hidden><input type="file" id="dataInput" multiple hidden>
                 </div>
                 <div class="toolbar-right">
+                  <button class="tool-btn wb-compose-model" id="wbComposeModel" type="button" title="模型配置" aria-label="模型配置"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 10h4v4h-4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span id="wbComposeModelLabel">配置模型</span></button>
                   <button class="send-btn" id="btnSend" title="发送（Enter）" aria-label="发送" disabled>
                     <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
-                  <button class="stop-btn" id="btnStop" title="停止" hidden>
+                  <button class="stop-btn" id="btnStop" title="停止" aria-label="停止" hidden>
                     <svg viewBox="0 0 24 24" width="16" height="16"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
                   </button>
                 </div>
               </div>
             </div>
-            <div class="composer-hint">新任务：① 题目 → ② 附件资料 → ③ 发送；修改旧项目：直接输入要改哪里，会自动识别范围。文件自动放进 题目/ 与 数据/。</div>
+            <div class="composer-hint"><span id="wbTarget">新项目</span><span id="wbComposeStatus" role="status">就绪</span></div>
           </div>
         </section>
 
@@ -261,6 +283,7 @@
           </aside>
           <section class="ed-main">
             <div class="ed-toolbar">
+              <div class="ed-page-title"><strong>论文编辑</strong><small id="edPaperProjectName">选择论文项目后即可开始修改</small></div>
               <div class="ed-tb-scroll">
               <div class="ed-seg" role="group" aria-label="编辑模式">
                 <button class="ed-seg-btn active" id="edModeSolo" type="button" title="单人模式：单独编辑本机项目">单人</button>
@@ -287,15 +310,21 @@
                 <option value="abstract">摘要 abstract</option>
               </select>
               </div>
-              <button class="ed-tb-btn save" id="btnEditorSave" type="button" data-ico="save" title="保存 Ctrl+S"></button>
+              <button class="ghost-btn sm ed-back-project" id="edBackToProject" type="button" title="返回项目工作台并保留编辑器修改">返回项目</button>
+              <button class="ed-tb-btn save" id="btnEditorSave" type="button" data-ico="save" title="保存 Ctrl+S"><span>保存</span></button>
               <button class="ed-tb-btn stop" id="edStop" type="button" data-ico="stop" title="终止编译：内核未暴露中止接口，本期不可用" disabled></button>
-              <button class="ed-tb-btn compile" id="edCompile" type="button" data-ico="play" title="编译 Ctrl+B（本机 TinyTeX）"></button>
+              <button class="ed-tb-btn compile" id="edCompile" type="button" data-ico="play" title="编译 Ctrl+B（本机 TinyTeX）"><span>编译并更新 PDF</span></button>
               <button class="ed-tb-btn ed-narrow-preview" id="edPreviewToggle" type="button" data-ico="file" title="预览 / Word / 下载" aria-label="打开预览面板"></button>
             </div>
             <div class="ed-body">
               <div class="ed-empty" id="edEmpty">
                 <span data-ico="edit" data-ico-size="38"></span>
                 <p>从左侧新建或选择任务，然后打开 .tex 文件</p>
+                <div class="ed-manual-actions" id="edManualActions" hidden>
+                  <button class="primary-btn sm" id="edManualCreateTex" type="button">新建可编译论文草稿</button>
+                  <button class="secondary-btn sm" id="edManualImportTex" type="button">导入已有 LaTeX 源文件</button>
+                  <small id="edManualHelp">将创建独立的 LaTeX 源文件；不会把现有 PDF 转成可编辑内容，也不会覆盖现有论文。</small>
+                </div>
               </div>
               <div class="ed-code" id="edCode" hidden>
                 <div class="ed-gutter" id="edGutter" aria-hidden="true">1</div>
@@ -350,7 +379,7 @@
           <header class="models-head">
             <div>
               <h1>模型与 API</h1>
-              <p>选择服务商、粘贴密钥并挑选模型。配置仅保存在本机，题目与数据不会上传。</p>
+              <p>配置保存在本机；调用模型时，任务内容会发送至你选定的服务商。更改只影响下一次运行。</p>
             </div>
             <span class="api-state" id="apiStateBadge">未配置</span>
           </header>
@@ -373,7 +402,7 @@
           </section>
 
           <section class="mcard">
-            <div class="mcard-head"><h2>2. 连接密钥</h2><span class="mhint">仅保存在本机浏览器存储</span></div>
+            <div class="mcard-head"><h2>2. 连接密钥</h2><span class="mhint">桌面端使用系统安全存储</span></div>
             <div class="mgrid">
               <label class="mrow wide"><span>API Base URL</span><input type="text" id="setApiBase" placeholder="https://api.example.com/v1（示例地址）"></label>
               <label class="mrow wide"><span>API Key</span>
@@ -382,7 +411,7 @@
                   <button type="button" class="key-toggle" id="btnRevealKey" aria-label="显示密钥">显示</button>
                 </span>
               </label>
-              <label class="mrow"><span>接口格式</span><select id="setApiFormat"><option>auto</option><option>openai</option><option>anthropic</option></select></label>
+              <label class="mrow"><span>接口格式</span><select id="setApiFormat"><option>auto</option><option>openai</option><option>anthropic</option><option value="responses">responses</option></select></label>
               <label class="mrow" hidden><span>默认模型</span><select id="setModel"><option>deepseek-flash</option></select></label>
             </div>
             <div class="api-actions">
@@ -401,6 +430,7 @@
                 <div class="model-picker-list" id="modelPickerList"></div>
                 <div class="model-picker-foot" id="modelPickerFoot"></div>
               </div>
+              <p class="model-select-hint">选择“全部模型”中的条目即可切换下次运行模型；自定义端点也可直接输入模型 ID。</p>
             </div>
             <div class="model-actions">
               <button class="ghost-btn" id="btnRefreshModels" type="button">从服务商拉取最新目录</button>
@@ -443,10 +473,10 @@
           </div>
 
           <section class="me-card settings-card">
-            <div class="me-card-head"><h3>偏好设置</h3></div>
+            <div class="me-card-head"><h3>应用偏好</h3></div>
             <div class="settings-grid">
               <label class="setting-row"><span>显示名称</span><input type="text" id="setName" value="" placeholder="未设置"></label>
-              <label class="setting-row"><span>论文模板</span><select id="setTemplate"><option>自动识别</option><option>高教社杯</option><option>数维杯秋季赛</option></select></label>
+              <label class="setting-row legacy-nav"><span>论文模板</span><select id="setTemplate"><option>自动识别</option><option>高教社杯</option><option>数维杯秋季赛</option><option>正大杯</option></select></label>
               <label class="setting-row"><span>主题</span><select id="setTheme"><option>浅色</option><option>深色</option></select></label>
             </div>
             <div class="settings-divider"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 3l7 4v5c0 4.4-3 8-7 9-4-1-7-4.6-7-9V7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9.5 12l2 2 3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>模型与 API</div>
@@ -464,6 +494,7 @@
         </div>
       </section>
 
+      <section class="view" id="view-resources"></section>
     </main>
   </div>
 </div>
@@ -509,7 +540,7 @@
     <div class="cfg-sec">
       <span class="cfg-label"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 10h4v4h-4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>求解模型</span>
       <div class="cfg-field"><select id="cfgModel" aria-label="求解模型"></select></div>
-      <span class="cfg-help">与「我的 › API 配置」联动：此处切换即更改真实求解调用的模型。</span>
+      <span class="cfg-help">与「设置 › 模型连接」联动：更改只影响下一次运行，不改变当前运行的模型。</span>
     </div>
     <div class="cfg-sec">
       <span class="cfg-label"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 7h6l2 2h10v9H3z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>论文生成路径</span>
@@ -541,9 +572,66 @@
 </aside>
 
 <!-- 轻提示 -->
+<dialog id="chartLibrary" class="chart-library" aria-labelledby="chartLibraryTitle">
+  <header class="chart-library-head">
+    <div><span class="chart-kicker">AVERIS / 科研工具</span><h2 id="chartLibraryTitle">图表库</h2></div>
+    <button id="chartClose" class="icon-btn" type="button" title="关闭图表库" aria-label="关闭图表库">×</button>
+  </header>
+  <div class="chart-library-body">
+    <aside class="chart-filters" aria-label="图表筛选">
+      <label class="chart-search"><span>搜索图表</span><input id="chartSearch" type="search" placeholder="例如：哑铃、趋势" autocomplete="off"></label>
+      <div id="chartFilters" class="chart-filter-list"></div>
+      <div class="chart-imports">
+        <button class="ghost-btn" id="chartImport" type="button">导入图表索引</button>
+        <button class="ghost-btn" id="chartMedia" type="button" hidden>关联原图目录</button>
+        <input id="chartIndexFile" type="file" accept=".json" hidden>
+        <input id="chartMediaFiles" type="file" webkitdirectory multiple hidden>
+        <p id="chartImportStatus" role="status" hidden></p>
+      </div>
+    </aside>
+    <section class="chart-results" aria-label="图表结果">
+      <p id="chartCount" role="status"></p>
+      <div id="chartGrid" class="chart-grid"></div>
+      <button class="ghost-btn" id="chartMore" type="button" hidden>显示更多</button>
+    </section>
+    <section class="chart-inspector" aria-label="图表详情">
+      <h3 id="chartName"></h3>
+      <p id="chartDescription"></p>
+      <fieldset id="chartOptions"><legend>画法</legend><div id="chartVariants" class="chart-variants"></div></fieldset>
+      <div id="chartPreview" class="chart-sheet"></div>
+      <p id="chartReference" hidden></p>
+      <a id="chartSourceLink" target="_blank" rel="noopener noreferrer" hidden>查看论文出处</a>
+      <label class="chart-data-label" id="chartDataLabel">图表数据 <span id="chartDataSource">示例 · 非研究数据</span>
+        <textarea id="chartData" rows="4" spellcheck="false" aria-describedby="chartDataFormat chartDataError"></textarea>
+      </label>
+      <small id="chartDataFormat"></small>
+      <p id="chartDataError" role="status" hidden></p>
+      <div class="chart-actions">
+        <button class="ghost-btn" id="chartDownload" type="button">下载 SVG</button>
+        <button class="primary-btn sm" id="chartUse" type="button">交给 Agent</button>
+      </div>
+    </section>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="bridge.js"></script>
-<script src="app.js"></script>
+<dialog id="newProjectDialog" class="wb-dialog" aria-labelledby="newProjectTitle"><form id="newProjectForm">
+  <header><h2 id="newProjectTitle">新建项目</h2><button type="button" id="newProjectClose" aria-label="关闭">×</button></header>
+  <p>先选工作类型。材料可以随后添加，不会立即调用模型。</p>
+  <label>项目名称<input id="newProjectName" maxlength="100" required placeholder="例如：校园低碳消费调查"></label>
+  <fieldset><legend>工作类型</legend><label><input type="radio" name="projectType" value="正大杯" checked>正大杯 / 市场调查</label><label><input type="radio" name="projectType" value="高教社杯">数学建模</label></fieldset>
+  <button type="submit" class="primary-btn">创建项目</button>
+</form></dialog>
+
+<script src="ui/state.js?v=5.1.0-r9"></script>
+<script src="ui/workbench.js?v=5.1.0-r9"></script>
+<script src="bridge.js?v=5.1.0-r9"></script>
+<script src="app.js?v=5.1.0-r9"></script>
+<script src="chart-library.js?v=5.1.0-r9" defer></script>
+<script src="ui-next/inspector.js?v=5.1.0-r9"></script>
+<script src="ui-next/appearance.js?v=5.1.0-r9"></script>
+<script src="ui-next/settings.js?v=5.1.0-r9"></script>
+<script src="ui-next/preflight.js?v=5.1.0-r9"></script>
+<script src="ui-next/workbench.js?v=5.1.0-r9"></script>
 </body>
 </html>
