@@ -98,7 +98,7 @@
       const px=i=>x0===x1?325:88+478*((xs[i]-x0)/(x1-x0));
       const py=v=>hi===lo?115:192-149*((v-lo)/(hi-lo));
       const label=i=>String(dots[i].x).slice(0,14);
-      const ticks=[...new Set([lo,lo+(hi-lo)/2,hi])].map(v=>`<path d="M66 ${py(v)}H590" stroke="#e1e8f2"/><text x="62" y="${py(v)+4}" text-anchor="end">${format(v)}</text>`).join('');
+      const ticks=[...new Set([lo,lo+(hi-lo)/2,hi])].map(v=>`<path d="M66 ${py(v)}H590" stroke="var(--av-border,#e1e8f2)"/><text x="62" y="${py(v)+4}" text-anchor="end">${format(v)}</text>`).join('');
       const xticks=dots.map((d,i)=>i%Math.max(1,Math.ceil(dots.length/5))?'':`<text x="${px(i)}" y="214" text-anchor="middle">${esc(label(i))}</text>`).join('');
       const series=(key,color,shift)=>{
         const w=Math.min(26,440/rows.length)/(multiple?2:1);
@@ -106,14 +106,17 @@
           const v=d[key],cx=px(i),cy=py(v),prev=dots[i-1];
           const title=`<title>${esc(d.x)} · ${esc(head[key==='y'?y:fit])} = ${v}</title>`;
           if(kind==='bar')return `<rect x="${cx+(multiple?shift:-0.5)*w}" y="${Math.min(cy,py(0))}" width="${w}" height="${Math.abs(cy-py(0))}" fill="${color}">${title}</rect>`;
-          const segment=kind==='line'&&prev&&d.i===prev.i+1?`<line x1="${px(i-1)}" y1="${py(prev[key])}" x2="${cx}" y2="${cy}" stroke="${color}" stroke-width="1.6"/>`:'';
-          return segment+`<circle cx="${cx}" cy="${cy}" r="3.3" fill="${color}">${title}</circle>`;
+          const fitted=key==='fit';
+          const segment=kind==='line'&&prev&&d.i===prev.i+1?`<line x1="${px(i-1)}" y1="${py(prev[key])}" x2="${cx}" y2="${cy}" stroke="${color}" stroke-width="1.6" ${fitted?'stroke-dasharray="5 4"':''}/>`:'';
+          return segment+`<circle cx="${cx}" cy="${cy}" r="3.3" fill="${fitted?paper:color}" stroke="${color}">${title}</circle>`;
         }).join('');
       };
-      svg.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 242" font-family="sans-serif" font-size="11" fill="#485e7c" role="img" aria-label="${esc(head[y])}"><rect width="610" height="242" fill="white"/>
-        <text x="80" y="20" fill="#2055c8">● ${esc(head[y].slice(0,24))}</text>${multiple?`<text x="320" y="20" fill="#a45624">● ${esc(head[fit].slice(0,24))}</text>`:''}
+      // Standalone SVGs keep a white paper background via the variable fallbacks.
+      const paper='var(--av-canvas,#fff)', primary='var(--av-blue,#2055c8)', secondary='var(--av-muted,#485568)';
+      svg.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 242" font-family="sans-serif" font-size="11" fill="${secondary}" role="img" aria-label="${esc(head[y])}"><rect width="610" height="242" fill="${paper}"/>
+        <text x="80" y="20" fill="${primary}">● ${esc(head[y].slice(0,24))}</text>${multiple?`<text x="320" y="20">○ ${esc(head[fit].slice(0,24))}</text>`:''}
         ${ticks}${xticks}<text x="320" y="235" text-anchor="middle">${esc(x<0?'行号':head[x])}</text>
-        ${series('y','#2055c8',-1)}${multiple?series('fit','#a45624',0):''}</svg>`;
+        ${series('y',primary,-1)}${multiple?series('fit',secondary,0):''}</svg>`;
       svg.firstChild.style.width=get('[data-zoom]').value+'%';
       button.disabled=false;
       metrics.textContent=`有效行 ${dots.length} / ${rows.length} · ${linear?'数值横轴':'按原行顺序'}`;
@@ -140,6 +143,11 @@
       }
       if(action==='export'){
         const svg=get('svg').cloneNode(true);svg.removeAttribute('style');svg.setAttribute('width','1220');svg.setAttribute('height','484');
+        // Resolve paint fallbacks for document editors without CSS variable support.
+        for(const node of [svg,...svg.querySelectorAll('[fill],[stroke]')])for(const attr of ['fill','stroke']){
+          const fallback=node.getAttribute(attr)?.match(/^var\(--av-[\w-]+,(#\w+)\)$/);
+          if(fallback)node.setAttribute(attr,fallback[1]);
+        }
         const a=document.createElement('a');a.download=name.split('/').pop()+'.svg';
         a.href=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
       }

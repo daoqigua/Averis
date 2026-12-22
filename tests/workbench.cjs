@@ -206,6 +206,7 @@ async function scenario({p,click,act,txt,desktop},who){
   if(advanced)await action('log-errors');
   await p.waitForSelector('#avLogRows li:has-text("QA 故障定位检查")');
   await button('.av-history summary');
+  await p.waitForSelector('.av-history[open] .av-history-row code');
   assert.match(await txt('.av-history'),new RegExp(sent.config.clientRunId));
   step();
   await button('#avMain [data-tab=results]');
@@ -221,6 +222,7 @@ async function scenario({p,click,act,txt,desktop},who){
     if(advanced){
       await select('[data-fit]','2');
       assert.match(await txt('[data-metrics]'),/平均绝对误差 1 · 均方根误差 1/);
+      assert.equal(await p.locator('.av-plot line[stroke-dasharray]').count(),1);
       await select('[data-chart]','bar');
       assert(await p.locator('.av-plot rect').count()>0);
       await select('[data-chart]','dots');
@@ -230,7 +232,9 @@ async function scenario({p,click,act,txt,desktop},who){
       if(!desktop){
         const download=p.waitForEvent('download');
         await button('[data-result-action=export]');
-        assert.match(fs.readFileSync(await (await download).path(),'utf8'),/<svg/);
+        const svg=fs.readFileSync(await (await download).path(),'utf8');
+        assert.match(svg,/<svg/);
+        assert.doesNotMatch(svg,/var\(--av-/);
       }
     }
     if(team){
@@ -493,6 +497,7 @@ async function controls({p,act,click,txt,desktop}) {
   await contrast.check();await click('[data-setting=save]');
   await p.reload();await act('settings');assert(await contrast.isChecked());
   await act('dashboard');await act('theme');
+  await p.evaluate(()=>Promise.all(document.querySelector('.av-side-head').getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))));
   const readable=await p.locator('.av-new').evaluate(el=>{
     const style=getComputedStyle(el);
     return style.color===getComputedStyle(document.querySelector('.av-home-nav')).color;
@@ -542,8 +547,119 @@ async function controls({p,act,click,txt,desktop}) {
   console.log(desktop?'Electron':'Chrome','controls OK');
 }
 
+function measureText(){
+  const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+  const rgb=css=>{
+    ctx.clearRect(0,0,1,1);
+    ctx.fillStyle=css;
+    ctx.fillRect(0,0,1,1);
+    return [...ctx.getImageData(0,0,1,1).data];
+  };
+  const blend=(fg,bg)=>bg.map((v,i)=>Math.round(v+(fg[i]-v)*fg[3]/255));
+  const hex=c=>'#'+c.slice(0,3).map(v=>v.toString(16).padStart(2,'0')).join('');
+  let min=22,n=0,low=[];
+  for(const el of document.querySelectorAll('body *')){
+    if(!el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})||el.closest('option,[inert],:disabled,.av-sr-only,svg'))continue;
+    const placeholder=el.matches(':placeholder-shown');
+    const content=[...el.childNodes].some(v=>v.nodeType===3&&v.textContent.trim());
+    if(!content&&!placeholder&&!el.matches('select,textarea,input:is([type=text],[type=search],[type=number],[type=password])'))continue;
+    let fg=rgb(getComputedStyle(el,placeholder?'::placeholder':null).color);
+    let bg=[255,255,255,255];
+    const layers=[];
+    for(let e=el;e;e=e.parentElement){
+      const cs=getComputedStyle(e);
+      layers.push([rgb(cs.backgroundColor),+cs.opacity]);
+      if(e.matches('dialog[open]'))break;
+    }
+    for(const [base,opacity] of layers.reverse()){
+      bg=blend(base,bg);
+      fg[3]*=opacity;
+    }
+    const a=hex(bg),b=hex(blend(fg,bg));
+    const ratio=AverisAppearance.contrast(a,b);
+    n++;min=Math.min(min,ratio);
+    if(ratio<4.5)low.push([ratio.toFixed(3),a,b,el.id||el.className||el.tagName,(el.textContent||el.placeholder||'').slice(0,10)]);
+  }
+  return {min,n,low};
+}
+
+async function design({p,act,click,desktop}) {
+  await p.emulateMedia({reducedMotion:'no-preference'});
+  await p.goto(url);
+  await p.waitForSelector('.av-intro');
+  let count=0,min=22;
+  async function sample(name){
+    for(const theme of ['light','dark','paper','midnight']){
+      await p.evaluate(theme=>{
+        const A=AverisAppearance,mode=['dark','midnight'].includes(theme)?'dark':'light';
+        const palette=A.PRESETS[mode][theme===mode?0:1];
+        A.apply({...A.defaults(),mode,[mode]:{...palette,preset:palette.id}});
+      },theme);
+      const check=await p.evaluate(measureText);
+      assert(check.n>8,name);
+      assert.deepEqual(check.low,[],name+' '+theme+' '+JSON.stringify(check.low.slice(0,4)));
+      min=Math.min(min,check.min);count+=check.n;
+    }
+  }
+  const settle=()=>p.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
+  await p.setViewportSize({width:948,height:937});
+  await act('settings');await settle();
+  const moved=await p.evaluate(()=>{
+    const hasMotion=sel=>document.querySelector(sel).getAnimations().some(a=>a.effect.getTiming().duration===215);
+    const nav=section=>document.querySelector('[data-section="'+section+'"]').click();
+    document.querySelector('[data-pref=mode][data-value=dark]').click();
+    const segment=hasMotion('[data-pref=mode] .av-tab-line');
+    nav('api');nav('solve');nav('storage');
+    const scroll=document.querySelector('.av-s-scroll');
+    return [segment,hasMotion('.av-s-nav .av-tab-line'),scroll.scrollWidth-scroll.clientWidth];
+  });
+  assert.deepEqual(moved,[true,true,0]);await settle();
+  assert(await p.locator('[data-section=storage] .av-tab-line').evaluate(el=>getComputedStyle(el).transform==='none'));
+  await p.setViewportSize({width:1366,height:768});
+  await act('dashboard');await p.emulateMedia({reducedMotion:'reduce'});await settle();
+  await sample('home');
+  await p.addInitScript(fixture,true);
+  await p.goto(url);await p.waitForSelector('.av-continue');await sample('projects');
+  await act('new');await sample('new');await act('cancel-new');
+  await act('settings');await sample('appearance');
+  const custom=await p.evaluate(()=>{
+    const a=AverisAppearance, color={background:'#ffffff',foreground:'#767676',accent:'#78889c'};
+    const t=a.tones(color,false);
+    return [t['--av-surface'],t['--av-surface-2'],t['--av-blue-soft'],color.background].every(bg=>
+      ['--av-blue','--av-text','--av-faint','--av-muted'].every(k=>a.contrast(bg,t[k])>=4.5));
+  });
+  assert(custom);
+  await click('[data-section=connection]');await sample('api');
+  assert.equal(await p.locator('.av-s-nav .av-tab-line').evaluate(el=>el.getAnimations().length),0);
+  await click('#avProjects [data-project$="/traffic"]');await p.waitForSelector('#avInput');
+  await sample('solve');await act('solve-config');await sample('config');
+  await p.keyboard.press('Escape');await act('panel');await sample('panel');
+  await p.keyboard.press('Escape');
+  for(const tab of ['materials','conversation','results','versions']){
+    await click('.av-project-tabs [data-tab='+tab+']');await sample(tab);
+  }
+  await click('.av-project-tabs [data-tab=overview]');
+  await p.emulateMedia({reducedMotion:'no-preference'});
+  await p.fill('#avInput','任务说明');
+  await click('.av-stages button:nth-of-type(2)');
+  await p.keyboard.press('Control+j');await settle();
+  await click('#avInspector [data-tab=materials]');
+  await click('#avInspector [data-act=close]');
+  assert(await p.evaluate(()=>document.activeElement.classList.contains('av-results-open')));
+  await p.keyboard.press('Control+j');await settle();
+  assert(await p.isVisible('#avInspector [data-tab=results]'));
+  await p.keyboard.press('Escape');await settle();
+  await p.waitForFunction(()=>!document.querySelector('#avInspector').firstChild);
+  assert.equal(await p.inputValue('#avInput'),'任务说明');
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await act('editor');await p.waitForSelector('#editorText');await sample('editor');
+  await click('#edBackToProject');await act('library');await p.waitForSelector('#chartLibrary[open]');await sample('library');
+  console.log(desktop?'Electron':'Chrome','motion, focus and contrast OK',count,'samples, minimum',min);
+}
+
 (async()=>{
   for(const desktop of [false,true]){
+    if(process.argv.includes('--design')){await run(desktop,design);continue;}
     await run(desktop,chatSafety);
     await run(desktop,recovery);
     if(process.argv.includes('--recovery'))continue;

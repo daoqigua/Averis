@@ -53,7 +53,7 @@
     function eligibleApprovalFiles() {
       return (Array.isArray(ctx.snapshot?.files) ? ctx.snapshot.files : []).filter(f => f && typeof f.relative === 'string' && typeof f.name === 'string' && !f.scaffold && !INTERNAL.test(f.relative) && !TEMPLATE.test(f.relative + ' ' + f.name) && !/^求解\/(?:engines|domain_packs)\//.test(f.relative) && (!filter || (f.relative + ' ' + f.name).toLowerCase().includes(filter.toLowerCase())));
     }
-    function render() {
+    function render(previous) {
       if (disposed) return;
       epoch++;
       const files=visibleFiles(), input=ctx.tab==='materials', run=ctx.busy||ctx.snapshot?.run?.status==='running';
@@ -88,7 +88,7 @@
         <button class="av-i-btn" data-act="backup">完整备份</button>`:'';
       host.innerHTML=`<header class="av-i-head"><div><h2>${title}</h2><p title="${esc(project.path)}">${esc(ctx.desktop?project.path:'浏览器预览 · 文件仅本次有效')}</p></div>
         <div class="av-i-actions">${tools}${ctx.inline?'':'<button class="av-i-icon" data-act="close" aria-label="关闭检查器">×</button>'}</div></header>
-        ${ctx.inline?'':`<nav class="av-i-tabs">${[['results','成果'],['materials','资料'],['versions','版本']].map(([key,label])=>`<button data-tab="${key}" class="${ctx.tab===key?'active':''}">${label}</button>`).join('')}</nav>`}
+        ${ctx.inline?'':`<nav class="av-i-tabs">${[['results','成果'],['materials','资料'],['versions','版本']].map(([key,label])=>`<button data-tab="${key}" aria-current="${ctx.tab===key?'page':'false'}" class="${ctx.tab===key?'active':''}">${label}</button>`).join('')}</nav>`}
         <section class="av-i-content">${ctx.tab==='versions'?(ctx.desktop?renderVersions(run):'<p class="av-i-empty">桌面版可比较文件快照和恢复历史版本。</p>'):`
         ${uploads}${approvalUI}
         ${input&&project.brief?`<details class="av-brief"><summary>查看已保存的题面与目标</summary><pre>${esc(project.brief)}</pre></details>`:''}
@@ -99,6 +99,7 @@
           ${!input?'<button class="av-text-btn" data-act="inspect-table">查看本地数据表…</button><input type="file" accept=".csv,.tsv,.json" data-table-file hidden><p class="av-i-hint">临时预览，不会导入为求解成果。</p>':''}
           ${ctx.snapshot?.truncated?'<p class="av-i-hint">快照已截断，请打开工作目录核查全部文件。</p>':''}
         </div>${previewBox}</div>`}</section>`;
+      if (!ctx.inline) root.AverisMotion.tabs(previous,host.querySelector('.av-i-tabs'),host.querySelector('.av-i-content'));
       if (selected && ctx.tab !== 'versions') loadPreview(selected, ++epoch);
     }
     function renderVersions(run) {
@@ -220,7 +221,13 @@
     function onInput(e) { if (!e.isComposing && e.target.matches('[data-filter]')) { filter = e.target.value; render(); const q=host.querySelector('[data-filter]'); if(q){q.focus();q.setSelectionRange(filter.length,filter.length);} } }
     async function onClick(e) {
       const tab=e.target.closest('button[data-tab]');
-      if(tab){ctx.tab=tab.dataset.tab;ctx.changeTab?.(ctx.tab);selected='';group='';filter='';chosen.clear();render();if(ctx.tab==='versions'&&ctx.desktop&&!revisions.length)listVersions();return;}
+      if(tab){
+        const previous=root.AverisMotion.tabRect(tab.parentElement);
+        ctx.tab=tab.dataset.tab;ctx.changeTab?.(ctx.tab);selected='';group='';filter='';chosen.clear();
+        render(previous);
+        if(ctx.tab==='versions'&&ctx.desktop&&!revisions.length)listVersions();
+        return;
+      }
       const approval = e.target.closest('[data-approval-file]'); if (approval) { const rel = approval.dataset.approvalFile; if (approval.checked) chosen.add(rel); else chosen.delete(rel); return; }
       const file = e.target.closest('[data-file]'); if (file) { selected = file.dataset.file; render(); return; }
       const rev = e.target.closest('[data-revision],[data-diff]'); if (rev) { compareVersion(rev.dataset.revision || rev.dataset.diff); return; }
@@ -262,7 +269,17 @@
     function sync(snapshot) { if (snapshot) ctx.snapshot = snapshot; render(); }
     render();
     if(ctx.tab==='versions'&&ctx.desktop&&!ctx.busy)listVersions();
-    return { dispose() { if (disposed) return; disposed = true; epoch++; host.removeEventListener('click', onClick); host.removeEventListener('input', onInput); host.removeEventListener('change',onChange); host.classList.remove(cls); host.replaceChildren(); }, refresh: sync };
+    return { dispose() {
+      if (disposed) return;
+      disposed = true; epoch++;
+      host.removeEventListener('click', onClick); host.removeEventListener('input', onInput); host.removeEventListener('change',onChange);
+      const previous=host.firstChild;
+      const clear=()=>{if(host.firstChild===previous){host.classList.remove(cls);host.replaceChildren();}};
+      // Stop handling events immediately. Retain the surface only while sliding out.
+      const exit=host.hidden && host.getAnimations().find(a=>a.transitionProperty==='display');
+      if(exit)exit.finished.then(clear,clear);
+      else clear();
+    }, refresh: sync };
   }
   root.AverisInspector={mount,files:filesFor,size:bytes};
 })(window);

@@ -6,6 +6,7 @@
   try { localStorage.removeItem(FLAG); } catch (_) {}
 
   const api = window.electronAPI || {};
+  const motion = window.AverisMotion;
   let root;
   const $ = (selector, scope) => (scope || root || document).querySelector(selector);
   const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -185,6 +186,7 @@
         $('.av-titlebar').inert = false;
         state.view = state.beforeEditor || (state.active ? 'home' : 'dashboard');
         render();
+        motion.enter($('#avMain'), 'translateY(-8px)');
         $('#avMain').focus({preventScroll:true});
         if(state.active) loadRunState(state.generation);
         return true;
@@ -490,9 +492,11 @@
     if (action==='log-errors') {state.logFilter='error';state.logQuery='';$('#avLogFilter').value='error';$('#avLogQuery').value='';renderLog();$('#avLogs').open=true;$('#avLogs').scrollIntoView();}
     if (action==='copy-log') copyText($('#avLogRows').innerText);
     if (action==='stage') {
+      const changed=target.getAttribute('aria-pressed')!=='true';
       state.stage=target.dataset.stage;
       if(state.tab!=='overview')state.tab='overview';
       renderHome();
+      if(changed)motion.enter($('.av-task .av-instruction'), 'translateY(6px)', 155);
       $('#avInput')?.focus();
     }
     if (action === 'sidebar') toggleSidebar();
@@ -1259,6 +1263,8 @@
 
   function render() {
     if (!root) return;
+    const main=$('#avMain'), previous=main.dataset.view;
+    main.dataset.view=state.view;
     if (state.view !== 'settings' && state.settingsDispose) { state.settingsDispose(); state.settingsDispose=null; }
     if(state.view!=='home') {
       togglePanel(false);
@@ -1274,6 +1280,7 @@
     else if (state.view==='dashboard'||!state.active) renderDashboard();
     else renderHome();
     renderProjects();
+    if(previous && previous!==state.view)motion.enter(main, state.view==='dashboard'?'translateY(-8px)':undefined);
   }
   function renderProjects() {
     const host=$('#avProjects');if(!host)return;
@@ -1578,6 +1585,7 @@
   function renderNew() {
     const d=state.draft, survey=projectTypeOf(d)==='survey';
     const old=$('.av-new-page'),scroll=old?.scrollTop||0,advanced=old?.querySelector('details')?.open;
+    const previous=motion.tabRect($('.av-type-options'));
     const files=d.files.map((f,i)=>`<div class="av-queued"><select aria-label="文件用途 ${escapeHtml(f.name)}" data-file-kind="${i}">${choiceList([['problem','题目'],['data','附件']],f.kind)}</select>
       <span>${escapeHtml(f.name)}</span><small>${escapeHtml(f.name.split('.').pop().toUpperCase())} · ${f.size==null?'大小待导入后读取':window.AverisInspector.size(f.size)} · ${desktop?'待导入':browserFiles.has(f.path)?'本次可读':'请移除后重选'}</small>
       <button class="av-icon" data-action="remove-file" data-index="${i}" aria-label="移除 ${escapeHtml(f.name)}">${icon('close',15)}</button></div>`).join('');
@@ -1606,6 +1614,7 @@
           ${desktop?`<button class="av-ghost" data-action="start" ${state.busy?'disabled':''}>检查并运行</button>`:''}</div>
       </footer>`;
     $('.av-new-page').scrollTop=scroll;
+    motion.tabs(previous,$('.av-type-options'));
   }
 
   function dropButtons(survey,action) {
@@ -1650,12 +1659,16 @@
     if(force!==false&&state.view!=='home')return;
     if(force!==false&&['materials','results','versions'].includes(state.tab)) {state.tab='overview';renderHome();}
     state.panel=typeof force==='boolean'?force:!state.panel;
-    const host=$('#avInspector'); host.hidden=!state.panel;
+    const host=$('#avInspector'), restore=host.contains(document.activeElement);
+    host.hidden=!state.panel;
     $('.av-results-open')?.setAttribute('aria-expanded',String(state.panel));
     if(state.panel) {
       if(innerWidth>1280)resizePanel(Number(localStorage.getItem('averis.ui.panelWidth'))||410);
       renderPanel();
-    } else if(state.inspectorHandle?.dispose){state.inspectorHandle.dispose();state.inspectorHandle=null;}
+    } else if(state.inspectorHandle?.dispose){
+      state.inspectorHandle.dispose();state.inspectorHandle=null;
+      if(restore)$('.av-results-open')?.focus({preventScroll:true});
+    }
   }
   function renderPanel() {
     const host=$('#avInspector');
@@ -1723,6 +1736,7 @@
     $('#avTitleProject').textContent=state.active?.name||'论文编辑';
     $('.av-body').inert = true;
     $('.av-titlebar').inert = true;
+    motion.enter(editor);
   }
   function openClassicEditor(event){
     const project=state.active,bridge=window.AverisApp;
@@ -1746,6 +1760,7 @@
     if(!host){host=document.createElement('div');host.className='av-notices';document.body.appendChild(host);}
     host.setAttribute('role',tone==='error'?'alert':'status');
     host.innerHTML=`<div class="av-notice ${escapeHtml(tone)}">${escapeHtml(message)}</div>`;
+    motion.enter(host.firstElementChild,'translateY(10px)',165);
     clearTimeout(state.noticeTimer);state.noticeTimer=setTimeout(()=>host.remove(),4200);
   }
 
@@ -1758,6 +1773,10 @@
     const main=$('#avMain'), input=$('#avInput');
     const hadFocus=!!input&&document.activeElement===input;
     const same=main.dataset.path===state.active.path&&main.dataset.viewTab===state.tab;
+    const oldNav=$('.av-project-tabs'), navScroll=oldNav?.scrollLeft||0;
+    const previous=!same && main.dataset.path===state.active.path ? motion.tabRect(oldNav) : null;
+    const stages=$('.av-stages'), stepScroll=stages?.scrollLeft||0;
+    const step=same && state.stage && stages?.querySelector('[aria-pressed=true]')?.dataset.stage!==state.stage ? motion.tabRect(stages) : null;
     const scroll=same?main.querySelector('.av-content,.av-tab-content')?.scrollTop:0;
     const logsOpen=same?$('#avLogs')?.open:true;
     const focused=same?document.activeElement?.id:'';
@@ -1778,6 +1797,11 @@
       ${state.readError?`<div role="alert" class="av-draft-strip">读取失败 · ${escapeHtml(state.readError)} <button class="av-ghost" data-action="reload-project">重试</button></div>`:''}
       ${files?`<div id="avFilesMain"></div>`:state.tab==='conversation'?`<div class="av-content">${renderConversation(status,stage)}</div>${renderComposer()}`:`<div class="av-tab-content">${renderTab()}</div>`}`;
     if(files)state.inlineInspector=mountFiles($('#avFilesMain'),true);
+    const navBar=$('.av-project-tabs');
+    navBar.scrollLeft=navScroll;
+    motion.tabs(previous,navBar,main.querySelector('.av-content,.av-tab-content,#avFilesMain'));
+    const steps=$('.av-stages');
+    if(steps){steps.scrollLeft=stepScroll;motion.tabs(step,steps);}
     if(!files)renderWaitBanner();
     if($('#avLogs')) {$('#avLogs').open=logsOpen!==false;renderLog();}
     const nextContent=main.querySelector('.av-content,.av-tab-content');
@@ -1877,9 +1901,9 @@
     return `<div class="av-solve">
       <div class="av-task-grid">
       <aside class="av-stages"><h2>${survey?'调研环节':'建模步骤'}</h2>${stages.map(([id,name],i)=>`<button data-action="stage" data-stage="${id}" aria-pressed="${id===selected[0]}"><span>0${i+1}</span>${name}</button>`).join('')}</aside>
-      <section class="av-task"><div class="av-row"><h2>${selected[1]}</h2><button class="av-text-btn" data-tab="materials">${files.length} 份资料 ${icon('arrow',14)}</button></div>
+      <section class="av-task"><div class="av-instruction"><div class="av-row"><h2>${selected[1]}</h2><button class="av-text-btn" data-tab="materials">${files.length} 份资料 ${icon('arrow',14)}</button></div>
         <p>${escapeHtml(selected[2])}</p><button class="av-prompt" data-action="suggest-prompt" data-prompt="${escapeHtml(selected[3])}">${icon('add',16)} 插入这一步的任务建议</button>
-        ${renderComposer()}
+        </div>${renderComposer()}
         <div class="av-row"><button class="av-text-btn" data-tab="conversation">查看对话</button><button class="av-text-btn" data-tab="results">代码与结果 ${icon('arrow',15)}</button></div>
       </section>
       <aside class="av-monitor"><h2>${icon('pulse',18)} 运行信息</h2><dl>${stats.map(([label,value])=>`<dt>${label}</dt><dd ${label==='运行时长'?'id="avElapsed"':''}>${escapeHtml(value)}</dd>`).join('')}</dl>

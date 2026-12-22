@@ -292,6 +292,7 @@
           <button type="button" class="av-s-primary" data-setting="save">保存外观</button>
         </div></footer>`;
       syncAppearance();
+      for(const group of content.querySelectorAll('.av-s-segment'))root.AverisMotion.tabs(null,group);
     }
     function syncAppearance(message) {
       if (section !== 'appearance' || disposed) return;
@@ -308,9 +309,11 @@
         const sample = content.querySelector(`[data-sample="${mode}"]`);
         sample.style.setProperty('--sample-bg',p.background);
         sample.style.setProperty('--sample-fg',p.foreground);
-        sample.style.setProperty('--sample-accent',p.accent);
-        sample.style.setProperty('--sample-on-accent',appearance.contrast(p.accent,'#ffffff') >= appearance.contrast(p.accent,'#101114') ? '#ffffff' : '#101114');
-        content.querySelector(`[data-ratio="${mode}"]`).textContent = `文字对比度 ${appearance.contrast(p.background,p.foreground).toFixed(2)}:1 · 强调色 ${appearance.contrast(p.background,p.accent).toFixed(2)}:1`;
+        const tones = appearance.tones(p, draft.contrast==='strong');
+        sample.style.setProperty('--sample-accent',tones['--av-blue']);
+        sample.style.setProperty('--sample-on-accent',tones['--av-on-accent']);
+        const adjusted = p.accent===tones['--av-blue'] ? '' : ' · 已调整强调色明度以保证文字可读';
+        content.querySelector(`[data-ratio="${mode}"]`).textContent = `文字对比度 ${appearance.contrast(p.background,p.foreground).toFixed(2)}:1 · 原强调色 ${appearance.contrast(p.background,p.accent).toFixed(2)}:1${adjusted}`;
         content.querySelector(`[data-code="${mode}"]`).textContent = `/* ${mode === 'light' ? '浅色' : '深色'}主题 */\n--background: ${p.background};\n--foreground: ${p.foreground};\n--accent: ${p.accent};`;
       }
       const issues = appearance.validate(draft);
@@ -322,6 +325,9 @@
       content.querySelector('[data-appearance-status]').textContent = message || (dirty() ? '正在预览 · 尚未保存' : '外观已保存到本机');
     }
     function showSection(next) {
+      const nav = host.querySelector('.av-s-nav');
+      const previous = root.AverisMotion.tabRect(nav);
+      const contentChanged = section !== next;
       const connection=next==='connection'||next==='api';
       if(!connection) {connectionDispose?.();connectionDispose=null;}
       section = next;
@@ -349,6 +355,7 @@
         content.innerHTML=head(categories[next],description)+`<div class="av-pref-body">${body}</div>`;
       }
       host.querySelector('.av-s-scroll').scrollTop=0;
+      root.AverisMotion.tabs(contentChanged ? previous : null, nav, content);
     }
     async function checkEnvironment(button) {
       const out=content.querySelector('pre');
@@ -373,7 +380,14 @@
       const pref = e.target.closest('[data-pref]');
       const action = e.target.closest('[data-setting]');
       if (nav) { e.stopPropagation(); showSection(nav.dataset.section); return; }
-      if (pref) { e.stopPropagation(); draft[pref.dataset.pref] = pref.dataset.value; preview(draft); syncAppearance(); return; }
+      if (pref) {
+        e.stopPropagation();
+        const group=pref.closest('.av-s-segment'), previous=root.AverisMotion.tabRect(group);
+        draft[pref.dataset.pref] = pref.dataset.value;
+        preview(draft);syncAppearance();
+        root.AverisMotion.tabs(previous,group);
+        return;
+      }
       if (!action) return;
       e.stopPropagation();
       if (action.dataset.setting === 'close') close();

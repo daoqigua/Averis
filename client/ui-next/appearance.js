@@ -27,7 +27,7 @@
   const DEFAULT_MATERIAL = 'solid';
   const PRESETS = {
     light: [
-      { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#10213e', accent: '#2055c8' },
+      { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#192436', accent: '#2055c8' },
       { id: 'paper', label: '暖纸', background: '#fffaf0', foreground: '#29251f', accent: '#7048a8' }
     ],
     dark: [
@@ -40,7 +40,7 @@
     mode: 'light',
     contrast: 'default',
     font: 'system',
-    light: { preset: 'pure', background: '#ffffff', foreground: '#10213e', accent: '#2055c8' },
+    light: { preset: 'pure', background: '#ffffff', foreground: '#192436', accent: '#2055c8' },
     dark: { preset: 'graphite', background: '#0f1115', foreground: '#f1f3f4', accent: '#8ab4f8' }
   };
   const FONT_IDS = FONTS.map(font => font.id);
@@ -93,7 +93,8 @@
     // Recognize only complete defaults from previous releases.
     if (mode === 'light' && presetId === 'pure' && source.background === '#ffffff' &&
         ((['#111111', '#202124'].includes(source.foreground) && source.accent === '#2563eb') ||
-         (source.foreground === '#20211f' && source.accent === '#262724'))) return { ...fallback };
+         (source.foreground === '#20211f' && source.accent === '#262724') ||
+         (source.foreground === '#10213e' && source.accent === '#2055c8'))) return { ...fallback };
     let customized = presetId === 'custom';
     const result = {};
     ['background', 'foreground', 'accent'].forEach(key => {
@@ -135,6 +136,45 @@
     if (!validHex(bg) || !validHex(fg)) return 0;
     const a = luminance(bg), b = luminance(fg);
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }
+
+  function mix(a, b, weight) {
+    return '#' + [1,3,5].map(i => {
+      const x = parseInt(a.slice(i, i+2), 16), y = parseInt(b.slice(i, i+2), 16);
+      return Math.round(x + (y-x)*weight).toString(16).padStart(2,'0');
+    }).join('');
+  }
+
+  // Keep stored colors intact. Check secondary text and links against every reading surface.
+  function tones({background:bg, foreground:ink, accent}, strong) {
+    const dark = contrast(bg, '#ffffff') > contrast(bg, '#000000');
+    const end = dark ? '#ffffff' : '#000000';
+    if (contrast(bg,ink)<4.5) ink=end; // The settings form must stay legible during an invalid preview.
+    const surface = (color, weight) => {
+      const shade = mix(bg, color, weight);
+      return contrast(shade, ink) >= 4.5 ? shade : bg;
+    };
+    const panel = surface(ink, dark ? .055 : .025);
+    const raised = surface(ink, dark ? .115 : .06);
+    const selection = surface(accent, dark ? .16 : .075);
+    const readable = color => {
+      for (let i=0;i<=20;i++) {
+        const tone = mix(color, end, i/20);
+        if ([bg,panel,raised,selection].every(base => contrast(base,tone) >= 4.5)) return tone;
+      }
+      return end;
+    };
+    const blue = readable(accent);
+    return {
+      '--av-text':ink, '--av-surface':panel, '--av-surface-2':raised, '--av-surface-raised':dark ? raised : bg,
+      '--av-muted':readable(mix(bg,ink,strong ? .92 : .76)),
+      '--av-faint':readable(mix(bg,ink,strong ? .92 : .68)),
+      '--av-blue':blue, '--av-blue-soft':selection,
+      '--av-on-accent':contrast(blue,'#ffffff') >= 4.5 ? '#ffffff' : '#000000',
+      '--av-green':readable(dark ? '#74d6aa' : '#086649'),
+      '--av-amber':readable(dark ? '#f3bf72' : '#805000'),
+      '--av-red':readable(dark ? '#ff989d' : '#ad2636')
+    };
   }
 
   function validate(value) {
@@ -236,14 +276,12 @@
     const materialStyle = MATERIAL_STYLES[material] || MATERIAL_STYLES[DEFAULT_MATERIAL];
     const size = config.size || 15;
     const active = config[theme];
-    const whiteRatio = contrast(active.accent, '#ffffff');
-    const darkRatio = contrast(active.accent, '#101114');
-    const onAccent = whiteRatio >= darkRatio ? '#ffffff' : '#101114';
 
     if (node) {
       try {
         if (node.dataset) {
           node.dataset.theme = theme;
+          node.dataset.palette = active.preset;
           node.dataset.contrast = config.contrast;
           node.dataset.font = config.font;
           node.dataset.material = material;
@@ -275,7 +313,7 @@
           '--av-font-display': font.stack,
           '--av-font-size': `${size}px`,
           '--av-font-scale': String(Number((size / 15).toFixed(4))),
-          '--av-on-accent': onAccent,
+          ...tones(active, config.contrast === 'strong'),
           '--av-material-alpha': materialStyle.alpha,
           '--av-material-blur': materialStyle.blur,
           '--av-material-saturate': materialStyle.saturate,
@@ -317,7 +355,7 @@
     return function () { cleanups.forEach(cleanup => cleanup()); };
   }
 
-  const api = { KEY, FONTS, SIZES, MATERIALS, MATERIAL_LABELS, MATERIAL_STYLES, PRESETS, defaults, normalize, load, save, apply, contrast, validate, observe };
+  const api = { KEY, FONTS, SIZES, MATERIALS, MATERIAL_LABELS, MATERIAL_STYLES, PRESETS, defaults, normalize, load, save, apply, contrast, tones, validate, observe };
   if (root) root.AverisAppearance = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

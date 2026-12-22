@@ -67,7 +67,7 @@ body.av-next .av-body { flex: 1; display: flex; min-height: 0; position: relativ
 .av-preflight-card { width:min(760px,100%); margin:22px auto; }
 .av-preflight-card ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .av-check { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 8px; background: var(--av-surface-2); }
-.av-check-mark { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; color: var(--av-muted); background: var(--av-border); font-weight: 700; }
+.av-check-mark { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; color: var(--av-muted); background: var(--av-surface); font-weight: 700; }
 .av-check.ok .av-check-mark { color: var(--av-green); }
 .av-check.warning .av-check-mark { color: var(--av-amber); }
 .av-check.error .av-check-mark { color: var(--av-red); }
@@ -140,7 +140,7 @@ body.av-next.av-sidebar-off .av-sidebar { display: none; }
 .av-progress, .av-pending { display: flex; align-items: flex-start; gap: 11px; border: 1px solid var(--av-border); border-radius: 10px; background: var(--av-surface); padding: 12px 14px; margin-bottom: 14px; }
 .av-progress strong, .av-pending strong { font-size:calc(13px * var(--av-font-scale,1)); }
 .av-progress p, .av-pending p { margin: 3px 0 0; color: var(--av-muted); font-size:calc(12px * var(--av-font-scale,1)); }
-.av-pending { border-color: #efd59d; color: var(--av-amber); background: color-mix(in srgb, var(--av-surface) 88%, #fff2d2); }
+.av-pending { border-color: var(--av-amber); color: var(--av-amber); background: var(--av-surface); }
 .av-pulse { width: 10px; height: 10px; margin-top: 5px; flex: none; border-radius: 50%; background: var(--av-blue); box-shadow: 0 0 0 0 rgba(37, 99, 235, .35); animation: av-pulse 1.8s infinite; }
 @keyframes av-pulse { 70% { box-shadow: 0 0 0 9px rgba(37, 99, 235, 0); } 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); } }
 .av-log { margin-top: 18px; border: 1px solid var(--av-border); border-radius: 9px; background: var(--av-surface); }
@@ -156,7 +156,7 @@ body.av-next.av-sidebar-off .av-sidebar { display: none; }
 .av-composer textarea { display: block; width: 100%; min-height: 51px; max-height: 160px; resize: vertical; border: 0; outline: 0; padding: 12px 14px 4px; background: transparent; }
 .av-composer-bar { display: flex; align-items: center; justify-content: space-between; padding: 5px 8px 8px; color: var(--av-faint); font-size:calc(12px * var(--av-font-scale,1)); }
 .av-send, .av-stop { padding: 6px 12px; font-size:calc(13px * var(--av-font-scale,1)); }
-.av-stop { border: 1px solid #efbfc2; background: #fff4f4; color: var(--av-red); border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; }
+.av-stop { border: 1px solid var(--av-red); background: var(--av-surface); color: var(--av-red); border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; }
 
 .av-inspector { flex: 0 0 420px; width: 420px; border-left: 1px solid var(--av-border); background: var(--av-surface); box-shadow: -10px 0 24px rgba(20, 40, 75, .06); }
 .av-inspector[hidden] { display: none; }
@@ -332,7 +332,7 @@ body.av-next .av-profile-button:hover { border-color:var(--av-blue); box-shadow:
 .av-usage-legend span { display:inline-flex; align-items:center; gap:6px; }
 .av-usage-legend i { width:8px; height:8px; border-radius:50%; }
 .av-usage-input { background:var(--av-blue); }
-.av-usage-output { background:var(--av-green); }
+.av-usage-output { background:var(--av-muted); }
 .av-usage-chart { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); align-items:end; gap:12px; height:166px; margin-top:14px; padding-top:4px; border-bottom:1px solid var(--av-border); }
 .av-usage-column { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; min-width:0; height:100%; gap:7px; color:var(--av-muted); font-size:calc(11px * var(--av-font-scale,1)); }
 .av-usage-bar-area { display:flex; align-items:flex-end; justify-content:center; width:100%; height:138px; }
