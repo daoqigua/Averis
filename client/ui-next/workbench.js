@@ -13,17 +13,22 @@
   const paths = {
     arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>',
-    survey: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M8 10l1 1 2-2m2 1h3m-8 6 1 1 2-2m2 1h3"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
-    mark: '<g transform="scale(.75)"><path d="M6 8.67c6 0 9.07 2.93 11.73 8s4.27 8 9.6 8" stroke="var(--av-mark-path-1,#2856b5)" stroke-width="2.6" stroke-linecap="round"/><path d="M6 23.33c6 0 9.07-2.93 11.73-8s4.27-8 9.6-8" stroke="var(--av-mark-path-2,#2563eb)" stroke-width="2.6" stroke-linecap="round"/><circle cx="18" cy="16" r="3.1" fill="var(--av-mark-path-1,#2856b5)"/><circle cx="18" cy="16" r="1.1" fill="var(--av-blue,#262724)"/></g>',
+    mark: '<g transform="scale(.75)" stroke="none"><path d="M2.2 27 15.7 1.8 29.6 27h-6.3L15.7 12 8.2 27z" fill="currentColor"/><ellipse cx="16" cy="21.5" rx="15.1" ry="4.8" transform="rotate(-22 16 21.5)" fill="none" stroke="#5292ff" stroke-width="2.6"/></g>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
+    moon: '<path d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z"/>',
+    model: '<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10m-4.5-17L16.5 10"/>',
+    pulse: '<path d="M2 12h5l3-9 4 18 3-9h5"/>',
+    desktop: '<rect x="2" y="4" width="20" height="13.5" rx="2"/><path d="M9 21h6m-3-3v3"/>',
+    next: '<path d="m9 6 6 6-6 6"/>',
     add: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
     star: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9z"/>',
-    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2 2m8.8 8.8 2 2m0-12.8-2 2m-10.8 10.8-2 2"/>',
-    file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4"/>', spark: '<path d="m12 3 2 6 6 3-6 2-2 7-2-7-6-2 6-3z"/>',
+    settings: '<path d="m10 2-.6 2.7-2.1 1.2-2.6-.8-2 3.5L4.8 11v2l-2.1 2.4 2 3.5 2.6-.8 2.1 1.2.6 2.7h4l.6-2.7 2.1-1.2 2.6.8 2-3.5-2.1-2.4v-2l2.1-2.4-2-3.5-2.6.8-2.1-1.2L14 2z"/><circle cx="12" cy="12" r="3.2"/>',
+    file: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M9 12h6m-6 4h4"/>', spark: '<path d="m12 3 2 6 6 3-6 2-2 7-2-7-6-2 6-3z"/>',
     upload: '<path d="M12 16V4m0 0L7 9m5-5 5 5M4 18h16"/>', send: '<path d="m4 12 16-8-6 16-2.5-6.5z"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>',
-    library: '<path d="M4 5h7v14H4zM13 5h7v14h-7z"/>', folder: '<path d="M3 7h6l2 2h10v9H3z"/>',
-    profile: '<circle cx="12" cy="8.2" r="3.4"/><path d="M5 20c0-3.4 2.9-5.4 7-5.4s7 2 7 5.4"/><path d="m18.4 4.4.7 1.4 1.5.2-1.1 1.1.3 1.5-1.4-.7-1.3.7.2-1.5-1-1.1 1.5-.2z"/>',
+    library: '<path d="M4 4v16M9 4v16m5-15 4-1 4 15-4 1z"/>', folder: '<path d="M3 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    profile: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 6 0 0 1 15 0"/>',
     usage: '<path d="M4 19V12m5 7V8m5 11V5m5 14v-9"/><path d="M3 20h18"/><circle cx="9" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="14" cy="5" r="1" fill="currentColor" stroke="none"/>',
     chart: '<path d="M4 19V5M4 19h16"/><path d="m7 15 4-4 3 2 5-7"/><circle cx="19" cy="6" r="1.5" fill="currentColor" stroke="none"/>',
     globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16m-8-8c2 2 3 5 3 8s-1 6-3 8c-2-2-3-5-3-8s1-6 3-8z"/>'
@@ -104,25 +109,27 @@
     root.innerHTML = `
       <header class="av-titlebar">
         <div class="av-title-left">
-          <button class="av-icon" data-action="sidebar" aria-label="切换侧栏" title="切换侧栏 Ctrl+B">${icon('panel')}</button>
-          <button class="av-brand" data-action="dashboard" title="返回项目首页"><span class="av-logo">${icon('mark',21)}</span>Averis</button>
-          <span class="av-divider"></span>
+          <div class="av-mast">
+            <button class="av-brand" data-action="dashboard" title="返回项目首页">${icon('mark',30)}Averis</button>
+            <button class="av-icon" data-action="sidebar" aria-label="切换侧栏" title="切换侧栏 Ctrl+B">${icon('panel',17)}</button>
+          </div>
           <span id="avTitleProject" class="av-title-project">项目工作台</span>
           <button id="avBackground" class="av-text-btn" hidden></button>
         </div>
         <div class="av-title-right">
-          ${desktop?'':'<span class="av-preview-label" title="项目草稿保存在此浏览器，求解和编译需要桌面端">浏览器预览</span>'}
-          <button id="avModel" class="av-model av-model-button" data-action="connection-settings" title="选择模型或设置模型连接" aria-label="设置模型连接">设置模型</button>
+          ${desktop?'':`<span class="av-preview-label" title="项目草稿保存在此浏览器，求解和编译需要桌面端">${icon('globe',16)} 浏览器预览</span>`}
+          <button id="avModel" class="av-model av-model-button" data-action="connection-settings" title="选择模型或设置模型连接" aria-label="设置模型连接">${icon('model',16)}<span>设置模型</span></button>
+          <span class="av-divider"></span>
+          <button class="av-icon" data-action="theme" title="切换主题" aria-label="切换主题">${icon('moon')}</button>
+          <button class="av-icon" data-action="settings" title="设置" aria-label="设置">${icon('settings',19)}</button>
           <button id="avProfileButton" class="av-icon av-profile-button" data-action="profile" title="个人资料" aria-label="个人资料">${profileMark(17)}</button>
-          <button class="av-icon" data-action="theme" title="切换主题" aria-label="切换主题">◐</button>
-          <button class="av-icon" data-action="settings" title="设置" aria-label="设置">${icon('settings')}</button>
         </div>
       </header>
       <div class="av-body">
         <aside class="av-sidebar">
           <div class="av-side-head">
             <button class="av-primary av-new" data-action="new">${icon('add',16)} 新建项目</button>
-            <button class="av-home-nav" data-action="dashboard">${icon('folder',17)} 项目工作台</button>
+            <button class="av-home-nav" data-action="dashboard">${icon('grid',17)} 项目工作台</button>
           </div>
           <label class="av-search">${icon('search',15)}<input id="avSearch" placeholder="搜索项目" aria-label="搜索项目"><kbd>Ctrl K</kbd></label>
           <div id="avProjects" class="av-projects"></div>
@@ -641,7 +648,6 @@
     updateMeta(state.active,{accessed:Date.now()});
     localStorage.setItem('averis.lastProject', state.active.path);
     state.chatReady=false;state.chatError='';
-    $('#avTitleProject').textContent = state.active.name;
     if (!desktop) state.snapshot={files:state.active.files||[]};
     render(); loadRunState(generation); loadChat(generation);
   }
@@ -766,8 +772,8 @@
 
   async function loadConnection() {
     if (!api.averisWorkbench) return;
-    try { const r = await api.averisWorkbench('connectionLoad'); state.connection = r?.connection || null; $('#avModel').textContent = state.connection?.apiModel || '设置模型'; }
-    catch (_) { $('#avModel').textContent = '连接状态不可用'; }
+    try { const r = await api.averisWorkbench('connectionLoad'); state.connection = r?.connection || null; $('#avModel span').textContent = state.connection?.apiModel || '设置模型'; }
+    catch (_) { $('#avModel span').textContent = '连接状态不可用'; }
     if (state.view==='dashboard') renderDashboard();
   }
 
@@ -1258,7 +1264,7 @@
       togglePanel(false);
       state.inlineInspector?.dispose();state.inlineInspector=null;
     }
-    $('#avTitleProject').textContent=state.view==='home'?state.active?.name||'项目':({settings:'设置',new:'新建项目',profile:'个人资料',usage:'用量统计',preflight:'启动检查'})[state.view]||'项目工作台';
+    if(state.view!=='home')$('#avTitleProject').textContent=({settings:'设置',new:'项目工作台',profile:'本机资料',usage:'研究工具',preflight:'启动检查'})[state.view]||'项目工作台';
     $('.av-home-nav').setAttribute('aria-current',state.view==='dashboard'?'page':'false');
     if (state.view === 'new') renderNew();
     else if (state.view === 'settings') renderSettings();
@@ -1297,7 +1303,8 @@
     const heading=state.query?`<div class="av-project-heading"><span>搜索结果</span><span class="av-project-count">${list.length}</span></div>`:'';
     const sections=`${favoriteVisible.length?`<section class="av-project-section" aria-labelledby="avFavoritesLabel"><h2 id="avFavoritesLabel" class="av-project-section-label">已收藏 <span>${favorite.length}</span></h2>${favoriteVisible.map(row).join('')}</section>`:''}${recentVisible.length?`<section class="av-project-section" aria-labelledby="avRecentLabel"><h2 id="avRecentLabel" class="av-project-section-label">最近项目 <span>${recent.length}</span></h2>${recentVisible.map(row).join('')}</section>`:''}`;
     const toggle=hiddenCount?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="false">显示其余 ${hiddenCount} 个项目 <span aria-hidden="true">⌄</span></button>`:state.projectsExpanded&&!state.query&&list.length>5?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="true">收起项目列表 <span aria-hidden="true">⌃</span></button>`:'';
-    host.innerHTML=`${heading}${list.length?sections+(state.query?'':toggle):`<p class="av-empty-small">${state.query?'没有符合条件的项目':'最近打开的项目会显示在这里'}</p>`}`;
+    host.innerHTML=heading+(list.length?sections+(state.query?'':toggle):state.query?'<p class="av-empty-small">没有符合条件的项目</p>':
+      '<section class="av-project-section"><h2 class="av-project-section-label">最近项目</h2><p class="av-empty-small">尚未打开项目</p></section>');
   }
 
   function renderPreflight(){
@@ -1353,12 +1360,19 @@
       ${last.paper?`<button class="av-text-btn av-latest" data-action="go-editor" data-path="${escapeHtml(last.path)}"><small>项目论文</small>${escapeHtml(last.paper)}</button>`:''}
       </section>`:'';
     const todo=recent.filter(p=>['materials','team','failed','running'].includes(projectStatusKey(p.status))).slice(0,4);
-    const welcome=`<section class="av-intro"><h2>选择项目类型</h2>
-      ${[['math','chart','数学建模','导入赛题和数据，拆解问题、求解并验证模型。'],['survey','survey','市场调查','整理问卷、调查数据与团队材料，按正大杯阶段复核。']].map(([type,mark,title,description])=>`<button class="av-start-type" data-action="new" data-type="${type}"><span>${icon(mark,22)}</span><div><strong>${title}</strong><p>${description}</p></div>${icon('arrow',18)}</button>`).join('')}</section>`;
-    const empty=`<div class="av-first-steps"><h2>从赛题到论文</h2>${[['准备项目','先保存题面，随时补充附件。'],['检查并求解','桌面端配置模型，检查运行环境。'],['核对成果','查看数据、图表和代码，验证结论。'],['编辑论文','整理章节，在桌面端编译导出。']].map(([title,hint],i)=>`<div><span>${i+1}</span><section><b>${title}</b><p>${hint}</p></section></div>`).join('')}</div>`;
+    const welcome=`<section class="av-intro" aria-label="选择项目类型">
+      ${[['math','数学建模','导入赛题与数据','建模、求解与验证'],['survey','市场调查','整理问卷与样本','分析数据与团队审核']].map(([type,title,material,goal])=>`
+        <button class="av-start-type" data-action="new" data-type="${type}">
+          <img src="ui-next/${type}.svg?v=12" alt="">
+          <strong>${title}</strong><span>${material}<br>${goal}</span>
+          <b>创建项目 ${icon('arrow',17)}</b>
+        </button>`).join('')}</section>`;
+    const empty=`<section class="av-first-steps"><h2>项目流程</h2><ol>
+      ${[['准备资料','导入题目与附件'],['配置求解','选择模型并检查环境'],['验证结果','核对数据、图表与代码'],['撰写论文','编辑、编译与导出']].map(([title,hint],i)=>`
+        <li><span>0${i+1}</span><b>${title}</b><small>${hint}</small></li>`).join('')}</ol></section>`;
     main.innerHTML=`<div class="av-page av-dashboard"><div class="av-bound">
-      <header class="av-page-head"><div><h1>项目工作台</h1><p>${desktop?'管理本机项目，继续求解和论文写作。':'在浏览器中建立草稿、查看数据和编辑论文。连接模型、求解与导出需要桌面版。'}</p></div>
-      ${desktop?`<button class="av-text-btn" data-action="reload-projects">${icon('refresh',16)} 刷新项目</button>`:'<a class="av-text-btn" href="https://github.com/daoqigua/Averis/releases/latest" target="_blank" rel="noopener">下载桌面版 ↗</a>'}</header>
+      <header class="av-page-head"><div><h1>${last?'项目概览':'开始新项目'}</h1><p>${last?'继续最近的工作，或在下方查找项目。':'选择项目类型，创建后可随时补充资料。'}</p></div>
+      ${desktop?`<button class="av-text-btn" data-action="reload-projects">${icon('refresh',16)} 刷新项目</button>`:''}</header>
       ${state.loading?'<p role="status">正在读取项目…</p>':state.listError?`<p role="alert">${escapeHtml(state.listError)} <button class="av-ghost" data-action="reload-projects">重试</button></p>`:`
       ${draft?`<div class="av-draft-strip"><span>未完成的草稿 · ${escapeHtml(d.title||'尚未命名')}</span><button class="av-text-btn" data-action="new">继续填写 ${icon('arrow',15)}</button></div>`:''}
       <div class="av-dash-top">${resume||welcome}
@@ -1366,9 +1380,11 @@
           ${!state.connection?.hasKey&&desktop?'<button class="av-text-btn" data-action="connection-settings">配置模型服务</button>':''}</aside>`:empty}
       </div>
       ${state.projects.length?table:`<section class="av-starters"><h2>常用工具</h2><div>
-      <button data-action="connection-settings">${icon('settings')}<span>模型连接<small>${state.connection?.hasKey?escapeHtml(state.connection.apiModel):'服务商与 API 设置'}</small></span></button>
-      <button data-action="library">${icon('library')}<span>图表资源库<small>查找图种与参考样式</small></span></button>
-      <button data-action="${desktop?'new':'editor'}">${icon('file')}<span>${desktop?'建立论文项目':'LaTeX 编辑器'}<small>${desktop?'先创建工作目录':'在浏览器保存源码'}</small></span></button></div></section>`}`}
+      <button data-action="connection-settings">${icon('model')}<span>模型连接<small>${state.connection?.hasKey?escapeHtml(state.connection.apiModel):'服务商与 API 配置'}</small></span>${icon('next',15)}</button>
+      <button data-action="library">${icon('chart')}<span>图表资源库<small>浏览图种与示例</small></span>${icon('next',15)}</button>
+      <button data-action="${desktop?'new':'editor'}">${icon('file')}<span>${desktop?'建立论文项目':'LaTeX 编辑器'}<small>${desktop?'先创建工作目录':'编写与保存源码'}</small></span>${icon('next',15)}</button></div></section>`}`}
+      ${desktop?'':`<footer class="av-browser-note">${icon('desktop',18)}<span>草稿保存在当前浏览器。模型求解、论文编译与导出需使用桌面版。</span>
+        <a class="av-text-btn" href="https://github.com/daoqigua/Averis/releases/latest" target="_blank" rel="noopener">下载桌面版 ${icon('arrow',15)}</a></footer>`}
     </div></div>`;
   }
 
@@ -1689,7 +1705,7 @@
       state.settingsDispose=window.AverisSettings.mount($('#avMain'),{
         api,connection:state.connection,firstRun:!state.connection?.hasKey,section:state.settingsSection,appearance:state.appearance,onAppearanceChange:(value)=>{state.appearance=value;state.theme=document.body.dataset.theme||'light';api.setTitleBarTheme?.(state.theme);},
         project:state.active, desktop, onSaved:connection=>{
-          state.connection=connection;$('#avModel').textContent=connection?.apiModel||'设置模型';
+          state.connection=connection;$('#avModel span').textContent=connection?.apiModel||'设置模型';
           queueMicrotask(()=>{if(state.view==='settings'){state.view=state.beforeSettings||'dashboard';render();}});
         },
         configure:projectSettings, defaults:()=>window.AverisApp?.openSolveConfig?.(),
@@ -1737,6 +1753,8 @@
   else queueMicrotask(mount);
   function renderHome() {
     if(state.view!=='home'||!state.active)return;
+    if(!$('.av-titlebar').inert)$('#avTitleProject').textContent=[projectTypeOf(state.active)==='survey'?'市场调查':'数学建模',
+      state.active.paperTemplate||state.active.template].filter(Boolean).join('  /  ');
     const main=$('#avMain'), input=$('#avInput');
     const hadFocus=!!input&&document.activeElement===input;
     const same=main.dataset.path===state.active.path&&main.dataset.viewTab===state.tab;
@@ -1864,14 +1882,14 @@
         ${renderComposer()}
         <div class="av-row"><button class="av-text-btn" data-tab="conversation">查看对话</button><button class="av-text-btn" data-tab="results">代码与结果 ${icon('arrow',15)}</button></div>
       </section>
-      <aside class="av-monitor"><h2>运行信息</h2><dl>${stats.map(([label,value])=>`<dt>${label}</dt><dd ${label==='运行时长'?'id="avElapsed"':''}>${escapeHtml(value)}</dd>`).join('')}</dl>
+      <aside class="av-monitor"><h2>${icon('pulse',18)} 运行信息</h2><dl>${stats.map(([label,value])=>`<dt>${label}</dt><dd ${label==='运行时长'?'id="avElapsed"':''}>${escapeHtml(value)}</dd>`).join('')}</dl>
         <hr><div class="av-row"><strong>下一次求解</strong><button class="av-text-btn" data-action="solve-config" ${state.busy?'disabled':''}>配置参数</button></div>
         <p>${escapeHtml([project.paperTemplate||project.template,project.lang,project.group].filter(Boolean).join(' · '))}</p>
         <button class="av-text-btn" data-action="connection-settings">${escapeHtml(project.model||state.connection?.apiModel||'设置模型连接')} ${icon('arrow',14)}</button>
       </aside></div>
       ${run.error||run.status==='failed'||run.status==='error'?`<p class="av-error" role="alert">${escapeHtml(run.error||run.message||'本轮执行失败')} <button class="av-text-btn" data-action="log-errors">查看错误记录</button></p>`:''}
       <details id="avLogs" open><summary>运行日志 <small>最近 250 条事件 · 新记录在前</small></summary>
-        <div class="av-row"><input type="search" id="avLogQuery" placeholder="搜索关键词或事件编号" aria-label="搜索日志" value="${escapeHtml(state.logQuery)}">
+        <div class="av-row"><input type="search" id="avLogQuery" placeholder="关键词或事件编号" aria-label="搜索日志" value="${escapeHtml(state.logQuery)}">
         <select id="avLogFilter" aria-label="日志类型">${choiceList([['','全部类型'],['阶段','阶段'],['工具','工具'],['状态','状态'],['error','错误']],state.logFilter)}</select>
         <button class="av-text-btn" data-action="copy-log">复制日志</button></div><ol id="avLogRows"></ol>
       </details>

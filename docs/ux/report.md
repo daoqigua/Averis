@@ -40,6 +40,19 @@
 
 主样式见 [visual-tokens.css](../../client/ui-next/visual-tokens.css)，偏好加载和主题校验沿用 [appearance.js](../../client/ui-next/appearance.js)。首次使用为实色浅色主题。完整匹配旧版纯白默认预设时应用新配色，保留自定义颜色与深色主题。
 
+### 冷白与深蓝
+
+在 948 × 937 的窗口中，之前的右侧流程说明挤窄了两个项目入口。对比 [上一版](previous/home.png) 和 [当前首屏](after/compact.png) 时请留意视口差异。[同尺寸对比](compare.html#home) 使用 1366 × 768，并可切换到最初版。
+
+|观察|本轮处理|验收方式|
+|---|---|---|
+|新用户先读说明才能找到两种项目|首屏将可点击的两种项目并列，四个阶段排在下方。网格曲面与立体柱阵是项目类型图标，不参与统计。工作区宽度不超过 640 px 时改为单列入口。|分别用 Enter 打开两类项目，检查选中项、Esc 与鼠标返回。已有项目时优先呈现最近工作与待办。|
+|侧栏、顶栏、任务区连续出现项目名称|采用 196–222 px 深蓝侧栏，保留原始 A 字轨道标识。顶栏显示项目类型和模板，正文显示项目名和状态。进入项目后降低新建按钮的强调程度。|打开两种项目，切换设置、侧栏与编辑器，核对当前上下文。|
+|外观和配置控件样式差异大|设置与工作区都用蓝色下划线标记当前标签，互斥选项仍为分段选择。主任务使用蓝色按钮。|核对旧纯白及石墨预设迁移、自定义色保留和深色可读性。|
+|较矮的笔记本屏幕需要滚动才能看完提示|按窗口高度缩小间距，保留正文字号和 36 px 操作高度。|默认字号下，861 × 720、948 × 937、1024 × 680、1280 × 720、1366 × 768 的首次打开页面均无纵向滚动。|
+
+### 前次审计与修复
+
 本轮复查了 [05b5137](https://github.com/daoqigua/Averis/tree/05b5137) 的任务界面，优先解决以下问题。
 
 |优先级|观察与影响|处理方式|
@@ -53,10 +66,10 @@
 
 |项目|实现与使用规则|
 |---|---|
-|颜色、状态|浅色默认背景 #FFFFFF，文字 #20211F，主操作 #262724。深色 #0F1115、#F1F3F4、#8AB4F8。辅助文字和边框由前景、画布混色生成。状态点旁有中文名称，警告与错误说明下一步。|
+|颜色、状态|默认画布 #FFFFFF，侧栏 #0E203D，正文 #10213E，主操作 #2055C8。深色使用 #0F1115、#F1F3F4 和 #8AB4F8。状态点旁有中文名称。图表以蓝色表示实测列，橙色表示用户指定的拟合列。|
 |排版、图标|系统无衬线字体，代码为 Cascadia Code 或 Consolas。说明、正文、分区标题分别基于 12、14、17 px，跟随字号偏好。沿用本地图标、内联 SVG 和新版品牌标记，图标按钮有名称或提示。|
 |间距、圆角、边框与阴影|4、8、12、16、24 px 为主要间距。控件圆角 7 px，卡片 10 px，分隔线 1 px。普通内容区以分隔线分组，阴影集中在浮层。|
-|按钮与输入|常规控件以 36 px 为基准，编辑器工具条 32 px。深色实底突出当前主要动作，次要操作用浅底或文字。禁用控件降低强调，输入错误有文案与焦点。|
+|按钮与输入|常规控件以 36 px 为基准，编辑器工具条 32 px。蓝色实底突出当前主要动作，次要操作用浅底或文字。禁用控件降低强调，输入错误有文案与焦点。|
 |卡片、对话框、提示|同类信息先靠间距和细线分组。运行信息等密切关联的内容共用浅底。保留可单独点击的项目类型入口和表单边界。参数与管理共用原生 dialog，标准宽度 550 px。通知使用 status / alert。|
 |导航与适配|顶栏 48 px，常规导航以 38 px 为基准。工作区宽度缩至 900 px 时步骤横排，680 px 时主区单列。原有窄屏侧栏、深色、高对比、减少动态效果选项保留。|
 
@@ -101,7 +114,7 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 |---|---|---|
 |首用与项目管理|必填校验聚焦、保存草稿后刷新、Ctrl+K 搜索、类型 / 状态 / 时间筛选、显示名、归档、确认移出与恢复|两端通过|
 |材料管理|拖放两类文件、重名跳过、第二份文件预览、搜索显示名、移出与恢复、刷新后重新选择同名文件并核对总数|两端通过|
-|开关与外观|旧纯白预设切换为石墨色，自定义配色保留。空格切换对比度、撤销、保存和刷新。重开参数检查自动打开目录的选项。核对深色主题新建按钮文字|两端通过|
+|开关与外观|两版旧纯白预设应用冷白深蓝配色，自定义配色保留。空格切换对比度、撤销、保存和刷新。重开参数检查自动打开目录的选项。核对深色主题新建按钮文字|两端通过|
 |焦点与检查器|退出论文后检查工作区焦点。输入说明，Ctrl+J 打开检查器，在侧边切换到资料并预览 CSV，Esc 关闭。核对展开状态、求解区和输入内容|两端通过|
 |确认数与完成率|在测试记录中重复确认同一阶段并加入一条失效确认，结果为 1 / 6。已完成、失败、运行中各一项，完成率为 1 / 2。缺少阶段记录或已结束任务时不显示比例条|两端通过，使用隔离记录|
 |窄屏与大字号|在 1024 × 680 视口、18 px 字号下使用长项目名和长文件名，核对标题、右侧操作与横向溢出|两端通过|
@@ -116,7 +129,9 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 |界面与入口|Chrome 以 1024 × 680、1366 × 768、1920 × 1080 检查首页、新建、模型、外观、个人、用量的页面横向溢出。逐组解码截图，检查前后切换、站点入口及资源库 Esc 返回|通过，未覆盖所有系统缩放率与辅助技术|
 |静态检查|客户端 11 个 JS 文件和回归脚本逐个执行 `node --check`，执行 `git diff --check`，检查文档及页面本地引用|通过|
 
-全量命令 `node tests/workbench.cjs --documents` 退出码为 0。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。修正用量空态后，单独在两端复跑控件和无桥接预览。无接口时刷新按钮从两处减到零，有接口时模拟读取失败，单击唯一的刷新按钮可恢复。额外逐份回读了本轮六份单页 PDF、六份 DOCX 中的英文样稿正文，六份下载副本均与编译所得 PDF 逐字节相同。交付页的 13 对图片全部解码成功，另 13 张图片可访问，检查了 130 处本地文件引用。
+使用 `node tests/workbench.cjs --documents` 运行完整回归，另单独复测 Electron 团队场景。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。截图页包含 13 组三版对照和 14 张补充截图。检查了 150 处本地文件引用。
+
+新增走查中，首次表单断言选中了隐藏的旧控件。现将断言限制在当前工作区。隐藏 Electron 测试窗口曾有一次在返回首页后等待点击结束超时。保留鼠标返回测试，补充 Esc 测试和首页可见性检查，测试壳的桌面操作超时改为 10 秒。Chrome 和隐藏 Electron 均在 948 × 937 下检查 18 px 字号、高对比、长项目名、Ctrl+B 和 Ctrl+K。Chrome 另查 360–1920 px 的九种视口，主容器无横向溢出。窄屏和大字号允许内容纵向滚动。
 
 独立 TeX 工具会给出 Fontconfig 默认配置缺失提示，当前英文样稿仍可生成。自动化启动 Electron 时，Node 对测试依赖的子进程参数给出 DEP0190 提示。两项均保留记录，桌面正式版仍需单独检查。
 
@@ -155,30 +170,31 @@ node tests/workbench.cjs --documents
 |[client/ui-next/results.js](../../client/ui-next/results.js) 新增|有限大小的数表解析、SVG、拟合误差和同名列对照|
 |[client/ui-next/settings.js](../../client/ui-next/settings.js)、[appearance.js](../../client/ui-next/appearance.js)|分类、连接、诊断、浅色实底默认值|
 |[client/ui-next/visual-tokens.css](../../client/ui-next/visual-tokens.css)、[workbench.css](../../client/ui-next/workbench.css)、[settings.css](../../client/ui-next/settings.css)、[inspector.css](../../client/ui-next/inspector.css)、[品牌标记](../../client/ui-next/mark-v2-convergence.svg)|共用样式、导航与响应式布局，设置分组、预览操作及品牌配色|
+|[math.svg](../../client/ui-next/math.svg)、[survey.svg](../../client/ui-next/survey.svg) 新增|两种项目入口的本地矢量图标，分别是曲面和柱阵|
 |[tests/workbench.cjs](../../tests/workbench.cjs) 新增|隔离测试壳、模拟桥接、流程计数、回归和可选本地文档验证|
 |[audit.md](audit.md)、[controls.md](controls.md)、[compare.html](compare.html)、本报告|基线审计、入口索引、可交互对照、架构和验收|
 
 ### 截图清单
 
-共 13 张改造前截图、26 张改造后截图。所有截图取自本地 Chrome。桌面界面由测试桥接驱动。基线论文入口异常时保留实际屏幕，未用旧宣传图替代。
+最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、当前版 27 张。截图取自本地 Chrome。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
 
-|页面|基线|改造后|
-|---|---|---|
-|站点入口|[改造前](before/site.png)|[改造后](after/site.png)|
-|首次打开|[改造前](before/home.png)|[改造后](after/home.png)|
-|新建项目|[改造前](before/new.png)|[改造后](after/new.png)|
-|求解工作台|[改造前](before/solve.png)|[改造后](after/solve.png)|
-|求解参数|[改造前](before/drawer.png)|[改造后](after/drawer.png)|
-|资料|[改造前](before/materials.png)|[改造后](after/materials.png)|
-|成果|[改造前](before/results.png)|[改造后](after/results.png)|
-|进入论文|[改造前](before/editor.png)|[改造后](after/editor.png)|
-|模型服务|[改造前](before/connection-settings.png)|[改造后](after/connection-settings.png)|
-|外观设置|[改造前](before/appearance.png)|[改造后](after/appearance.png)|
-|资源库|[改造前](before/library.png)|[改造后](after/library.png)|
-|个人资料|[改造前](before/profile.png)|[改造后](after/profile.png)|
-|用量统计|[改造前](before/usage.png)|[改造后](after/usage.png)|
+|页面|基线|上一版|改造后|
+|---|---|---|---|
+|站点入口|[改造前](before/site.png)|[上版](previous/site.png)|[改造后](after/site.png)|
+|首次打开|[改造前](before/home.png)|[上版](previous/home.png)|[改造后](after/home.png)|
+|新建项目|[改造前](before/new.png)|[上版](previous/new.png)|[改造后](after/new.png)|
+|求解工作台|[改造前](before/solve.png)|[上版](previous/solve.png)|[改造后](after/solve.png)|
+|求解参数|[改造前](before/drawer.png)|[上版](previous/drawer.png)|[改造后](after/drawer.png)|
+|资料|[改造前](before/materials.png)|[上版](previous/materials.png)|[改造后](after/materials.png)|
+|成果|[改造前](before/results.png)|[上版](previous/results.png)|[改造后](after/results.png)|
+|进入论文|[改造前](before/editor.png)|[上版](previous/editor.png)|[改造后](after/editor.png)|
+|模型服务|[改造前](before/connection-settings.png)|[上版](previous/connection-settings.png)|[改造后](after/connection-settings.png)|
+|外观设置|[改造前](before/appearance.png)|[上版](previous/appearance.png)|[改造后](after/appearance.png)|
+|资源库|[改造前](before/library.png)|[上版](previous/library.png)|[改造后](after/library.png)|
+|个人资料|[改造前](before/profile.png)|[上版](previous/profile.png)|[改造后](after/profile.png)|
+|用量统计|[改造前](before/usage.png)|[上版](previous/usage.png)|[改造后](after/usage.png)|
 
-新增场景含 [项目列表](after/projects.png)、[市场调查](after/survey.png)、[缺项提示](after/missing.png)、[数表图形](after/chart.png)、[侧边查资料](after/inspector.png)、[论文偏好](after/ed-settings.png)、[测试编译错误](after/compile.png)、[浏览器论文](after/browser-editor.png)、[深色模式](after/dark.png)、[小屏首页](after/small-dashboard.png)、[小屏求解](after/small-solve.png)、[小屏论文](after/small-editor.png)、[大屏求解](after/large-solve.png)。
+新增场景含 [948 × 937 首屏](after/compact.png)、[项目列表](after/projects.png)、[市场调查](after/survey.png)、[缺项提示](after/missing.png)、[数表图形](after/chart.png)、[侧边查资料](after/inspector.png)、[论文偏好](after/ed-settings.png)、[测试编译错误](after/compile.png)、[浏览器论文](after/browser-editor.png)、[深色模式](after/dark.png)、[小屏首页](after/small-dashboard.png)、[小屏求解](after/small-solve.png)、[小屏论文](after/small-editor.png)、[大屏求解](after/large-solve.png)。
 
 ## 遗留问题和下一阶段
 

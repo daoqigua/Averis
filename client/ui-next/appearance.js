@@ -4,7 +4,7 @@
 
   const KEY = 'averis.appearance.v1';
   const FONTS = [
-    { id: 'system', label: '系统默认', stack: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
+    { id: 'system', label: '系统默认', stack: '"Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif' },
     { id: 'segoe', label: 'Segoe UI', stack: '"Segoe UI", system-ui, sans-serif' },
     { id: 'noto', label: 'Noto Sans', stack: '"Noto Sans", "Noto Sans CJK SC", sans-serif' },
     { id: 'yahei', label: '微软雅黑', stack: '"Microsoft YaHei", "微软雅黑", sans-serif' }
@@ -27,7 +27,7 @@
   const DEFAULT_MATERIAL = 'solid';
   const PRESETS = {
     light: [
-      { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#20211f', accent: '#262724' },
+      { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#10213e', accent: '#2055c8' },
       { id: 'paper', label: '暖纸', background: '#fffaf0', foreground: '#29251f', accent: '#7048a8' }
     ],
     dark: [
@@ -40,7 +40,7 @@
     mode: 'light',
     contrast: 'default',
     font: 'system',
-    light: { preset: 'pure', background: '#ffffff', foreground: '#20211f', accent: '#262724' },
+    light: { preset: 'pure', background: '#ffffff', foreground: '#10213e', accent: '#2055c8' },
     dark: { preset: 'graphite', background: '#0f1115', foreground: '#f1f3f4', accent: '#8ab4f8' }
   };
   const FONT_IDS = FONTS.map(font => font.id);
@@ -90,9 +90,10 @@
     const presetId = typeof source.preset === 'string' && (source.preset === 'custom' || PRESETS[mode].some(item => item.id === source.preset))
       ? source.preset : fallback.preset;
     const base = presetId === 'custom' ? fallback : presetFor(mode, presetId);
-    // Only move intact old defaults to the new ink palette. Keep custom colours as supplied.
+    // Recognize only complete defaults from previous releases.
     if (mode === 'light' && presetId === 'pure' && source.background === '#ffffff' &&
-        ['#111111', '#202124'].includes(source.foreground) && source.accent === '#2563eb') return { ...fallback };
+        ((['#111111', '#202124'].includes(source.foreground) && source.accent === '#2563eb') ||
+         (source.foreground === '#20211f' && source.accent === '#262724'))) return { ...fallback };
     let customized = presetId === 'custom';
     const result = {};
     ['background', 'foreground', 'accent'].forEach(key => {

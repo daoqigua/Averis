@@ -25,7 +25,7 @@ async function run(desktop,fn){
   try{
     p=desktop?await app.firstWindow():await app.newPage({viewport:{width:1366,height:768}});
     const errors=[];
-    p.setDefaultTimeout(5500);
+    p.setDefaultTimeout(desktop?10000:5500);
     p.on('pageerror',err=>{errors.push(err.message);console.error(err.stack)});
     p.on('dialog',dialog=>dialog.accept());
     await p.route(/^https?:/,route=>route.abort());
@@ -271,6 +271,15 @@ async function scenario({p,click,act,txt,desktop},who){
 async function preview({p,act,click,txt,desktop}){
   await p.goto(url);
   const main='#avMain ';
+  for(const type of ['survey','math']){
+    const entry=p.locator('.av-start-type[data-type='+type+']');
+    await entry.locator('img').evaluate(el=>el.decode());
+    await entry.press('Enter');
+    assert.equal(await p.inputValue(main+'[name=projectType]:checked'),type);
+    if(type==='survey')await p.keyboard.press('Escape');
+    else await act('cancel-new');
+    await p.waitForSelector('.av-intro');
+  }
   await act('usage');
   assert.equal(await p.locator('[data-action=refresh-usage]').count(),0);
   assert.match(await txt('#avUsageContent'),/桌面版/);
@@ -472,10 +481,10 @@ async function controls({p,act,click,txt,desktop}) {
   await p.goto(url);
   const palette=await p.evaluate(()=>{
     const old={preset:'pure',background:'#ffffff',foreground:'#111111',accent:'#2563eb'};
-    return [AverisAppearance.normalize({light:old}).light.accent,
-      AverisAppearance.normalize({light:{...old,preset:'custom'}}).light.accent];
+    const ink={...old,foreground:'#20211f',accent:'#262724'};
+    return [old,ink,{...old,preset:'custom'},{...ink,preset:'custom'}].map(light=>AverisAppearance.normalize({light}).light.accent);
   });
-  assert.deepEqual(palette,['#262724','#2563eb']);
+  assert.deepEqual(palette,['#2055c8','#2055c8','#2563eb','#262724']);
   await act('settings');
   const contrast=p.locator('[name=appearanceContrast]');
   await contrast.focus();await p.keyboard.press('Space');

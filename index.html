@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Averis · 数学建模工作台</title>
 <meta name="description" content="在 Averis 中管理赛题和数据、检查求解过程、分析成果并编辑论文。浏览器可体验本地草稿，模型求解与论文编译需要 Windows 桌面版。">
-<link rel="icon" href="client/ui-next/mark-v2-convergence.svg?v=11">
+<link rel="icon" href="client/ui-next/mark-v2-convergence.svg?v=12">
 <style>
-  :root { --ink:#20211f; --accent:#262724; --mut:#61635f; --line:#e8e9e6; --soft:#f5f6f4; --bg:#fff; }
+  :root { --ink:#10213e; --accent:#2055c8; --mut:#51617b; --line:#e2e8f1; --soft:#f2f6fc; --bg:#fff; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html { scroll-behavior: smooth; }
-  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+  body { font-family: -apple-system, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
   a { text-decoration: none; color: inherit; }
   .wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   /* header */
@@ -35,7 +35,7 @@
   .btns { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
   .btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; padding: 13px 26px; font-size: 15px; font-weight: 600; transition: all .15s; }
   .btn.p { background: var(--accent); color: #fff; }
-  .btn.p:hover { background:#41433f; }
+  .btn.p:hover { background:#1645ad; }
   .btn.s { background:var(--soft); color:var(--ink); }
   .btn.s:hover { background:var(--line); }
   .trust { display: flex; gap: 18px; margin-top: 26px; color: var(--mut); font-size: 13px; flex-wrap: wrap; }
@@ -96,7 +96,7 @@
 </head>
 <body>
 <header><div class="wrap nav">
-  <img class="logo" src="client/ui-next/mark-v2-convergence.svg?v=11" alt=""><b>Averis</b><span class="tip">数学建模工作台</span>
+  <img class="logo" src="client/ui-next/mark-v2-convergence.svg?v=12" alt=""><b>Averis</b><span class="tip">数学建模工作台</span>
   <div class="sp"></div>
   <a class="lk" href="#flow">工作流</a>
   <a class="lk" href="#why">特性</a>
@@ -110,7 +110,7 @@
     <h1>从读懂赛题<br>到<em>写完建模论文</em></h1>
     <p class="sub">按项目整理题目、附件和论文。求解时查看阶段和日志，拿到结果后核对数据、比较模型，再回到论文中引用。</p>
     <div class="btns">
-      <a class="btn p" href="client/index.html">打开浏览器工作台
+      <a class="btn p" href="client/index.html?v=5.1.0-r12">打开浏览器工作台
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       <a class="btn s" href="https://github.com/daoqigua/Averis/releases/latest">下载 Windows 版</a>
     </div>
@@ -122,7 +122,7 @@
     <p class="sub" style="font-size:13px;margin:18px 0 0">网页版可在本机保存草稿、查看数据表和编辑 LaTeX。附件仅本次可读，项目不会同步到桌面版。</p>
   </div>
   <figure class="vis">
-    <a class="frame" href="docs/ux/after/solve.png?v=11"><img src="docs/ux/after/solve.png?v=11" alt="放大查看求解工作台，左侧建模步骤、中间任务说明、右侧运行信息和底部日志"></a>
+    <a class="frame" href="docs/ux/after/solve.png?v=12"><img src="docs/ux/after/solve.png?v=12" alt="放大查看求解工作台，左侧建模步骤、中间任务说明、右侧运行信息和底部日志"></a>
     <figcaption>桌面端求解工作台 · 测试项目，点击放大</figcaption>
   </figure>
 </div></div>
@@ -163,7 +163,7 @@
     <div>
       <div class="act">
         <a class="btn p" href="https://github.com/daoqigua/Averis/releases/latest">下载最新版</a>
-        <a class="btn s" href="client/index.html">先在网页里看看</a>
+        <a class="btn s" href="client/index.html?v=5.1.0-r12">先在网页里看看</a>
       </div>
       <div class="meta">Windows 10 / 11 · 版本以 Releases 为准<br>无法访问 GitHub 时可咨询 QQ 群 1104949817</div>
     </div>
@@ -175,7 +175,7 @@
   <span style="flex:1"></span>
   <a href="https://github.com/daoqigua/Averis">源码</a>
   <a href="https://github.com/daoqigua/Averis/releases">Releases</a>
-  <a href="client/index.html">在线体验</a>
+  <a href="client/index.html?v=5.1.0-r12">在线体验</a>
 </div></footer>
 </body>
 </html>

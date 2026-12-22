@@ -252,7 +252,7 @@
     const categories={connection:'模型服务',api:'API 配置',solve:'求解配置',storage:'文件与存储',paper:'论文与模板',appearance:'外观',advanced:'高级设置',diagnostics:'诊断与日志'};
     let section = ctx.section || 'connection';
     host.classList.add('av-settings-ui');
-    host.innerHTML=`<div class="av-s-layout"><nav class="av-s-nav" aria-label="设置分类"><span class="av-s-nav-title">设置</span>${Object.entries(categories).map(([key,label])=>`<button type="button" data-section="${key}">${label}</button>`).join('')}</nav><div class="av-s-scroll"><div class="av-s-content"></div></div></div>`;
+    host.innerHTML=`<div class="av-s-layout"><nav class="av-s-nav" aria-label="设置分类">${Object.entries(categories).map(([key,label])=>`<button type="button" data-section="${key}">${label}</button>`).join('')}</nav><div class="av-s-scroll"><div class="av-s-content"></div></div></div>`;
     const content = host.querySelector('.av-s-content');
     const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved);
     function preview(value) {

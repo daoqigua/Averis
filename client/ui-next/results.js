@@ -98,7 +98,7 @@
       const px=i=>x0===x1?325:88+478*((xs[i]-x0)/(x1-x0));
       const py=v=>hi===lo?115:192-149*((v-lo)/(hi-lo));
       const label=i=>String(dots[i].x).slice(0,14);
-      const ticks=[...new Set([lo,lo+(hi-lo)/2,hi])].map(v=>`<path d="M66 ${py(v)}H590" stroke="#e3e5e1"/><text x="62" y="${py(v)+4}" text-anchor="end">${format(v)}</text>`).join('');
+      const ticks=[...new Set([lo,lo+(hi-lo)/2,hi])].map(v=>`<path d="M66 ${py(v)}H590" stroke="#e1e8f2"/><text x="62" y="${py(v)+4}" text-anchor="end">${format(v)}</text>`).join('');
       const xticks=dots.map((d,i)=>i%Math.max(1,Math.ceil(dots.length/5))?'':`<text x="${px(i)}" y="214" text-anchor="middle">${esc(label(i))}</text>`).join('');
       const series=(key,color,shift)=>{
         const w=Math.min(26,440/rows.length)/(multiple?2:1);
@@ -110,10 +110,10 @@
           return segment+`<circle cx="${cx}" cy="${cy}" r="3.3" fill="${color}">${title}</circle>`;
         }).join('');
       };
-      svg.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 242" font-family="sans-serif" font-size="11" fill="#535953" role="img" aria-label="${esc(head[y])}"><rect width="610" height="242" fill="white"/>
-        <text x="80" y="20" fill="#286454">● ${esc(head[y].slice(0,24))}</text>${multiple?`<text x="320" y="20" fill="#a45624">● ${esc(head[fit].slice(0,24))}</text>`:''}
+      svg.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 242" font-family="sans-serif" font-size="11" fill="#485e7c" role="img" aria-label="${esc(head[y])}"><rect width="610" height="242" fill="white"/>
+        <text x="80" y="20" fill="#2055c8">● ${esc(head[y].slice(0,24))}</text>${multiple?`<text x="320" y="20" fill="#a45624">● ${esc(head[fit].slice(0,24))}</text>`:''}
         ${ticks}${xticks}<text x="320" y="235" text-anchor="middle">${esc(x<0?'行号':head[x])}</text>
-        ${series('y','#286454',-1)}${multiple?series('fit','#a45624',0):''}</svg>`;
+        ${series('y','#2055c8',-1)}${multiple?series('fit','#a45624',0):''}</svg>`;
       svg.firstChild.style.width=get('[data-zoom]').value+'%';
       button.disabled=false;
       metrics.textContent=`有效行 ${dots.length} / ${rows.length} · ${linear?'数值横轴':'按原行顺序'}`;
