@@ -11,6 +11,8 @@
   const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const pathsEqual = (a, b) => String(a || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const paths = {
+    arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+    survey: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M8 10l1 1 2-2m2 1h3m-8 6 1 1 2-2m2 1h3"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
     mark: '<g transform="scale(.75)"><path d="M6 8.67c6 0 9.07 2.93 11.73 8s4.27 8 9.6 8" stroke="var(--av-mark-path-1,#2856b5)" stroke-width="2.6" stroke-linecap="round"/><path d="M6 23.33c6 0 9.07-2.93 11.73-8s4.27-8 9.6-8" stroke="var(--av-mark-path-2,#2563eb)" stroke-width="2.6" stroke-linecap="round"/><circle cx="18" cy="16" r="3.1" fill="var(--av-mark-path-1,#2856b5)"/><circle cx="18" cy="16" r="1.1" fill="var(--av-blue-soft,#eef4ff)"/></g>',
     add: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
@@ -49,16 +51,39 @@
     if (n >= 1e4) return (n / 1e4).toFixed(1) + '万';
     return String(n);
   }
+  const desktop = typeof api.averisWorkbench === 'function';
+  const browserFiles = new Map();
+  const browserIndex = 'averis.browser.projects';
+  const fileApi = desktop ? api : {
+    async readFileContent(path, {maxBytes}) {
+      const file = browserFiles.get(path);
+      if (!file) throw Error('本次会话没有该文件，请重新选择。');
+      if (file.size > maxBytes) throw Error('超过预览上限，请在本机打开。');
+      if (file.type.startsWith('image/')) {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        return {success:true, dataUrl};
+      }
+      return {success:true, text:await file.text()};
+    }
+  };
   let lastNativeMaterial = '';
   const state = {
-    view: 'home', tab: 'conversation', theme: 'light', appearance: null, appearanceObserver: null, settingsSection: 'appearance', projects: [], active: null,
+    view: 'dashboard', tab: 'overview', theme: 'light', appearance: null, appearanceObserver: null, settingsSection: 'connection', projects: [], active: null,
+    loading: true, filter: '', typeFilter: '', order: 'recent', shelf: 'current', inputs: new Map(),
+    history: new Map(), fileViews:new Map(), logFilter: '', logQuery: '', working: false, listError: '', readError: '',
     run: null, snapshot: null, connection: null, currentRunId: null, events: [], messages: [], source: 'agent',
-    draft: { title: '', material: '', goal: '', files: [], projectType: 'math', paperTemplate: '', group: '本科组', lang: '中文', team: '', model: '', outDir: '', envCheck: true, autoOpen: false, initialMode: 'solve' }, busy: false, panel: false,
+    draft: emptyDraft(), busy: false, panel: false,
     usage: null, projectPreferences: null,
     usageGeneration: 0,
     generation: 0, listGeneration: 0, readGeneration: 0, eventVersion: 0, mounted: false, awaitingRunSnapshot: false, knownRunByPath: new Map(), filePickerBusy: false, attachBusy: false, pendingPrompt: null, pendingTaskDurable: null, inspectorTab: 'results',
     taskMode: 'solve', preflight: null, eventSequence: 0, teamReviewCleared: false,
-    noticeTimer: null, chatTimer: null, chatRevision: 0, settingsDispose: null, inspectorHandle: null, unsubEvents: null,
+    noticeTimer: null, chatWrites:new Map(), chatRevision:Date.now(), chatReady:false, chatError:'',
+    settingsDispose: null, inspectorHandle: null, unsubEvents: null,
     favorites: loadPathSet('averis.projectFavorites'), recentProjects: loadPathList('averis.recentProjects').map(projectPathKey), projectsExpanded: false
   };
 
@@ -78,12 +103,14 @@
     root.innerHTML = `
       <header class="av-titlebar">
         <div class="av-title-left">
-          <button class="av-icon" data-action="sidebar" aria-label="切换侧栏">${icon('panel')}</button>
-          <div class="av-brand"><span class="av-logo">${icon('mark',21)}</span><span>Averis</span></div>
+          <button class="av-icon" data-action="sidebar" aria-label="切换侧栏" title="切换侧栏 Ctrl+B">${icon('panel')}</button>
+          <button class="av-brand" data-action="dashboard" title="返回项目首页"><span class="av-logo">${icon('mark',21)}</span>Averis</button>
           <span class="av-divider"></span>
-          <span id="avTitleProject" class="av-title-project">研究工作区</span>
+          <span id="avTitleProject" class="av-title-project">项目工作台</span>
+          <button id="avBackground" class="av-text-btn" hidden></button>
         </div>
         <div class="av-title-right">
+          ${desktop?'':'<span class="av-preview-label" title="项目草稿保存在此浏览器，求解和编译需要桌面端">浏览器预览</span>'}
           <button id="avModel" class="av-model av-model-button" data-action="connection-settings" title="选择模型或设置模型连接" aria-label="设置模型连接">设置模型</button>
           <button id="avProfileButton" class="av-icon av-profile-button" data-action="profile" title="个人资料" aria-label="个人资料">${profileMark(17)}</button>
           <button class="av-icon" data-action="theme" title="切换主题" aria-label="切换主题">◐</button>
@@ -92,7 +119,10 @@
       </header>
       <div class="av-body">
         <aside class="av-sidebar">
-          <div class="av-side-head"><button class="av-primary av-new" data-action="new">${icon('add',16)} 新建项目</button></div>
+          <div class="av-side-head">
+            <button class="av-primary av-new" data-action="new">${icon('add',16)} 新建项目</button>
+            <button class="av-home-nav" data-action="dashboard">${icon('folder',17)} 项目工作台</button>
+          </div>
           <label class="av-search">${icon('search',15)}<input id="avSearch" placeholder="搜索项目" aria-label="搜索项目"><kbd>Ctrl K</kbd></label>
           <div id="avProjects" class="av-projects"></div>
           <nav class="av-side-foot" aria-label="工作区功能">
@@ -102,31 +132,33 @@
               <button data-action="editor">${icon('file',17)}论文编辑</button>
               <button data-action="usage">${icon('usage',17)}用量统计</button>
             </div>
-            <div class="av-side-group">
-              <span class="av-side-group-label">个人与设置</span>
-              <button data-action="profile">${icon('profile',17)}个人资料</button>
-              <button data-action="settings">${icon('settings',17)}设置</button>
-            </div>
           </nav>
         </aside>
         <main id="avMain" class="av-main"></main>
-        <div class="av-inspector-resizer" data-action="resize-panel" role="separator" aria-orientation="vertical" tabindex="0"></div>
+        <div class="av-inspector-resizer" data-action="resize-panel" role="separator" aria-label="检查器宽度" aria-orientation="vertical" tabindex="0"></div>
         <aside id="avInspector" class="av-inspector" hidden></aside>
-      </div>`;
+      </div>
+      <dialog class="av-dialog" id="avDialog" aria-labelledby="avDialogTitle"></dialog>
+      <input id="avLocalFiles" type="file" multiple hidden>`;
     bind();
+    setInterval(() => {
+      const output = $('#avElapsed');
+      if (output && state.run?.status === 'running') output.textContent = duration(state.run);
+    }, 1000);
     window.AverisNextWorkbench = {
       insertPrompt(prompt) {
         const text = String(prompt || '').trim();
         if (!text) return false;
-        state.view = state.active ? 'home' : 'welcome';
+        if(state.view!=='new')state.view=state.active?'home':'new';
         state.tab = 'conversation';
         state.panel = false;
         const inspector = $('#avInspector');
         if (inspector) inspector.hidden = true;
         render();
-        const input = state.active ? $('#avInput') : $('#avWelcomePrompt');
+        const input=state.view==='new'?$('[name="material"]'):$('#avInput');
         if (!input || input.disabled) return false;
         input.value = input.value.trim() ? `${input.value.trimEnd()}\n\n${text}` : text;
+        input.dispatchEvent(new Event('input',{bubbles:true}));
         resizeComposerInput(input);
         queueMicrotask(() => { try { input.focus(); input.setSelectionRange(input.value.length, input.value.length); } catch (_) {} });
         return true;
@@ -141,14 +173,15 @@
         }
         const classic=document.querySelector('.app-shell'); if(classic)classic.hidden=true;
         root.hidden=false; document.body.classList.add('av-next');
-        state.view=state.active?'home':'welcome';
-        render(); renderProjects();
+        $('.av-body').inert = false;
+        $('.av-titlebar').inert = false;
+        state.view = state.beforeEditor || (state.active ? 'home' : 'dashboard');
+        render();
         if(state.active) loadRunState(state.generation);
         return true;
       },
       closeLibrary() {
-        state.view = state.active ? 'home' : 'welcome';
-        render();
+        if (state.view === 'library') { state.view = state.beforeLibrary || 'dashboard'; render(); }
       }
     };
     state.draft = loadLocalDraft();
@@ -191,14 +224,16 @@
     if(['运行中','求解中','修改中','准备中','进行中','running','starting','preflight'].includes(value))return 'running';
     if(['待团队确认','待队员确认','waiting_user','team_review_pending'].includes(value))return 'team';
     if(['待补充材料','待补齐','waiting_material'].includes(value))return 'materials';
-    if(['失败','启动失败','需要处理','failed','error'].includes(value))return 'failed';
+    if(['失败','启动失败','需要处理','failed','error','incomplete'].includes(value))return 'failed';
+    if(['取消','已取消','cancelled','canceled'].includes(value))return 'cancelled';
     if(['已停止','已中断','stopped','interrupted'].includes(value))return 'stopped';
     if(['执行结束·待核查','执行结束','已完成','执行完成','finished','done','completed'].includes(value))return 'finished';
     return 'ready';
   }
   function projectStatusLabel(status) {
+    if(status==='starting')return '等待启动确认';
     const key=projectStatusKey(status);
-    const labels={running:'运行中',team:'待团队确认',materials:'待补充材料',failed:'失败',stopped:'已停止',finished:'执行结束·待核查',ready:'就绪'};
+    const labels={running:'运行中',team:'待团队确认',materials:'待补充材料',failed:'需要处理',stopped:'已停止',cancelled:'已取消',finished:'执行结束·待核查',ready:'待开始'};
     return labels[key];
   }
   function solveConfigSnapshot() {
@@ -233,19 +268,20 @@
     const fallback = defaults.template && defaults.template !== '正大杯' ? defaults.template : '自动识别';
     return {
       paperTemplate: mathTemplateOptions(paperTemplate || fallback).includes(paperTemplate || fallback) ? (paperTemplate || fallback) : '自动识别',
-      group: draft?.group === '研究生组' ? '研究生组' : (defaults.group || '本科组'),
-      lang: draft?.lang === 'English' ? 'English' : (defaults.lang || '中文'),
+      group: ['研究生组','本科组'].includes(draft?.group) ? draft.group : defaults.group,
+      lang: ['English','中文'].includes(draft?.lang) ? draft.lang : defaults.lang,
       team: String(draft?.team ?? defaults.team ?? '').trim().slice(0, 24),
-      model: String(draft?.model ?? defaults.model ?? '').trim(),
+      model: String(draft?.model ?? '').trim(),
       outDir: String(draft?.outDir ?? defaults.outDir ?? '').trim(),
       envCheck: typeof draft?.envCheck === 'boolean' ? draft.envCheck : defaults.envCheck !== false,
       autoOpen: typeof draft?.autoOpen === 'boolean' ? draft.autoOpen : defaults.autoOpen === true
     };
   }
   async function persistProjectPreferences(path, cfg) {
-    if (!path || typeof api.averisWorkbench !== 'function') return;
+    if (!path || !desktop) return true;
     const preferences = { lang: cfg.lang, group: cfg.group, team: cfg.team };
-    try { await api.averisWorkbench('projectPreferences', { path, preferences }); } catch (_) {}
+    try { return !!(await api.averisWorkbench('projectPreferences',{path,preferences}))?.success; }
+    catch (_) { return false; }
   }
 
   function loadPathList(key) {
@@ -267,13 +303,12 @@
 
   function defaultTaskMode(run) {
     if (run?.completionStatus === 'TEAM_REVIEW_PENDING' || run?.status === 'waiting_user') return 'resume';
-    return run?.status === 'finished' ? 'modify' : run ? 'resume' : 'solve';
+    return ['done','finished','completed'].includes(run?.status) ? 'modify' : run ? 'resume' : 'solve';
   }
 
   function resizeComposerInput(input) {
-    if (!input || (input.id !== 'avInput' && input.id !== 'avWelcomePrompt')) return;
-    const min = input.id === 'avWelcomePrompt' ? 54 : 64;
-    const max = input.id === 'avWelcomePrompt' ? 160 : 190;
+    if(input?.id!=='avInput')return;
+    const min=64,max=190;
     // Reset the previous inline height first; otherwise scrollHeight cannot shrink
     // when the user deletes text or clears a successfully sent prompt.
     input.style.height = 'auto';
@@ -289,17 +324,22 @@
     }, true);
     root.addEventListener('click', onClick);
     root.addEventListener('input', e => {
-      if (e.target.id === 'avSearch') { state.query = e.target.value.trim().toLowerCase(); renderProjects(); return; }
+      if (e.target.id === 'avSearch') {
+        state.query = e.target.value.trim().toLowerCase(); renderProjects();
+        if (state.view === 'dashboard') renderDashboard();
+        return;
+      }
+      if (e.target.id === 'avInput') state.inputs.set(state.active.path, e.target.value);
+      if (e.target.id === 'avLogQuery') { state.logQuery = e.target.value; renderLog(); return; }
+      if (e.target.closest('dialog')) return;
       if (e.target.closest?.('.av-settings-ui') || e.target.closest?.('.av-profile-page')) return;
       resizeComposerInput(e.target);
       if (!['title','material','goal','source','projectType','paperTemplate','group','lang','team','model','outDir','envCheck','autoOpen','initialMode'].includes(e.target.name)) return;
-      if (e.target.name === 'title') state.draft.title = e.target.value;
-      if (e.target.name === 'material') state.draft.material = e.target.value;
+      if (e.target.name === 'title') {state.draft.title = e.target.value; e.target.removeAttribute('aria-invalid'); $('#avFieldError').textContent='';}
+      if (e.target.name === 'material') {state.draft.material=e.target.value;e.target.removeAttribute('aria-invalid');$('#avFieldError').textContent='';}
       if (e.target.name === 'goal') state.draft.goal = e.target.value;
       if (e.target.name === 'source') {
-        state.source = e.target.value;
-        const hint = $('#avWelcomeSourceHint');
-        if (hint) hint.textContent = welcomeSourceHint();
+        state.draft.source = e.target.value;
       }
       if (e.target.name === 'projectType') state.draft.projectType = e.target.value === 'survey' ? 'survey' : 'math';
       if (e.target.name === 'paperTemplate') state.draft.paperTemplate = e.target.value;
@@ -314,14 +354,23 @@
       saveLocalDraft();
     });
     root.addEventListener('change', e => {
+      if (e.target.closest('dialog')) return;
+      if (e.target.dataset.listFilter) {state[e.target.dataset.listFilter] = e.target.value; renderDashboard(); return;}
+      if (e.target.id === 'avLogFilter') {state.logFilter = e.target.value; renderLog(); return;}
+      if (e.target.dataset.fileKind) {
+        const file = state.draft.files[Number(e.target.dataset.fileKind)];
+        file.kind = e.target.value; saveLocalDraft(); return;
+      }
       if (e.target.id === 'avProfileAvatarInput') { const file=e.target.files?.[0]; e.target.value=''; if(file)saveProfileAvatar(file); return; }
       if (e.target.name === 'source') {
-        state.source = e.target.value;
-        const hint = $('#avWelcomeSourceHint');
-        if (hint) hint.textContent = welcomeSourceHint();
+        state.draft.source = e.target.value;
         saveLocalDraft();
       }
-      if (e.target.name === 'taskMode' && ['resume','modify','discussion'].includes(e.target.value)) state.taskMode=e.target.value;
+      if (e.target.name === 'taskMode' && ['solve','resume','modify','discussion'].includes(e.target.value)) {
+        state.taskMode=e.target.value;
+        const send = $('[data-action="send"]');
+        if (send) send.textContent = sendLabel();
+      }
       if (e.target.name === 'projectType') {
         const selectedType = e.target.value === 'survey' ? 'survey' : 'math';
         const preparedType = state.draft.preparedTemplate ? (state.draft.preparedTemplate === '正大杯' ? 'survey' : 'math') : null;
@@ -344,102 +393,159 @@
       if (e.target.name === 'autoOpen') { state.draft.autoOpen = e.target.checked; saveLocalDraft(); }
       if (e.target.name === 'initialMode') { state.draft.initialMode = e.target.value === 'discussion' ? 'discussion' : 'solve'; saveLocalDraft(); }
     });
+    for(const type of ['dragover','drop'])root.addEventListener(type,e=>{
+      if(e.dataTransfer?.types.includes('Files'))e.preventDefault();
+    });
     root.addEventListener('dragover', e => { if (e.target.closest('[data-dropzone]')) { e.preventDefault(); e.target.closest('[data-dropzone]').classList.add('dragover'); } });
     root.addEventListener('dragleave', e => { const zone=e.target.closest('[data-dropzone]'); if(zone&&!zone.contains(e.relatedTarget)) zone.classList.remove('dragover'); });
-    root.addEventListener('drop', e => { const zone=e.target.closest('[data-dropzone]'); if(!zone)return; e.preventDefault(); zone.classList.remove('dragover'); addFiles(Array.from(e.dataTransfer?.files||[]).map(file=>api.getFilePath?.(file)).filter(Boolean)); });
-    root.addEventListener('keydown', e => {
+    root.addEventListener('drop', e => {
+      const zone = e.target.closest('[data-dropzone]');
+      if (!zone) return;
+      e.preventDefault(); zone.classList.remove('dragover');
+      const files = Array.from(e.dataTransfer.files);
+      const kind = zone.dataset.dropzone;
+      if (state.view === 'new') addFiles(files,state.generation,kind);
+      else if (state.view === 'home') attachToActiveProject(kind,files);
+    });
+    document.addEventListener('keydown', e => {
+      if (e.defaultPrevented || $('.av-body').inert || e.target.closest('dialog') ||
+          (e.target!==document.body && !root.contains(e.target))) return;
+      if (e.target.matches('.av-inspector-resizer') && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+        e.preventDefault(); resizePanel($('#avInspector').offsetWidth+(e.key==='ArrowLeft'?24:-24));
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#avSearch')?.focus(); }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); togglePanel(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); document.body.classList.remove('av-sidebar-off');
+        if (window.innerWidth<=860) document.body.classList.add('av-mobile-sidebar-open');
+        $('#avSearch').focus(); $('#avSearch').select();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && state.view==='home') { e.preventDefault(); togglePanel(); }
       const composing = e.isComposing || e.keyCode === 229 || e.which === 229;
-      if (e.key === 'Enter' && e.target.id === 'avWelcomePrompt' && !e.shiftKey && !composing) { e.preventDefault(); handleAction('welcome-start',e); }
-      if (e.key === 'Enter' && e.target.id === 'avInput' && !e.shiftKey && !composing) { e.preventDefault(); sendMessage(); }
-      if (e.key === 'Escape' && state.panel) togglePanel(false);
+      if (e.key === 'Enter' && e.target.id === 'avInput' && !composing && !e.shiftKey && (state.tab==='conversation'||e.ctrlKey||e.metaKey)) { e.preventDefault(); sendMessage(); }
+      if (e.key === 'Escape') {
+        if (state.panel) togglePanel(false);
+        else if (document.body.classList.contains('av-mobile-sidebar-open')) document.body.classList.remove('av-mobile-sidebar-open');
+        else if (state.view==='settings') $('[data-setting="close"],[data-action="back"]')?.click();
+        else if (state.view==='new' && !state.working) handleAction('cancel-new');
+      }
     });
     root.addEventListener('pointerdown', e => {
       if (!e.target.closest('.av-inspector-resizer')) return;
       e.preventDefault();
       const panel = $('#avInspector'); const start = e.clientX; const width = panel.getBoundingClientRect().width;
-      const move = ev => { const next = Math.max(320, Math.min(700, width + start - ev.clientX)); panel.style.width = next + 'px'; localStorage.setItem('averis.ui.panelWidth', String(next)); };
+      const move = ev => resizePanel(width + start - ev.clientX);
       const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up, { once:true });
     });
   }
 
+  function resizePanel(width) {
+    const size = Math.min(700, Math.round(innerWidth*.46), Math.max(340, width));
+    $('#avInspector').style.setProperty('--panel-width', size+'px');
+    $('.av-inspector-resizer').setAttribute('aria-valuenow',size);
+    localStorage.setItem('averis.ui.panelWidth',String(size));
+  }
+
   function onClick(e) {
+    if (state.working || e.target.closest('dialog')) return;
+    const manage = e.target.closest('[data-manage]');
+    if (manage) {manageProject(manage.dataset.manage);return;}
     const button = e.target.closest('[data-action]');
     if (button) { e.preventDefault(); handleAction(button.dataset.action,e); return; }
     const favorite = e.target.closest('[data-project-favorite]');
     if (favorite) { e.preventDefault(); e.stopPropagation?.(); toggleProjectFavorite(favorite.dataset.projectFavorite); return; }
-    const project = e.target.closest('[data-project]');
-    if (project) { activateProject(project.dataset.project); return; }
+    const project = e.target.closest('button[data-project]');
+    if (project) { activateProject(project.dataset.project,project.dataset.destination); return; }
     if (e.target.closest('#avInspector')) return;
-    const tab = e.target.closest('[data-tab]');
+    const tab = e.target.closest('button[data-tab]');
     if (tab) {
-      state.tab = ['overview', 'conversation', 'materials', 'results'].includes(tab.dataset.tab) ? tab.dataset.tab : 'conversation';
-      if (state.tab === 'materials' || state.tab === 'results') state.inspectorTab = state.tab;
+      togglePanel(false);
+      state.tab = tab.dataset.tab;
+      state.view = 'home';
       render();
-      if (state.tab === 'materials' || state.tab === 'results') togglePanel(true);
       return;
     }
   }
 
   function handleAction(action, event) {
-    if (window.innerWidth <= 860 && ['settings','connection-settings','profile','usage','new','library'].includes(action)) document.body.classList.remove('av-mobile-sidebar-open');
+    const target=event?.target?.closest?.('[data-action]');
+    if (window.innerWidth<=860 && action!=='sidebar') document.body.classList.remove('av-mobile-sidebar-open');
+    if (action==='dashboard') { state.view='dashboard'; render(); }
+    if (action==='sort-projects') {state.shelf=target.dataset.shelf;renderDashboard();}
+    if (action==='reload-projects') {state.loading=true;render();loadProjects();}
+    if (action==='reload-project') loadRunState();
+    if (action==='reload-chat') loadChat();
+    if (action==='save-local') { if(saveLocalDraft())notice('草稿已保存在本机。','success'); }
+    if (action==='go-editor') { activateProject(target.dataset.path); openClassicEditor(); }
+    if (action==='log-errors') {state.logFilter='error';state.logQuery='';$('#avLogFilter').value='error';$('#avLogQuery').value='';renderLog();$('#avLogs').open=true;$('#avLogs').scrollIntoView();}
+    if (action==='copy-log') copyText($('#avLogRows').innerText);
+    if (action==='stage') {
+      state.stage=target.dataset.stage;
+      if(state.tab!=='overview')state.tab='overview';
+      renderHome();
+      $('#avInput')?.focus();
+    }
     if (action === 'sidebar') toggleSidebar();
     if (action === 'toggle-project-list') { state.projectsExpanded = !state.projectsExpanded; renderProjects(); }
-    if (action === 'welcome-start') {
-      const prompt=$('#avWelcomePrompt')?.value.trim()||'';
-      state.source=state.source==='local'?'local':'agent';
-      state.draft={...state.draft,material:prompt,files:[...(state.draft.files||[])],source:state.source};
-      state.view='new';
-      saveLocalDraft();
-      render();
-    }
     if (action === 'suggest-prompt') {
       const button = event?.target?.closest?.('[data-prompt]');
-      const input = $('#avInput') || $('#avWelcomePrompt');
+      const input = $('#avInput') || $('[name="material"]');
       if (button && input && !input.disabled) {
-        input.value = button.dataset.prompt || '';
+        input.value = [input.value.trimEnd(),button.dataset.prompt].filter(Boolean).join('\n');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
         resizeComposerInput(input);
         input.focus();
         try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
       }
     }
     if (action === 'theme') { const value=window.AverisAppearance?.normalize(state.appearance||window.AverisAppearance.defaults())||null; state.theme=document.body.dataset.theme==='dark'?'light':'dark'; if(value){value.mode=state.theme;try{state.appearance=window.AverisAppearance.save(value);applyAppearance(state.appearance);}catch(_){}}else{document.body.dataset.theme=state.theme;api.setTitleBarTheme?.(state.theme);} }
-    if (action === 'settings') { state.settingsSection='appearance'; state.view = 'settings'; render(); }
-    if (action === 'connection-settings') { state.settingsSection='connection'; state.view='settings'; render(); }
+    if (action==='settings'||action==='connection-settings') {
+      const section=action==='settings'?'appearance':'connection';
+      if (state.view==='settings') { $('[data-section="'+section+'"]')?.click(); return; }
+      state.beforeSettings=state.view;
+      state.settingsSection=section; state.view='settings'; render();
+    }
     if (action === 'profile') { if(state.panel)togglePanel(false); state.view='profile'; render(); }
     if (action === 'usage') { if(state.panel)togglePanel(false); state.view='usage'; state.usage={status:'loading'}; render(); loadUsageStats(); }
     if (action === 'save-profile') saveProfile();
     if (action === 'pick-profile-avatar') $('#avProfileAvatarInput')?.click();
     if (action === 'remove-profile-avatar') removeProfileAvatar();
-    if (action === 'cancel-profile') { state.view=state.projects.length?'home':'welcome'; render(); }
+    if (action === 'cancel-profile') { state.view=state.active?'home':'dashboard'; render(); }
     if (action === 'refresh-usage') loadUsageStats();
-    if (action === 'new') { state.view = 'new'; render(); }
-    if (action === 'library' || action === 'open-library') {
-      state.view = 'library';
-      render();
-      queueMicrotask(() => window.AverisCharts?.open?.());
+    if (action === 'new') {
+      const draft=state.draft;
+      if(!draft.title&&!draft.material&&!draft.goal&&!draft.files.length&&!draft.preparedPath&&!draft.paperTemplate)
+        Object.assign(draft,draftMathConfig({}));
+      state.beforeNew=state.view==='home'?'home':'dashboard';
+      if (target?.dataset.type && !state.draft.preparedPath) state.draft.projectType=target.dataset.type;
+      state.view='new'; render(); $('[name="title"]')?.focus();
     }
-    if (action === 'solve-config') window.AverisApp?.openSolveConfig?.();
+    if (action === 'library' || action === 'open-library') window.AverisCharts?.open?.();
+    if (action === 'solve-config') projectSettings();
+    if (action === 'defaults') window.AverisApp?.openSolveConfig?.();
     if (action === 'open-folder') {
       const path = state.active?.path;
-      if (path && typeof api.openInFinder === 'function') {
-        Promise.resolve(api.openInFinder(path)).catch(() => window.AverisApp?.openCurrentFolder?.());
-      } else window.AverisApp?.openCurrentFolder?.();
+      if (!path||typeof api.openInFinder!=='function')return notice('此环境不能打开工作目录。','warning');
+      Promise.resolve(api.openInFinder(path)).then(result=>{
+        if(result===false||result?.success===false)throw Error(result?.error||'请检查项目路径');
+      }).catch(error=>notice('无法打开工作目录。'+error.message,'error'));
     }
     // The classic renderer remains a compatibility layer for editor/configuration
     // code. It is not exposed as a user-facing navigation destination.
     if (action === 'editor') openClassicEditor(event);
     if (action === 'attach') pickFiles(event?.target?.closest?.('[data-kind]')?.dataset.kind || '');
-    if (action === 'attach-data') pickFiles('data');
-    if (action === 'welcome-attach') pickFiles();
     if (action === 'pick-output-dir') pickOutputDirectory();
-    if (action === 'attach-active') attachToActiveProject();
-    if (action === 'remove-file') { const button = event?.target?.closest('[data-index]'); const index = Number(button?.dataset.index); if (Number.isInteger(index)) state.draft.files.splice(index,1); saveLocalDraft(); renderDraftView(); }
+    if (action === 'attach-active') attachToActiveProject(target?.dataset.kind || 'data');
+    if (action === 'remove-file') {
+      const index=Number(target.dataset.index);
+      if (state.draft.files[index]) {
+        const [removed]=state.draft.files.splice(index,1);
+        browserFiles.delete(removed.path);saveLocalDraft();renderNew();
+      }
+    }
     if (action === 'start') startProject(true);
     if (action === 'save-draft') startProject(false);
+    if(action==='save-brief'&&!desktop&&updateMeta(state.active,{brief:$('#avInput').value}))notice('任务说明已保存在此浏览器。','success');
     if (action === 'send') sendMessage();
     if (action === 'stop') stopTask();
     if (action === 'continue-run') { if(state.run?.status==='waiting_material') continueAfterMaterial(); else continueRun(); }
@@ -451,34 +557,28 @@
 
     if (action === 'continue-material') continueAfterMaterial();
 
-    if (action === 'team-review') { state.inspectorTab='materials';togglePanel(true); }
+    if (action === 'team-review') {state.tab='materials';renderHome();}
     if (action === 'continue-offline') { const pending=state.preflight?.pendingTask; if(pending){state.source='local';pending.source='local';runPreflight(pending);} }
     if (action === 'retry-preflight') { if(state.preflight?.pendingTask) runPreflight(state.preflight.pendingTask); }
     if(action==='continue-warnings'){const pre=state.preflight;if(pre?.status==='warnings'&&pre.pendingTask){if(pre.needsNetworkChoice){pre.status='choice';state.busy=false;render();}else{pre.status='starting';state.busy=true;render();launchTaskNow(pre.pendingTask,state.connection);}}}
-    if (action === 'cancel-preflight') { const projectPath=state.active?.path;state.busy=false;state.view='home';state.preflight=null;clearPendingTask(projectPath);render(); }
+    if (action === 'cancel-preflight' && confirm('取消本轮检查并清除本轮任务草稿？项目和资料会保留。')) {
+      const projectPath=state.active?.path;
+      state.busy=false;state.view='home';state.preflight=null;
+      clearPendingTask(projectPath).then(()=>{if(pathsEqual(projectPath,state.active?.path)&&state.view==='home')renderHome();});
+      render();
+    }
     if (action === 'edit-project-after-preflight') {
-      const task=state.preflight?.pendingTask||state.pendingTaskDurable;
-      if(!state.active?.path||!task)return;
-      state.draft={title:state.active.name,material:task.prompt,goal:'',files:[],preparedPath:state.active.path,preparedTemplate:state.active.template||'高教社杯'};
-      state.source=task.source||state.source;state.busy=false;state.preflight=null;state.view='new';render();
+      state.busy=false;state.preflight=null;state.view='home';state.tab='materials';render();
     }
     if (action === 'panel') togglePanel();
     if (action === 'close-panel') togglePanel(false);
     if (action === 'expand-panel') $('#avInspector')?.classList.toggle('expanded');
-    if (action === 'cancel-new') { state.view = state.active ? 'home' : 'welcome'; render(); }
+    if (action === 'cancel-new') { state.view=state.beforeNew || 'dashboard';render(); }
   }
 
   function toggleSidebar() {
     if (window.innerWidth <= 860) document.body.classList.toggle('av-mobile-sidebar-open');
     else document.body.classList.toggle('av-sidebar-off');
-  }
-  function showClassic() {
-    const classic = document.querySelector('.app-shell');
-    if (classic) classic.hidden = true;
-    document.body.classList.add('av-next');
-    if (root) root.hidden = false;
-    state.view = state.active ? 'home' : 'welcome';
-    render();
   }
 
   function detachLegacyOverlays() {
@@ -491,24 +591,32 @@
   }
 
   async function loadProjects() {
-    const generation = ++state.listGeneration;
-    if (typeof api.listWorkspaceTasks !== 'function') { state.projects = []; renderProjects(); return; }
+    const generation=++state.listGeneration;
+    state.listError='';
     try {
-      const result = await api.listWorkspaceTasks();
-      if (generation !== state.listGeneration) return;
-      const rows = Array.isArray(result) ? result : result?.tasks || [];
-      state.projects = rows.filter(p => p && (p.started !== false || p.created === true) && (p.path || p.projectPath)).map(p => {
-        const path=p.path||p.projectPath;
-        const saved = loadProjectConfig(path);
-        return { id:p.id||p.taskId||path, name:p.title||p.name||p.dirName||path.split(/[\/]/).pop(), path, status:p.status||'项目', template:p.template||saved.template||'', ...saved };
+      const result = desktop ? await api.listWorkspaceTasks() : JSON.parse(localStorage.getItem(browserIndex)||'[]');
+      if (generation!==state.listGeneration) return;
+      const rows=Array.isArray(result)?result:result?.tasks;
+      if (!Array.isArray(rows) || result?.success===false) throw Error(result?.error||'未能读取项目清单');
+      state.projects=rows.filter(p=>p&&(p.started!==false||p.created===true)&&(p.path||p.projectPath)).map(p=>{
+        const path=p.path||p.projectPath, config=loadProjectConfig(path);
+        return {id:p.id||path,path,name:p.title||p.name||p.dirName||path.split(/[\\/]/).pop(),status:p.status||'项目',
+          template:p.template||'', updatedAt:p.updatedAt||p.createdAt, ...config};
       });
-      const saved = localStorage.getItem('averis.lastProject');
-      if (!state.active && state.projects.length) activateProject(state.projects.find(p => pathsEqual(p.path,saved))?.path || state.projects[0].path);
-      else render();
-    } catch (error) { state.projects = []; render(); notice('读取本机项目失败：' + (error.message || '未知错误'), 'error'); }
+      state.loading=false;
+      render();
+    } catch(error) {
+      if(generation!==state.listGeneration)return;
+      state.loading=false;state.listError=error.message;render();
+    }
   }
 
-  function activateProject(path) {
+  function activateProject(path,tab='overview') {
+    if (state.working) return;
+    document.body.classList.remove('av-mobile-sidebar-open');
+    if (state.active && pathsEqual(path,state.active.path) && !state.preflight) {
+      state.tab=tab; state.view='home'; togglePanel(false); render(); loadRunState(); return;
+    }
     const generation = ++state.generation;
     state.preflight = null; state.pendingPrompt = null; state.busy = false;
     state.filePickerBusy = false; state.attachBusy = false; state.panel = false;
@@ -520,14 +628,18 @@
     state.active.template = state.active.template || projectTemplateFor(state.active.projectType === 'survey' ? 'survey' : 'math');
     state.active.projectType = projectTypeOf(state.active) === 'survey' ? 'survey' : 'math';
     rememberProject(state.active.path);
+    state.logFilter='';state.logQuery='';state.stage='';state.readError='';
+    state.source=state.active.source||'agent';
     state.run = null; state.snapshot = null; state.messages = []; state.events = [];
     state.currentRunId = null; state.eventSequence = 0; state.eventVersion++;
-    state.awaitingRunSnapshot = true; state.teamReviewCleared = false; state.taskMode = 'solve'; state.tab = 'conversation';
+    state.awaitingRunSnapshot=desktop;state.teamReviewCleared=false;
+    state.taskMode=state.active.initialMode||'solve';state.tab=tab;
     state.pendingTaskDurable = null; state.projectPreferences = null; state.view = 'home';
+    updateMeta(state.active,{accessed:Date.now()});
     localStorage.setItem('averis.lastProject', state.active.path);
-    const session = (window.AverisApp?.sessions?.() || []).find(p => p.path && pathsEqual(p.path, state.active.path));
-    if (session) window.AverisApp.activate?.(session.id);
+    state.chatReady=false;state.chatError='';
     $('#avTitleProject').textContent = state.active.name;
+    if (!desktop) state.snapshot={files:state.active.files||[]};
     render(); loadRunState(generation); loadChat(generation);
   }
 
@@ -539,7 +651,9 @@
     const seq = value => Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
     try {
       const r = await api.averisWorkbench('projectRead', { path });
-      if (!current() || !r?.success) return null;
+      if (!current()) return null;
+      if (!r?.success) throw Error(r?.error||'快照不可用');
+      state.readError='';
       if (r.template) {
         state.active.template = String(r.template);
         state.active.paperTemplate = String(r.paperTemplate || r.template);
@@ -550,17 +664,25 @@
       if (r.projectType === 'survey' || r.projectType === 'math') state.active.projectType = r.projectType;
       const savedConfig = loadProjectConfig(path);
       if (Object.keys(savedConfig).length) state.active = { ...state.active, ...savedConfig };
-      state.projectPreferences = r.preferences || r.snapshot?.preferences || null;
-      if (state.projectPreferences) window.AverisApp?.applyProjectPreferences?.(state.projectPreferences);
+      state.projectPreferences = savedConfig.lang
+        ? {lang:savedConfig.lang,group:savedConfig.group,team:savedConfig.team}
+        : r.preferences || r.snapshot?.preferences || null;
+      if (state.projectPreferences) Object.assign(state.active,{
+        lang:state.projectPreferences.lang,group:state.projectPreferences.group,team:state.projectPreferences.team
+      });
       const run = r.run || r.snapshot?.run || null, runId = run?.runId || null;
-      if (state.currentRunId && runId && state.currentRunId !== runId) return null;
-      if (state.currentRunId && !runId) return null;
+      if (state.currentRunId && state.currentRunId !== runId) {
+        state.awaitingRunSnapshot=false;
+        if(state.view==='home')renderHome();
+        return null;
+      }
       const snapshotSequence = Math.max(seq(r.sequence), seq(r.snapshot?.sequence), seq(run?.sequence));
       const eventAdvanced = state.eventVersion !== eventVersionAtStart || (runId && state.currentRunId === runId && state.eventSequence > snapshotSequence);
       if (!eventAdvanced) {
         state.snapshot = { ...r, sequence: snapshotSequence }; state.run = run;
         if (runId) { state.currentRunId = runId; state.knownRunByPath.set(path, runId); state.eventSequence = Math.max(state.eventSequence, snapshotSequence); state.events = state.events.filter(e => !e.runId || e.runId === runId); }
-        state.busy = !!state.preflight || state.run?.status === 'running'; state.taskMode = defaultTaskMode(state.run);
+        state.busy = !!state.preflight || state.run?.status === 'running';
+        if (run) state.taskMode = defaultTaskMode(run);
       } else state.snapshot = { ...(state.snapshot || {}), ...r, sequence: Math.max(snapshotSequence, seq(state.snapshot?.sequence)) };
       const targetRun = state.currentRunId || runId;
       if (targetRun) {
@@ -572,45 +694,78 @@
           if (replay?.success && replayId === targetRun && state.currentRunId === targetRun) {
             const incoming = Array.isArray(replay.events) ? replay.events : [];
             const replaySequence = Math.max(seq(replay.sequence), seq(replay.snapshot?.sequence), ...incoming.map(e => seq(e.sequence ?? e.payload?.sequence)));
-            const newer = state.events.filter(e => e.runId === targetRun && seq(e.sequence ?? e.payload?.sequence) > replaySequence);
             const indexed = new Map();
-            incoming.forEach(e => { const n=seq(e.sequence ?? e.payload?.sequence); if(n) indexed.set(n,{...e,runId:targetRun,sequence:n,payload:e.payload||{}}); });
-            newer.forEach(e => indexed.set(seq(e.sequence ?? e.payload?.sequence),e));
+            for(const e of [...state.events,...incoming]) {
+              const n=seq(e.sequence ?? e.payload?.sequence);
+              if(n&&(!e.runId||e.runId===targetRun))indexed.set(n,{...e,runId:targetRun,sequence:n,payload:e.payload||{}});
+            }
             state.events=[...indexed.values()].sort((a,b)=>a.sequence-b.sequence).slice(-250);
-            state.eventSequence=Math.max(state.eventSequence,replaySequence,...newer.map(e=>seq(e.sequence ?? e.payload?.sequence)));
-            if (replayVersion === state.eventVersion && replaySequence >= state.eventSequence) { state.run=replayRun; state.snapshot={...(state.snapshot||{}),...replay,run:replayRun,sequence:replaySequence}; state.taskMode=defaultTaskMode(replayRun); }
+            state.eventSequence=Math.max(state.eventSequence,replaySequence);
+            if (replayRun && replayVersion === state.eventVersion && replaySequence >= state.eventSequence) {
+              state.run=replayRun; state.snapshot={...state.snapshot,...replay,run:replayRun,sequence:replaySequence};
+              state.taskMode=defaultTaskMode(replayRun);state.busy=!!state.preflight||replayRun.status==='running';
+            }
             state.knownRunByPath.set(path,targetRun);
           }
         } catch (_) { /* 5.0 fallback: projectRead remains usable. */ }
       }
       if (!current()) return null;
       state.awaitingRunSnapshot=false;
-      if (state.run?.dataSource==='local'||state.run?.dataSource==='agent') state.source=state.run.dataSource;
+      if (!state.active.source && (state.run?.dataSource==='local'||state.run?.dataSource==='agent')) state.source=state.run.dataSource;
       const pending=await loadPendingTask(path); if(!current())return null;
       if(pending&&state.run&&pending.clientRunId===state.run.runId){await clearPendingTask(path);if(!current())return null;state.pendingTaskDurable=null;}
       else state.pendingTaskDurable=pending;
       if(pending?.mode)state.taskMode=pending.mode;
-      state.teamReviewCleared=!!(state.run?.completionStatus==='TEAM_REVIEW_PENDING'&&(state.snapshot?.approvals||[]).some(a=>a.valid&&Date.parse(a.at||0)>Date.parse(state.run.updatedAt||0)));
-      updateProjectStatus(path,state.run);render();if(state.panel)renderPanel();return state.snapshot;
-    } catch(error) { if(current()){state.awaitingRunSnapshot=false;notice('读取任务状态失败：'+(error.message||'未知错误'),'error');}return null; }
+      const review=state.run?.completionStatus==='TEAM_REVIEW_PENDING'||state.run?.status==='waiting_user';
+      state.teamReviewCleared=!!(review&&(state.snapshot?.approvals||[]).some(a=>a.valid&&Date.parse(a.at)>Date.parse(state.run.updatedAt)));
+      updateProjectStatus(path,state.run);
+      const outputs = window.AverisInspector.files(state.snapshot,'results').filter(f=>!state.active.fileInfo?.[f.relative]?.hidden);
+      const paper = outputs.find(f=>/^(?:main|paper)\.tex$/i.test(f.name))||outputs.find(f=>/\.tex$/i.test(f.name));
+      const output=outputs.find(f=>f!==paper);
+      updateMeta(state.active,{paper:paper?.name||'',output:output?.name||'',phase:phaseName(state.run?.phase)});
+      if(state.view==='home') {renderHome(); if(state.panel)renderPanel();}
+      else if(state.view==='dashboard')renderDashboard();
+      return state.snapshot;
+    } catch(error) {
+      if(current()) {state.awaitingRunSnapshot=false;state.readError=error.message||'读取失败';if(state.view==='home')renderHome();notice('读取任务状态失败：'+state.readError,'error');}
+      return null;
+    }
   }
 
-  async function loadChat(generation = state.generation) {
-    const project = state.active;
-    if (!project?.path || !api.averisLoadChat) return;
+  async function loadChat(generation=state.generation) {
+    const path=state.active?.path;
+    if(!path||!api.averisLoadChat||state.chatReady)return;
+    const current=()=>generation===state.generation&&pathsEqual(state.active?.path,path)&&!state.chatReady;
     try {
-      const r = await api.averisLoadChat(project.path);
-      if (generation !== state.generation || !pathsEqual(state.active?.path,project.path)) return;
-      const rows = Array.isArray(r) ? r : r?.messages || [];
-      state.messages = rows.map(m => ({ role:m.role === 'user' ? 'user':'agent', text:String(m.text || (Array.isArray(m.content) ? m.content.map(b => b.text || '').join('') : m.content || '')), at:m.at || Date.now() }));
-      renderHome();
-    } catch (_) { /* 新项目尚无对话记录是正常状态 */ }
+      const cached=state.chatWrites.get(path);
+      const result=cached?cached.rows:await api.averisLoadChat(path);
+      if(!current())return;
+      if(!result||result.success===false)throw Error(result?.error||'读取失败');
+      let rows=Array.isArray(result)?result:result.messages;
+      if(result.found===false)rows=api.readWsStateByPath?(await api.readWsStateByPath(path))?.chatHistory||[]:[];
+      if(!current())return;
+      if(!Array.isArray(rows)||rows.some(m=>!m||!['user','assistant','ai','agent'].includes(m.role)||
+        (typeof m.text!=='string'&&typeof m.content!=='string'&&!Array.isArray(m.content))))throw Error('对话格式无法识别');
+      const fresh=state.messages;
+      state.messages=rows.map(m=>({
+        role:m.role==='user'?'user':'agent',
+        text:m.text??(Array.isArray(m.content)?m.content.map(b=>b.text||'').join(''):m.content),at:m.at
+      })).concat(fresh);
+      state.chatReady=true;state.chatError='';
+      if(fresh.length)saveChat();
+    } catch(error) {
+      if(!current())return;
+      state.chatError='历史对话未载入，本轮暂停写回。'+error.message;
+      notice(state.chatError,'warning');
+    }
+    if(state.view==='home'&&state.tab==='conversation')renderConversationOnly();
   }
 
   async function loadConnection() {
     if (!api.averisWorkbench) return;
     try { const r = await api.averisWorkbench('connectionLoad'); state.connection = r?.connection || null; $('#avModel').textContent = state.connection?.apiModel || '设置模型'; }
     catch (_) { $('#avModel').textContent = '连接状态不可用'; }
+    if (state.view==='dashboard') renderDashboard();
   }
 
   function subscribeEvents() {
@@ -620,37 +775,70 @@
     if (typeof api.onAppCloseBlocked === 'function') api.onAppCloseBlocked(() => notice('任务仍在运行，窗口已保护。请等待完成或在界面中停止任务。','warning'));
   }
 
-  function updateProjectStatus(path, run) {
-    if(!path||!run||!state.active?.path||!pathsEqual(path,state.active.path))return;
+  function updateProjectStatus(path,run) {
+    if(!path||!run)return;
     const project=state.projects.find(p=>pathsEqual(p.path,path));if(!project)return;
-    project.status=run.completionStatus==='TEAM_REVIEW_PENDING'||run.status==='waiting_user'?'待团队确认':run.status==='waiting_material'?'待补充材料':run.status==='running'?'运行中':run.status==='stopped'||run.status==='interrupted'?'已停止':run.status==='failed'||run.status==='error'?'失败':run.status==='finished'||run.status==='done'?'执行结束':project.status;
+    const status=run.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':run.completionStatus==='INCOMPLETE'?'failed':run.status;
+    if (status) project.status=status;
+    if (pathsEqual(state.active?.path,path)) state.active.status=project.status;
+    if(run.runId) {
+      const history=state.history.get(path)||[];
+      const summary={runId:run.runId,status:project.status,phase:phaseName(run.phase),startedAt:run.startedAt,endedAt:run.endedAt||run.finishedAt,model:run.apiModel||run.model};
+      state.history.set(path,[summary,...history.filter(x=>x.runId!==run.runId)].slice(0,20));
+    }
     renderProjects();
+    if(state.view==='dashboard')renderDashboard();
   }
 
   function onRunEvent(event) {
     const payload=event?.payload||{},type=event?.type||'event',eventPath=payload.projectPath||payload.workDir||event?.projectPath||null,activePath=state.active?.path;
-    if(eventPath&&activePath&&!pathsEqual(eventPath,activePath))return;
     const runId=payload.runId||event?.runId||null;
+    if (!activePath || (eventPath&&!pathsEqual(eventPath,activePath))) {
+      const project = state.projects.find(p=>pathsEqual(p.path,eventPath));
+      if(project && runId && runId===state.knownRunByPath.get(project.path)) {
+        const sequence=Number(payload.sequence??event.sequence);
+        if(Number.isSafeInteger(sequence)&&sequence>(project.lastSequence||0)) {
+          project.lastSequence=sequence;
+          const previous=state.history.get(project.path)?.[0];
+          updateProjectStatus(project.path,{...previous,...payload,runId,status:payload.status||(type==='done'?'finished':type==='error'?'failed':previous?.status)});
+        }
+      }
+      return;
+    }
     if(runId&&state.currentRunId&&runId!==state.currentRunId)return;
     if(runId&&!eventPath&&!state.currentRunId){const known=state.knownRunByPath.get(activePath);if((known&&known!==runId)||(!known&&state.awaitingRunSnapshot))return;}
     const rawSequence=payload.sequence??event?.sequence,sequence=Number(rawSequence);
     if(runId&&Number.isSafeInteger(sequence)){if(state.currentRunId===runId&&sequence<=state.eventSequence)return;if(state.currentRunId===runId&&state.eventSequence>0&&sequence>state.eventSequence+1){loadRunState();return;}state.eventSequence=sequence;}
+    const listed=state.projects.find(p=>pathsEqual(p.path,activePath));
+    if (listed) listed.lastSequence=state.eventSequence;
     state.eventVersion++;if(runId){state.currentRunId=runId;if(activePath)state.knownRunByPath.set(activePath,runId);}
     state.events.push({...event,type,payload,runId,sequence:Number.isSafeInteger(sequence)?sequence:undefined,at:Date.now()});if(state.events.length>250)state.events.shift();
     const status=payload.status||(type==='done'?'finished':type==='error'?'failed':null);
     if(type==='state'||status){state.run={...(state.run||{}),...payload,...(status?{status}:{}),runId:runId||state.run?.runId};if(status==='running')state.busy=true;if(['stopped','waiting_user','waiting_material','error','failed','done','finished'].includes(status)||payload.completionStatus==='TEAM_REVIEW_PENDING')state.busy=false;if(status==='waiting_user'||payload.completionStatus==='TEAM_REVIEW_PENDING')state.teamReviewCleared=false;
       if(status==='waiting_material'){state.run={...state.run,status:'waiting_material',missingItems:payload.missingItems||[],dataSource:payload.dataSource||state.run?.dataSource};state.taskMode='resume';const last=state.messages.at(-1);if(last?.role==='agent'){last.text=last.text.replace(/(?:^|\n)AVERIS_NEEDS_DATA_V1\r?\n[\s\S]*$/,'').trimEnd();last.streaming=false;saveChat();}}
     }
-    if(type==='error'){state.busy=false;notice(payload.message||'Agent 执行失败','error');}
+    if(type==='error'){state.busy=false;notice(payload.message||'执行失败，请查看运行日志','error');}
+    if (['cancelled','canceled','interrupted','completed'].includes(status)) state.busy=false;
+    if (status && !state.busy) state.taskMode=defaultTaskMode(state.run);
+    if ((type==='phase'||type==='stage')&&state.run) state.run.phase=payload.label||payload.phase||state.run.phase;
     if(type==='done'){state.busy=false;const last=state.messages.at(-1);if(last?.streaming)last.streaming=false;saveChat();}
     const meta=payload.meta||{},blockType=payload.block_type||meta.block_type||meta.blockType,blockOp=payload.op||meta.op;let conversationDirty=false;
     if(type==='agent-block'&&blockType==='text'&&blockOp==='delta'&&payload.content&&payload.channel!=='thinking'&&payload.thinking!==true&&meta.channel!=='thinking'){
       const id=payload.block_id||runId||'live';let message=state.messages.find(m=>m.role==='agent'&&m.blockId===id&&m.streaming);if(!message){message={role:'agent',text:'',blockId:id,streaming:true,at:Date.now()};state.messages.push(message);}message.text=(message.text+String(payload.content)).slice(0,400000);saveChat();conversationDirty=true;
     }
     if(payload.status==='waiting_material')state.run={...(state.run||{}),status:'waiting_material',missingItems:payload.missingItems||[]};
-    if((type==='state'&&status==='stopped'&&payload.completionStatus==='TEAM_REVIEW_PENDING')||payload.status==='waiting_user')notice('需要团队确认材料；SHA-256 阶段确认仍有效。','warning');
+    if((type==='state'&&status==='stopped'&&payload.completionStatus==='TEAM_REVIEW_PENDING')||payload.status==='waiting_user')notice('请先由团队核对本阶段材料。','warning');
     if(payload.status==='waiting_material')notice('求解已暂停等待材料；已完成部分和项目文件已保留。','warning');
-    updateProjectStatus(activePath,state.run);if(conversationDirty)renderConversationOnly();else renderHome();
+    if (!conversationDirty) updateProjectStatus(activePath,state.run);
+    if (state.view==='home') {
+      if (conversationDirty) renderConversationOnly();
+      else if (type==='state'||status||type==='phase'||type==='stage') {
+        if(state.tab==='overview'||state.tab==='conversation'||status)renderHome();
+        if(status&&state.panel)renderPanel();
+      }
+      else renderLog();
+    }
+    if (type==='done'||['finished','completed','failed','stopped','cancelled','waiting_material','waiting_user'].includes(status)) loadRunState();
   }
 
   async function loadPendingTask(projectPath){
@@ -669,17 +857,27 @@
   }
   async function clearPendingTask(projectPath){
     if(!projectPath)return;
-    try{await api.averisWorkbench('draftSave',{key:'v51-task-intent:'+projectPath,text:'',uploads:{problem:[],data:[]}});}catch(_){}
-    if(pathsEqual(state.pendingTaskDurable?.projectPath,projectPath))state.pendingTaskDurable=null;
+    try {
+      const result=await api.averisWorkbench('draftSave',{key:'v51-task-intent:'+projectPath,text:'',uploads:{problem:[],data:[]}});
+      if(!result?.success)throw Error(result?.error||'未收到保存确认');
+      if(pathsEqual(state.pendingTaskDurable?.projectPath,projectPath))state.pendingTaskDurable=null;
+    } catch(error) { notice('未能清除任务草稿，请核实运行记录后再提交。'+error.message,'warning'); }
   }
 
   function saveChat() {
     const projectPath=state.active?.path;
-    if(!projectPath||!api.averisSaveChat)return;
+    if(!state.chatReady||!projectPath||!api.averisSaveChat)return;
     const rows=state.messages.map(m=>({role:m.role==='user'?'user':'ai',text:String(m.text||'')}));
     const revision=++state.chatRevision;
-    clearTimeout(state.chatTimer);
-    state.chatTimer=setTimeout(()=>Promise.resolve(api.averisSaveChat(projectPath,rows,null,revision)).catch(()=>{}),300);
+    clearTimeout(state.chatWrites.get(projectPath)?.timer);
+    const timer=setTimeout(async()=>{
+      try {
+        const r=await api.averisSaveChat(projectPath,rows,null,revision);
+        if(!r?.success)throw Error(r?.error||'保存失败');
+        if(state.chatWrites.get(projectPath)?.revision===revision)state.chatWrites.delete(projectPath);
+      }catch(error){notice('对话记录未保存：'+error.message,'warning');}
+    },300);
+    state.chatWrites.set(projectPath,{timer,revision,rows});
   }
 
   async function stopTask() {
@@ -701,18 +899,31 @@
       const snapshot=await loadRunState(generation);
       if(generation!==state.generation||!pathsEqual(state.active?.path,path))return;
       const status=snapshot?.run?.status||state.run?.status;
-      if(taskState?.success===false||!['stopped','interrupted'].includes(status))throw Error('内核尚未确认任务已停止');
+      if(taskState?.success===false||!['stopped','interrupted','cancelled','canceled'].includes(status))throw Error('内核尚未确认任务已停止');
       state.busy=false;render();notice('任务已停止并由内核确认。','info');
     }catch(error){if(generation===state.generation)notice('停止失败：'+(error.message||'内核未确认'),'error');}
   }
 
-  async function pickFiles(forcedKind = '') {
+  async function chooseFiles(kind) {
+    if (api.openFileDialog) {
+      const result=await api.openFileDialog({properties:['openFile','multiSelections'],title:kind==='problem'?'选择题目或调查材料':'选择数据和附件'});
+      return Array.isArray(result)?result:result?.filePaths||[];
+    }
+    if(desktop)throw Error('此版本没有文件选择接口，请拖入文件。');
+    return new Promise(resolve=>{
+      const input=$('#avLocalFiles');
+      input.value='';
+      input.onchange=()=>resolve([...input.files]);
+      input.oncancel=()=>resolve([]);
+      input.click();
+    });
+  }
+  async function pickFiles(kind) {
     if(state.filePickerBusy)return;
-    if(!api.openFileDialog){notice('当前环境无法打开文件选择器','warning');return;}
-    const generation=state.generation;state.filePickerBusy=true;
-    try{const result=await api.openFileDialog({properties:['openFile','multiSelections'],title:forcedKind==='data'?'选择数据文件':'选择赛题或研究资料'});if(generation!==state.generation)return;const selected=Array.isArray(result)?result:result?.filePaths||[];addFiles(selected,generation,forcedKind);}
-    catch(error){if(generation===state.generation)notice('选择附件失败：'+error.message,'error');}
-    finally{if(generation===state.generation)state.filePickerBusy=false;}
+    const generation=state.generation; state.filePickerBusy=true;
+    try {addFiles(await chooseFiles(kind),generation,kind);}
+    catch(error){notice('选择附件失败：'+error.message,'error');}
+    finally{state.filePickerBusy=false;}
   }
   async function pickOutputDirectory() {
     if (typeof api.openFolderDialog !== 'function') { notice('当前环境无法选择输出目录，请在「求解配置」中设置。','warning'); return; }
@@ -720,17 +931,42 @@
       const result = await api.openFolderDialog({ title: '选择论文生成目录' });
       const selected = Array.isArray(result) ? result[0] : result?.filePath || result?.path || '';
       if (!selected) return;
+      if(state.view!=='new')return;
       state.draft.outDir = String(selected);
       saveLocalDraft();
       renderNew();
     } catch (error) { notice('选择输出目录失败：' + (error.message || '无法打开文件夹选择器'),'warning'); }
   }
-  function addFiles(list,generation=state.generation,forcedKind=''){
-    if(generation!==state.generation||!Array.isArray(list))return;
-    list.forEach(filePath=>{if(typeof filePath!=='string'||!filePath||state.draft.files.some(file=>file.path===filePath))return;const name=filePath.split(/[\\/]/).pop(),kind=forcedKind==='data'||forcedKind==='problem'?forcedKind:/\.(?:csv|tsv|xlsx|xls|ods|parquet)$/i.test(name)?'data':'problem';state.draft.files.push({path:filePath,name,kind});});
-    saveLocalDraft();renderDraftView();
+  function selectedFiles(list,kind,existing) {
+    const rows=[], seen=new Set(existing.map(f=>f.name.toLowerCase()));
+    const duplicates=[];
+    for (const source of list) {
+      const path=typeof source==='string'?source:desktop?api.getFilePath?.(source):'browser:'+crypto.randomUUID();
+      if(!path){notice('无法获取文件路径，请用选择按钮添加。','error');continue;}
+      const name=source.name||path.split(/[\\/]/).pop();
+      if(seen.has(name.toLowerCase())) {duplicates.push(name);continue;}
+      seen.add(name.toLowerCase());
+      if(!desktop)browserFiles.set(path,source);
+      rows.push({path,name,size:source.size,kind:kind||(/\.(pdf|docx?|txt|md)$/i.test(name)?'problem':'data')});
+    }
+    if(duplicates.length)notice('已跳过同名文件：'+duplicates.join('、')+'。需要保留两份时请先改名。','warning');
+    return rows;
   }
-  function renderDraftView(){if(state.view==='welcome'||(!state.projects.length&&!state.active&&state.view==='home'))renderWelcome();else renderNew();}
+
+  function addFiles(list,generation=state.generation,kind=''){
+    if(generation!==state.generation||state.view!=='new'||state.working||!list.length)return;
+    state.draft.files.push(...selectedFiles(list,kind,state.draft.files));
+    saveLocalDraft();renderNew();
+  }
+
+  function previewFiles(path,files) {
+    return files.map(file=>{
+      const relative=(file.kind==='problem'?'题目/':'数据/')+file.name;
+      const source=browserFiles.get(file.path);
+      if(source){browserFiles.set(path+'/'+relative,source);browserFiles.delete(file.path);}
+      return {name:file.name,relative,size:file.size};
+    });
+  }
 
   function projectConfigStorageKey(path) { return 'averis.project.config.' + projectPathKey(path); }
   function loadProjectConfig(path) {
@@ -740,9 +976,17 @@
       return value && typeof value === 'object' ? value : {};
     } catch (_) { return {}; }
   }
-  function saveProjectConfig(path, value) {
-    if (!path || !value || typeof value !== 'object') return;
-    try { localStorage.setItem(projectConfigStorageKey(path), JSON.stringify(value)); } catch (_) {}
+  function saveProjectConfig(path,value) {
+    localStorage.setItem(projectConfigStorageKey(path),JSON.stringify(value));
+  }
+  function updateMeta(project,patch) {
+    try {saveProjectConfig(project.path,{...loadProjectConfig(project.path),...patch});}
+    catch (_) {notice('浏览器存储不足，修改未保存。','error');return false;}
+    Object.assign(project,patch);
+    const listed=state.projects.find(p=>pathsEqual(p.path,project.path));
+    if(listed)Object.assign(listed,patch);
+    if(pathsEqual(project.path,state.active?.path))Object.assign(state.active,patch);
+    return true;
   }
   function emptyDraft() {
     return { title: '', material: '', goal: '', files: [], projectType: 'math', paperTemplate: '', group: '本科组', lang: '中文', team: '', model: '', outDir: '', envCheck: true, autoOpen: false, initialMode: 'solve' };
@@ -762,64 +1006,107 @@
       return {...state.draft, title:String(draft.title || ''), material:String(journal?.text || ''), files, preparedPath:draft.preparedPath || draft.path || '', preparedTemplate:draft.template || '', projectType:draft.template==='正大杯'?'survey':'math'};
     } catch (_) { return {...state.draft}; }
   }
-  function saveLocalDraft() { try { localStorage.setItem('averis.v5.draft',JSON.stringify({...state.draft,source:state.source})); } catch (_) {} }
+  function saveLocalDraft() {
+    try {
+      localStorage.setItem('averis.v5.draft',JSON.stringify({...state.draft,source:state.draft.source||'agent'}));
+      if($('#avDraftStatus'))$('#avDraftStatus').textContent='草稿已自动保存';
+      return true;
+    } catch (_) {
+      if($('#avDraftStatus'))$('#avDraftStatus').textContent='草稿保存失败';
+      notice('本机存储空间不足，请保留原文。','error');return false;
+    }
+  }
 
   async function startProject(runNow = true) {
-    if(state.busy)return;
-    const draftRef=state.draft,source=state.source;
-    const draft={...draftRef,files:(draftRef.files||[]).map(file=>({...file}))};
+    if(state.working || (runNow && state.busy))return;
+    const draftRef=state.draft,source=state.draft.source||'agent';
+    const draft={...draftRef,files:[...draftRef.files]};
     const current=()=>state.draft===draftRef;
-    if(!draft.title.trim())return notice('请填写项目名称','warning');
-    if(runNow&&!draft.material.trim()&&!draft.files.length)return notice('请粘贴赛题或添加附件','warning');
-    state.busy=true;state.view='new';render();notice('正在建立项目并导入资料…','info');
+    const invalid=(name,msg)=>{
+      const field=$('#avMain [name="'+name+'"]');
+      field.setAttribute('aria-invalid','true');field.focus();
+      $('#avFieldError').textContent=msg;
+    };
+    if(!draft.title.trim())return invalid('title','请填写项目名称');
+    if(runNow&&!draft.material.trim()&&!draft.files.some(f=>f.kind==='problem')&&!draft.preparedPath)return invalid('material','运行前请粘贴题目或添加题目文件');
+    state.working=true;state.view='new';render();
     const defaults = solveConfigSnapshot();
     const projectType = projectTypeOf(draft);
     const legacyTemplate = !draft.projectType && typeof draft.template === 'string' && draft.template.trim();
     const template = legacyTemplate || projectTemplateFor(projectType);
     const math = projectType === 'math' ? draftMathConfig(draft, defaults) : null;
-    if (math && typeof window.AverisApp?.applySolveConfig === 'function') {
-      window.AverisApp.applySolveConfig({ template: math.paperTemplate, lang: math.lang, group: math.group, team: math.team, model: math.model, envCheck: math.envCheck, autoOpen: math.autoOpen });
-    }
     const preparedType = draft.preparedTemplate ? (draft.preparedTemplate === '正大杯' ? 'survey' : 'math') : (draft.template === '正大杯' ? 'survey' : null);
     let projectPath=preparedType && preparedType !== projectType ? '' : (draft.preparedPath||'');
     try{
-      if(projectPath&&api.pathExists){const exists=await api.pathExists(projectPath);if(!current())return;if(!exists)projectPath='';}
+      if(desktop && projectPath && api.pathExists && !await api.pathExists(projectPath))projectPath='';
+      if(!desktop && !projectPath) {
+        projectPath='browser:'+crypto.randomUUID();
+        const rows=JSON.parse(localStorage.getItem(browserIndex)||'[]');
+        rows.unshift({title:draft.title.trim(),path:projectPath,template,createdAt:Date.now()});
+        localStorage.setItem(browserIndex,JSON.stringify(rows));
+      }
       if(!projectPath){
         const created=await api.averisWorkbench('projectCreate',{title:draft.title.trim(),template,paperTemplate:projectType==='math'&&!legacyTemplate?math.paperTemplate:''});if(!current())return;
-        if(!created?.success)throw Error(created?.error||'创建项目失败');projectPath=created.path;
-        const project={id:projectPath,name:draft.title.trim(),path:projectPath,status:'资料待导入',template,projectType,paperTemplate:projectType==='math'?math.paperTemplate:'正大杯'};
-        if(!state.projects.some(p=>pathsEqual(p.path,projectPath)))state.projects.unshift(project);
+        if(!created?.success||!created.path)throw Error(created?.error||'创建项目失败');
+        projectPath=created.path;
+      }
+      if(!state.projects.some(p=>pathsEqual(p.path,projectPath))) {
+        state.projects.unshift({id:projectPath,name:draft.title.trim(),path:projectPath,status:'资料待导入',template,projectType,updatedAt:Date.now()});
         renderProjects();
       }
       const projectConfig={projectType,paperTemplate:projectType==='math'?math.paperTemplate:'正大杯',lang:projectType==='math'?math.lang:defaults.lang,group:projectType==='math'?math.group:defaults.group,team:projectType==='math'?math.team:defaults.team,model:projectType==='math'?math.model:'',outDir:projectType==='math'?math.outDir:'',envCheck:projectType==='math'?math.envCheck:false,autoOpen:projectType==='math'?math.autoOpen:false};
-      saveProjectConfig(projectPath,projectConfig);
+      const brief=[draft.material.trim(),draft.goal.trim()?'期望成果：'+draft.goal.trim():''].filter(Boolean).join('\n\n');
+      Object.assign(projectConfig,{source,brief,initialMode:draft.initialMode||'solve'});
+      if(!desktop)projectConfig.files=previewFiles(projectPath,draft.files);
+      const listed=state.projects.find(p=>pathsEqual(p.path,projectPath));
+      saveProjectConfig(projectPath,{...loadProjectConfig(projectPath),...projectConfig});
+      Object.assign(listed,projectConfig,{status:'待开始'});
       await persistProjectPreferences(projectPath, projectType==='math'?math:defaults);
-      if(draft.files.length){
+      if(desktop && draft.files.length){
         const attached=await api.averisWorkbench('projectAttach',{path:projectPath,files:draft.files.map(file=>({path:file.path,kind:file.kind==='data'?'data':'problem'}))});
         if(!current())return;if(!attached?.success)throw Error((attached?.error||'附件导入失败')+'。项目与未导入的附件草稿已保留，可重试。');
       }
-      state.draft=emptyDraft();saveLocalDraft();
+      const fileCount=draft.files.length;
+      draft.files=[];
       if(!runNow){
-        state.busy=false;activateProject(projectPath);notice('项目已保存。需要时打开项目再开始运行。','success');return;
+        state.working=false;
+        state.draft=emptyDraft();saveLocalDraft();state.inputs.delete(projectPath);
+        if(pathsEqual(state.active?.path,projectPath))state.active=null;
+        activateProject(projectPath);
+        notice(desktop?'项目已保存，尚未启动求解。':'浏览器草稿已保存。文件内容仅在当前会话中可用。','success');return;
       }
-      const prompt=[draft.material.trim(),draft.goal.trim()?'期望成果：'+draft.goal.trim():'',source==='agent'?'数据策略：遵循系统网络设置，只检索可核验公开资料并记录来源。不得编造数据；关键材料缺失时先完成独立部分，并在最终回答末尾使用 AVERIS_NEEDS_DATA_V1 协议说明缺项。':'数据策略：仅使用用户提供材料，不进行 Agent 外联网；材料缺失时先完成独立部分，并在最终回答末尾使用 AVERIS_NEEDS_DATA_V1 协议说明缺项；不得把模拟数据冒充真实数据。'].filter(Boolean).join('\n\n');
-      const task={prompt,mode:draft.initialMode==='discussion'?'discussion':'solve',source,fileCount:draft.files.length,clientRunId:crypto.randomUUID?crypto.randomUUID():'av-'+Date.now()+'-'+Math.random().toString(16).slice(2)};
+      const prompt = initialPrompt(brief,source);
+      const task={prompt,mode:draft.initialMode==='discussion'?'discussion':'solve',source,fileCount,clientRunId:crypto.randomUUID?crypto.randomUUID():'av-'+Date.now()+'-'+Math.random().toString(16).slice(2)};
       await savePendingTask(projectPath,task);
-      state.pendingTaskDurable={...task,projectPath};activateProject(projectPath);state.busy=false;
+      state.working=false;
+      state.draft=emptyDraft();saveLocalDraft();
+      if(pathsEqual(state.active?.path,projectPath))state.active=null;
+      activateProject(projectPath);state.pendingTaskDurable={...task,projectPath};
       state.projectPreferences={lang:projectConfig.lang,group:projectConfig.group,team:projectConfig.team};
       await runPreflight(task);
-    }catch(error){state.busy=false;notice(error.message||'新建项目失败','error');if(projectPath){state.draft={...draft,preparedPath:projectPath,preparedTemplate:template};saveLocalDraft();state.view='new';}else state.view='home';render();}
+    } catch(error) {
+      state.working=false;notice(error.message||'新建项目失败','error');
+      if(projectPath) {state.draft={...draft,preparedPath:projectPath,preparedTemplate:template};saveLocalDraft();}
+      state.view='new';render();
+    }
+  }
+
+  function initialPrompt(brief,source) {
+    return [brief,source==='agent'?'数据策略：遵循系统网络设置，只检索可核验公开资料并记录来源。不得编造数据；关键材料缺失时先完成独立部分，并在最终回答末尾使用 AVERIS_NEEDS_DATA_V1 协议说明缺项。':'数据策略：仅使用用户提供材料，不进行 Agent 外联网；材料缺失时先完成独立部分，并在最终回答末尾使用 AVERIS_NEEDS_DATA_V1 协议说明缺项；不得把模拟数据冒充真实数据。'].filter(Boolean).join('\n\n');
   }
 
   async function submitTask(prompt,mode=state.taskMode,source=state.source,meta={}){
-    if(!prompt||!state.active?.path||state.busy)return false;
-    if(state.run?.completionStatus==='TEAM_REVIEW_PENDING'&&!state.teamReviewCleared){state.inspectorTab='materials';togglePanel(true);notice('请先在「资料」中确认本阶段真实材料，再继续。','warning');return false;}
+    if(!desktop||!prompt||!state.active?.path||state.busy||state.attachBusy||state.awaitingRunSnapshot||state.readError)return false;
+    if((state.run?.status==='waiting_user'||state.run?.completionStatus==='TEAM_REVIEW_PENDING')&&!state.teamReviewCleared){state.inspectorTab='materials';togglePanel(true);notice('请先在「资料」中确认本阶段真实材料，再继续。','warning');return false;}
     const task={prompt,mode:['solve','resume','modify','discussion'].includes(mode)?mode:'solve',source:source==='local'?'local':'agent',fileCount:Number(meta.fileCount)||0,clientRunId:crypto.randomUUID?crypto.randomUUID():'av-'+Date.now()+'-'+Math.random().toString(16).slice(2)};
     return runPreflight(task);
   }
 
   async function runPreflight(task){
     if(!task||!state.active?.path||state.busy)return false;
+    if((state.run?.status==='waiting_user'||state.run?.completionStatus==='TEAM_REVIEW_PENDING')&&!state.teamReviewCleared) {
+      state.tab='materials';renderHome();notice('请先完成本阶段团队确认。','warning');return false;
+    }
     if(!window.AverisPreflight?.run){notice('预检模块缺失；本轮未启动。请重建 5.1 桌面版。','error');return false;}
     const projectPath=state.active.path,generation=state.generation,current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath);
     state.preflight={status:'checking',checks:[],warnings:[],blockers:[],pendingTask:task};state.view='preflight';state.busy=true;render();
@@ -830,7 +1117,11 @@
       if(!current()||state.preflight?.pendingTask!==task)return false;
       state.connection=result.connection||state.connection;
       const checks=result.checks||[],warnings=result.warnings||[],blockers=result.blockers||[];
-      if(blockers.some(item=>item.label==='模型连接')){state.pendingPrompt=task;state.preflight=null;state.busy=false;state.settingsSection='connection';state.view='settings';render();notice('请先连接并测试模型服务；项目和附件已保留。','warning');return false;}
+      if(blockers.some(item=>item.label==='模型连接')) {
+        state.preflight=null;state.busy=false;state.beforeSettings='home';
+        state.settingsSection='connection';state.view='settings';render();
+        notice('请先测试并保存模型连接。返回后可继续审核任务。','warning');return false;
+      }
       state.snapshot=result.snapshot||state.snapshot;state.run=result.snapshot?.run||state.run;
       if(blockers.length){state.preflight={status:'blocked',checks,warnings,blockers,pendingTask:task};state.busy=false;render();return false;}
       const needsNetworkChoice=task.source==='agent'&&result.globalNetwork!==true;
@@ -843,18 +1134,26 @@
   }
 
   async function launchTaskNow(task,connection){
-    if(!api.launchTask){state.busy=false;notice('桌面任务接口不可用。','error');render();return false;}
-    if(!connection?.hasKey){state.busy=false;state.pendingPrompt=task;state.settingsSection='connection';state.view='settings';render();return false;}
+    if(!api.launchTask||!connection?.hasKey){
+      state.busy=false;state.preflight=null;state.view='home';render();
+      notice('桌面任务接口或模型连接不可用，已保留任务草稿。','error');return false;
+    }
     const projectPath=state.active?.path,generation=state.generation;if(!projectPath)return false;
     const current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath);
     const runId=task.clientRunId,userMessage={role:'user',text:task.prompt,at:Date.now()};
-    state.currentRunId=runId;state.knownRunByPath.set(projectPath,runId);state.eventSequence=0;state.busy=true;state.messages.push(userMessage);saveChat();state.preflight=null;state.view='home';renderHome();
+    const previous={run:state.run,events:state.events,currentRunId:state.currentRunId,eventSequence:state.eventSequence};
+    const inputAtLaunch=state.inputs.get(projectPath);
+    state.currentRunId=runId;state.knownRunByPath.set(projectPath,runId);state.eventSequence=0;state.events=[];
+    const listed=state.projects.find(p=>pathsEqual(p.path,projectPath));
+    if(listed)listed.lastSequence=0;
+    state.run={runId,status:'starting',taskMode:task.mode};state.busy=true;
+    state.messages.push(userMessage);saveChat();state.preflight=null;state.view='home';state.tab='overview';renderHome();
     const defaults = solveConfigSnapshot();
     const projectConfig = { ...loadProjectConfig(projectPath), ...(state.active || {}) };
     const projectType = projectTypeOf(projectConfig);
     const selectedTemplate = projectType === 'survey' ? '正大杯' : String(projectConfig.paperTemplate || defaults.template || '自动识别');
     const selectedLang = projectConfig.lang === 'English' ? 'English' : (projectConfig.lang || defaults.lang);
-    const selectedGroup = projectConfig.group === '研究生组' ? '研究生组' : (projectConfig.group || defaults.group);
+    const selectedGroup = projectConfig.group || defaults.group;
     const selectedTeam = String(projectConfig.team ?? defaults.team ?? '').trim().slice(0, 24);
     const preferences = state.projectPreferences || {};
     const taskMode=task.mode;
@@ -864,22 +1163,37 @@
       discussionMode:taskMode==='discussion',dataSource:task.source,
       _taskType:taskMode==='modify'?'modify':'solve',resumeExisting:taskMode==='resume',
       template:selectedTemplate,lang:preferences.lang||selectedLang,
-      group:preferences.group||selectedGroup,team:preferences.team||selectedTeam,
+      group:preferences.group||selectedGroup,team:preferences.team??selectedTeam,
       writingLang:(preferences.lang||selectedLang)==='English'?'en':'zh',
       envCheck:projectType==='survey'?false:(typeof projectConfig.envCheck==='boolean'?projectConfig.envCheck:defaults.envCheck),
       autoOpen:projectType==='survey'?false:(typeof projectConfig.autoOpen==='boolean'?projectConfig.autoOpen:defaults.autoOpen),
       outDir:projectType==='survey'?'':(projectConfig.outDir || defaults.outDir)
     };
-    await persistProjectPreferences(projectPath, { ...defaults, lang:config.lang, group:config.group, team:config.team });
+    await persistProjectPreferences(projectPath,config);
     try{
+      if(!current())return false;
       const result=await api.launchTask(projectPath,config,task.prompt,taskMode==='modify');
       if(!result?.success)throw Error(result?.error||'内核未确认任务启动');
       await clearPendingTask(projectPath);
-      if(current()){state.busy=true;updateProjectStatus(projectPath,{status:'running'});}
+      if(current()){
+        if(state.inputs.get(projectPath)===inputAtLaunch) {
+          state.inputs.set(projectPath,'');
+          if ($('#avInput')) $('#avInput').value='';
+        }
+        if(state.run?.status==='starting')updateProjectStatus(projectPath,state.run);
+        if(state.view==='home')renderHome();
+      }
       return true;
     }catch(error){
       try{await savePendingTask(projectPath,task);}catch(_){}
-      if(current()){state.busy=false;const i=state.messages.indexOf(userMessage);if(i>=0)state.messages.splice(i,1);state.pendingTaskDurable={...task,projectPath};saveChat();notice(error.message||'任务启动失败；任务草稿已保留。','error');renderHome();}
+      if(current()){
+        Object.assign(state,previous);
+        state.knownRunByPath.set(projectPath,previous.currentRunId);
+        state.busy=false;const i=state.messages.indexOf(userMessage);if(i>=0)state.messages.splice(i,1);
+        state.pendingTaskDurable={...task,projectPath};saveChat();
+        notice(error.message||'任务启动失败，任务草稿已保留。','error');
+        if(state.view==='home')renderHome();
+      }
       return false;
     }
   }
@@ -890,13 +1204,31 @@
     const prompt='用户已补充或核对当前材料。请继续原求解会话，只处理剩余部分；若仍有缺项，请按 AVERIS_NEEDS_DATA_V1 协议重新列出。'+(items.length?'\n\n此前缺项：\n'+items.map(x=>typeof x==='string'?x:[x.item,x.reason,x.howToObtain].filter(Boolean).join('：')).join('\n'):'');
     await submitTask(prompt,'resume',state.run.dataSource||state.source);
   }
-  async function attachToActiveProject(){
+  async function attachToActiveProject(kind='data',dropped){
     if(state.attachBusy||!state.active?.path||state.busy)return;
-    if(!api.openFileDialog||!api.averisWorkbench)return notice('当前环境无法选择或导入本机文件。','warning');
-    const projectPath=state.active.path,generation=state.generation,current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath);state.attachBusy=true;
-    try{const result=await api.openFileDialog({properties:['openFile','multiSelections'],title:'选择补充到当前项目的资料'});if(!current())return;const files=Array.isArray(result)?result:result?.filePaths||[];if(!files.length)return;
-      const attached=await api.averisWorkbench('projectAttach',{path:projectPath,files:files.map(filePath=>({path:filePath,kind:'data'}))});if(!current())return;if(!attached?.success)throw Error(attached?.error||'附件导入失败');notice('资料已导入当前项目；请核对后继续求解。','success');await loadRunState(generation);
-    }catch(error){if(current())notice('补充资料失败：'+error.message,'error');}finally{if(generation===state.generation)state.attachBusy=false;}
+    const project=state.active,generation=state.generation,current=()=>generation===state.generation;
+    state.attachBusy=true;
+    try {
+      const selected=dropped||await chooseFiles(kind);
+      if(!current())return;
+      const existing=state.snapshot?.files||[];
+      const files=selectedFiles(selected,kind,existing.filter(f=>/^(题目|数据)\//.test(f.relative)
+        &&(desktop||browserFiles.has(project.path+'/'+f.relative))));
+      if(!files.length)return;
+      if (!desktop) {
+        const linked=previewFiles(project.path,files);
+        const next=[...new Map([...existing,...linked].map(f=>[f.relative,f])).values()];
+        if(updateMeta(project,{files:next})) {state.snapshot.files=next;notice('已关联文件，本次会话可预览。','success');}
+      } else {
+        notice('正在导入 '+files.length+' 个文件…');
+        const result=await api.averisWorkbench('projectAttach',{path:project.path,files:files.map(f=>({path:f.path,kind:f.kind}))});
+        if(!current())return;
+        if(!result?.success)throw Error(result?.error||'附件导入失败');
+        notice('已导入 '+files.length+' 个文件。','success');
+        await loadRunState(generation);
+      }
+    } catch(error) {if(current())notice('导入失败，请重新选择：'+error.message,'error');}
+    finally{if(current()){state.attachBusy=false;if(state.view==='home')renderHome();}}
   }
 
   async function continueRun(){
@@ -907,36 +1239,40 @@
     await submitTask(prompt,mode,state.run?.dataSource||state.source);
   }
 
-
-
   function sendMessage() {
-    const input=$('#avInput'), text=input?.value.trim(), generation=state.generation;
-    if (!text || state.busy) return;
-    submitTask(text,state.taskMode,state.source).then(ok=>{if(!ok||generation!==state.generation)return;const current=$('#avInput');if(current?.value.trim()===text){current.value='';resizeComposerInput(current);}});
-  }
-
-  async function submitPendingPrompt() {
-    const pending=state.pendingPrompt; if(!pending)return;
-    state.pendingPrompt=null; state.view='home'; render();
-    await submitTask(pending.prompt,pending.mode,pending.source,pending.meta||{});
+    const input=$('#avInput');
+    if(!input||!desktop||state.busy)return;
+    let text=input.value.trim();
+    if(!text&&!state.run&&state.snapshot?.files?.some(f=>f.relative.startsWith('题目/')))text='请读取项目中的题目和附件，按题目要求完成任务。';
+    if(!text) {input.focus();notice('请填写本次任务，或先在资料页导入题目。','warning');return;}
+    submitTask(state.run?text:initialPrompt(text,state.source),state.taskMode,state.source);
   }
 
   function render() {
     if (!root) return;
     if (state.view !== 'settings' && state.settingsDispose) { state.settingsDispose(); state.settingsDispose=null; }
+    if(state.view!=='home') {
+      togglePanel(false);
+      state.inlineInspector?.dispose();state.inlineInspector=null;
+    }
+    $('#avTitleProject').textContent=state.view==='home'?state.active?.name||'项目':'项目工作台';
+    $('.av-home-nav').setAttribute('aria-current',state.view==='dashboard'?'page':'false');
     if (state.view === 'new') renderNew();
     else if (state.view === 'settings') renderSettings();
     else if (state.view === 'profile') renderProfile();
     else if (state.view === 'usage') renderUsage();
     else if (state.view === 'preflight') renderPreflight();
-    else if (state.view === 'library') renderLibrary();
-    else if (!state.projects.length) renderWelcome();
+    else if (state.view==='dashboard'||!state.active) renderDashboard();
     else renderHome();
     renderProjects();
   }
   function renderProjects() {
     const host=$('#avProjects');if(!host)return;
-    const list=state.projects.filter(project=>!state.query||project.name.toLowerCase().includes(state.query));
+    const background=state.projects.find(p=>projectStatusKey(p.status)==='running' &&
+      (state.view!=='home'||!pathsEqual(p.path,state.active?.path)));
+    $('#avBackground').hidden=!background;
+    if(background){$('#avBackground').textContent=background.name+' · '+projectStatusLabel(background.status);$('#avBackground').dataset.project=background.path;}
+    const list=state.projects.filter(project=>!project.archived&&!project.removed&&(!state.query||project.name.toLowerCase().includes(state.query)));
     const rank=new Map(state.recentProjects.map((path,index)=>[path,index]));
     const sort=(a,b)=>(rank.get(projectPathKey(a.path))??9999)-(rank.get(projectPathKey(b.path))??9999)||a.name.localeCompare(b.name);
     const favorite=list.filter(project=>state.favorites.has(projectPathKey(project.path))).sort(sort);
@@ -952,8 +1288,8 @@
     const visibleCount=favoriteVisible.length+recentVisible.length;
     const hiddenCount=Math.max(0,list.length-visibleCount);
     const row=project=>{
-      const key=projectPathKey(project.path),pinned=state.favorites.has(key),activeProject=pathsEqual(state.active?.path,project.path),statusKey=projectStatusKey(project.status),templateLabel=project.paperTemplate||project.template;
-      return `<div class="av-project-row"><button class="av-project ${activeProject?'active':''}" data-project="${escapeHtml(project.path)}" aria-current="${activeProject?'page':'false'}"><span class="av-project-main"><span class="av-project-name">${escapeHtml(project.name)}</span><span class="av-project-meta"><span class="av-project-status" data-status="${statusKey}"><i aria-hidden="true"></i>${escapeHtml(projectStatusLabel(project.status))}</span><span class="av-project-template">${escapeHtml(templateLabel||'项目')}</span></span></span></button><button class="av-project-favorite ${pinned?'active':''}" data-project-favorite="${escapeHtml(project.path)}" aria-label="${pinned?'取消收藏':'收藏'} ${escapeHtml(project.name)}" aria-pressed="${pinned}" title="${pinned?'取消收藏':'收藏项目'}">${icon('star',15)}</button></div>`;
+      const key=projectPathKey(project.path),pinned=state.favorites.has(key),activeProject=state.view==='home'&&pathsEqual(state.active?.path,project.path),statusKey=projectStatusKey(project.status),templateLabel=project.paperTemplate||project.template;
+      return `<div class="av-project-row"><button class="av-project ${activeProject?'active':''}" data-project="${escapeHtml(project.path)}" aria-current="${activeProject?'page':'false'}"><span class="av-project-main"><span class="av-project-name">${escapeHtml(project.name)}</span><span class="av-project-meta"><span class="av-project-status" data-status="${statusKey}"><i aria-hidden="true"></i>${desktop?escapeHtml(projectStatusLabel(project.status)):'浏览器草稿'}</span><span class="av-project-template">${escapeHtml(templateLabel||'项目')}</span></span></span></button><button class="av-project-favorite ${pinned?'active':''}" data-project-favorite="${escapeHtml(project.path)}" aria-label="${pinned?'取消收藏':'收藏'} ${escapeHtml(project.name)}" aria-pressed="${pinned}" title="${pinned?'取消收藏':'收藏项目'}">${icon('star',15)}</button></div>`;
     };
     const heading=`<div class="av-project-heading"><span>项目</span><span class="av-project-count">${list.length}</span></div>`;
     const sections=`${favoriteVisible.length?`<section class="av-project-section" aria-labelledby="avFavoritesLabel"><h2 id="avFavoritesLabel" class="av-project-section-label">已收藏 <span>${favorite.length}</span></h2>${favoriteVisible.map(row).join('')}</section>`:''}${recentVisible.length?`<section class="av-project-section" aria-labelledby="avRecentLabel"><h2 id="avRecentLabel" class="av-project-section-label">最近项目 <span>${recent.length}</span></h2>${recentVisible.map(row).join('')}</section>`:''}`;
@@ -967,29 +1303,92 @@
     const heading=pre.status==='checking'?'正在检查项目':pre.status==='ready'?'审核通过':pre.status==='starting'?'正在启动 Agent':pre.status==='choice'?'联网检索不可用':pre.status==='warnings'?'请确认预检提示':'需要处理的问题';
     const body=rows.length?rows.map(item=>`<li class="av-check ${escapeHtml(item.status||'warning')}"><span class="av-check-mark">${item.status==='ok'?'✓':item.status==='error'?'!':'·'}</span><div><strong>${escapeHtml(item.label||'检查项')}</strong><p>${escapeHtml(item.detail||'')}</p></div></li>`).join(''):'<li class="av-check"><span class="av-check-mark">·</span><div><strong>正在读取模型、项目和运行环境信息</strong><p>如需可用性检查，仅发送最小连接探针，不附带项目材料。</p></div></li>';
     let actions='';
-    if(pre.status==='choice') actions='<button class="av-ghost" data-action="cancel-preflight">取消本轮</button><button class="av-primary" data-action="continue-offline">离线继续</button>';
+    if(pre.status==='choice') actions='<button class="av-ghost" data-action="cancel-preflight">取消本轮</button><button class="av-primary" data-action="continue-offline">关闭检索并继续调用模型</button>';
     else if(pre.status==='warnings') actions='<button class="av-ghost" data-action="cancel-preflight">取消本轮</button><button class="av-primary" data-action="continue-warnings">确认提示并继续</button>';
     else if(pre.status==='blocked') actions='<button class="av-ghost" data-action="cancel-preflight">取消任务草稿</button><button class="av-ghost" data-action="edit-project-after-preflight">回项目补充资料</button><button class="av-primary" data-action="retry-preflight">重新检查</button>';
-    $('#avMain').innerHTML=`<div class="av-page"><header class="av-page-head"><div><span class="av-kicker">启动检查</span><h1>${heading}</h1><p>检查通过后自动启动；仅发送最小连接探针，不发送项目材料；审核通过才提交任务。</p></div><button class="av-icon" data-action="cancel-preflight" aria-label="取消">${icon('close')}</button></header><section class="av-preflight-card"><ul>${body}</ul>${actions?`<footer>${actions}</footer>`:''}</section></div>`;
+    $('#avMain').innerHTML=`<div class="av-page"><header class="av-page-head"><div><span class="av-kicker">启动检查</span><h1>${heading}</h1><p>检查通过后自动启动；预检仅探测连接。通过后，任务材料将发送到模型服务。</p></div><button class="av-icon" data-action="cancel-preflight" aria-label="取消">${icon('close')}</button></header><section class="av-preflight-card"><ul>${body}</ul>${actions?`<footer>${actions}</footer>`:''}</section></div>`;
   }
 
-  function renderWelcome() {
-    const promptInput=$('#avWelcomePrompt'),promptValue=promptInput?.value,hadPromptFocus=!!promptInput&&document.activeElement===promptInput;
-    const suggestions=[
-      ['先梳理研究问题','请先帮我梳理研究问题、目标与需要补充的材料。'],
-      ['我有赛题或数据','我会提供赛题与数据，请先核对材料口径和研究任务。'],
-      ['我想检查已有成果','请根据我的目标建议需要形成的成果与核验方式。']
-    ];
-    const files=state.draft.files||[];
-    $('#avMain').innerHTML=`<section class="av-welcome-page"><div class="av-welcome-center"><h1>今天，想推进什么研究？</h1><p>点击建议会先填入输入框，可修改后再继续。</p><div class="av-welcome-suggestions" aria-label="开始方式">${suggestions.map(([label,prompt])=>`<button class="av-welcome-suggestion" data-action="suggest-prompt" data-prompt="${escapeHtml(prompt)}"><span>${escapeHtml(label)}</span><span class="av-suggestion-arrow" aria-hidden="true">↗</span></button>`).join('')}</div></div><div class="av-welcome-composer"><div class="av-composer-context"><span class="av-composer-project">${icon('folder',14)}<strong>新项目草稿</strong></span><span class="av-composer-source">尚未创建</span></div><div class="av-source-row" role="radiogroup" aria-label="研究资料来源"><label class="av-source-option" title="允许 Agent 检索公开资料，遵循系统网络设置。"><input type="radio" name="source" value="agent" ${state.source==='agent'?'checked':''}><span><strong>联网检索</strong><small>遵循系统网络设置</small></span></label><label class="av-source-option" title="不启用 Agent 外网检索，继续使用你添加的资料。"><input type="radio" name="source" value="local" ${state.source==='local'?'checked':''}><span><strong>仅本机资料</strong><small>不检索外网</small></span></label></div><p id="avWelcomeSourceHint" class="av-source-help" role="status">${escapeHtml(welcomeSourceHint())}</p><textarea id="avWelcomePrompt" name="material" rows="2" placeholder="写下你想解决的问题或研究目标" aria-label="研究问题或任务描述"></textarea><div class="av-file-actions"><button class="av-ghost" data-action="welcome-attach">${icon('upload',15)} 添加资料</button><span>${files.length?`${files.length} 个文件已添加`:'赛题、数据或参考文档'}</span></div>${files.length?`<div class="av-files">${files.map((file,index)=>`<span class="av-file-chip">${escapeHtml(file.name)}<button data-action="remove-file" data-index="${index}" aria-label="移除 ${escapeHtml(file.name)}">${icon('close',13)}</button></span>`).join('')}</div>`:''}<div class="av-welcome-composer-footer"><span>下一步检查项目设置，确认后才开始运行。</span><div><button class="av-primary av-hero-btn" data-action="welcome-start">下一步：设置项目 ${icon('open',14)}</button></div></div></div></section>`;
-    const nextInput=$('#avWelcomePrompt');if(nextInput&&promptValue!==undefined){nextInput.value=promptValue;if(hadPromptFocus)nextInput.focus();}
-    resizeComposerInput(nextInput);
+  function choiceList(items,current) {
+    return items.map(([value,label])=>`<option value="${escapeHtml(value)}" ${value===current?'selected':''}>${escapeHtml(label)}</option>`).join('');
+  }
+  function dateText(value) {
+    const date=new Date(value||NaN);
+    return isNaN(date)?'—':date.toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  }
+  function renderDashboard() {
+    const main=$('#avMain');
+    const rank=new Map(state.recentProjects.map((path,i)=>[path,i]));
+    const recent=state.projects.filter(p=>!p.removed&&!p.archived).sort((a,b)=>(rank.get(projectPathKey(a.path))??999)-(rank.get(projectPathKey(b.path))??999));
+    const last=recent[0], d=state.draft, draft=d.title||d.files.length||d.material||d.goal;
+    const status=p=>`<span class="av-status ${projectStatusKey(p.status)}"><i></i>${desktop?projectStatusLabel(p.status):'浏览器草稿'}</span>`;
+    const filter=(key,label,items)=>`<select aria-label="${label}" data-list-filter="${key}">${choiceList(items,state[key])}</select>`;
+    const rows=state.projects.filter(p=>(state.shelf==='removed'?p.removed:!p.removed&&Boolean(p.archived)===(state.shelf==='archived'))&&
+      (!state.query||[p.name,p.template,p.paperTemplate].join(' ').toLowerCase().includes(state.query))&&
+      (!state.typeFilter||projectTypeOf(p)===state.typeFilter)&&(!state.filter||projectStatusKey(p.status)===state.filter));
+    rows.sort((a,b)=>{
+      const time=p=>Number(p.accessed)||new Date(p.updatedAt||0).getTime()||0;
+      return state.order==='old'?time(a)-time(b):state.order==='updated'?new Date(b.updatedAt||0)-new Date(a.updatedAt||0):time(b)-time(a);
+    });
+    const table=`<div class="av-list-tools"><div class="av-shelves">${[['current','全部项目'],['archived','已归档'],['removed','已移出']].map(([key,name])=>`<button data-action="sort-projects" data-shelf="${key}" aria-pressed="${state.shelf===key}">${name}</button>`).join('')}</div>
+      <div class="av-row">${filter('typeFilter','项目类型',[['','全部类型'],['math','数学建模'],['survey','市场调查']])}
+      ${filter('filter','项目状态',[['','全部状态'],...['ready','running','materials','team','failed','stopped','cancelled','finished'].map(s=>[s,projectStatusLabel(s==='team'?'waiting_user':s==='materials'?'waiting_material':s)])])}
+      ${filter('order','时间排序',[['recent','最近访问'],['updated','最近更新'],['old','最早访问']])}</div></div>
+      <div class="av-list">${rows.length?`<div class="av-list-row av-list-header"><span>项目名称</span><span>类型</span><span>状态</span><span>${state.order==='updated'?'更新时间':'访问时间'}</span></div>`+rows.map(p=>`<div class="av-list-row">
+        <button class="av-text-btn" data-project="${escapeHtml(p.path)}" ${p.removed?'disabled':''}>${icon('folder',17)}<b>${escapeHtml(p.name)}</b></button>
+        <span>${projectTypeOf(p)==='survey'?'市场调查':'数学建模'}</span>${status(p)}<time>${dateText(state.order==='updated'?p.updatedAt:p.accessed)}</time>
+        <button class="av-text-btn" data-manage="${escapeHtml(p.path)}" aria-label="管理 ${escapeHtml(p.name)}">${p.removed?'恢复':'管理'}</button></div>`).join(''):'<p class="av-note">这里没有匹配的项目。可以更换筛选条件，或用 Ctrl+K 搜索名称。</p>'}</div>`;
+    const proceed=(p,dest,label)=>`<button class="av-text-btn" data-project="${escapeHtml(p.path)}" data-destination="${dest}">${label}</button>`;
+    const resume=last?`<section class="av-continue">
+       <div><span class="av-caption">${rank.has(projectPathKey(last.path))?'继续上次工作':'最近项目'}</span><h2>${escapeHtml(last.name)}</h2>
+        <div class="av-row">${status(last)}<span>${escapeHtml(last.paperTemplate||last.template)}</span><span>${escapeHtml(last.phase||'')}</span></div></div>
+       <button class="av-primary" data-project="${escapeHtml(last.path)}">打开项目 ${icon('arrow',16)}</button>
+       <footer class="av-row">${proceed(last,'materials','题目与资料')}${proceed(last,'overview','运行记录')}${proceed(last,'results',escapeHtml(last.output||'检查成果'))}
+       <button class="av-text-btn" data-action="go-editor" data-path="${escapeHtml(last.path)}">${escapeHtml(last.paper||'编辑论文')}</button></footer>
+      </section>`:'';
+    const todo=recent.filter(p=>['materials','team','failed','running'].includes(projectStatusKey(p.status))).slice(0,4);
+    const welcome=`<section class="av-intro"><h2>选择项目类型</h2>
+      ${[['math','chart','数学建模','导入赛题和数据，拆解问题、求解并验证模型。'],['survey','survey','市场调查','整理问卷、调查数据与团队材料，按正大杯阶段复核。']].map(([type,mark,title,description])=>`<button class="av-start-type" data-action="new" data-type="${type}"><span>${icon(mark,22)}</span><div><strong>${title}</strong><p>${description}</p></div>${icon('arrow',18)}</button>`).join('')}</section>`;
+    const empty=`<div class="av-first-steps"><h2>从赛题到论文</h2>${[['准备项目','先保存题面，随时补充附件。'],['检查并求解','桌面端配置模型，检查运行环境。'],['核对成果','查看数据、图表和代码，验证结论。'],['编辑论文','整理章节，在桌面端编译导出。']].map(([title,hint],i)=>`<div><span>${i+1}</span><section><b>${title}</b><p>${hint}</p></section></div>`).join('')}</div>`;
+    main.innerHTML=`<div class="av-page av-dashboard"><div class="av-bound">
+      <header class="av-page-head"><div><h1>项目工作台</h1><p>${desktop?'管理本机项目，继续求解和论文写作。':'在浏览器中建立草稿、查看数据和编辑论文。连接模型、求解与导出需要桌面版。'}</p></div>
+      ${desktop?'<button class="av-ghost" data-action="reload-projects">刷新项目</button>':'<a class="av-ghost" href="https://github.com/daoqigua/Averis/releases/latest" target="_blank" rel="noopener">下载桌面版 ↗</a>'}</header>
+      ${state.loading?'<p role="status">正在读取项目…</p>':state.listError?`<p role="alert">${escapeHtml(state.listError)} <button class="av-ghost" data-action="reload-projects">重试</button></p>`:`
+      ${draft?`<div class="av-draft-strip"><span>未完成的草稿 · ${escapeHtml(d.title||'尚未命名')}</span><button class="av-text-btn" data-action="new">继续填写 ${icon('arrow',15)}</button></div>`:''}
+      <div class="av-dash-top">${resume||welcome}
+        ${last?`<aside class="av-todo"><h2>待处理与运行中</h2>${todo.length?todo.map(p=>proceed(p,'overview',escapeHtml(p.name)+' · '+projectStatusLabel(p.status))).join(''):'<p>没有待补充、待确认或正在运行的任务。</p>'}
+          ${!state.connection?.hasKey&&desktop?'<button class="av-text-btn" data-action="connection-settings">配置模型服务</button>':''}</aside>`:empty}
+      </div>
+      ${state.projects.length?table:`<section class="av-starters"><h2>常用工具</h2><div>
+      <button data-action="connection-settings">${icon('settings')}<span>模型连接<small>${state.connection?.hasKey?escapeHtml(state.connection.apiModel):'服务商与 API 设置'}</small></span></button>
+      <button data-action="library">${icon('library')}<span>图表资源库<small>查找图种与参考样式</small></span></button>
+      <button data-action="${desktop?'new':'editor'}">${icon('file')}<span>${desktop?'建立论文项目':'LaTeX 编辑器'}<small>${desktop?'先创建工作目录':'在浏览器保存源码'}</small></span></button></div></section>`}`}
+    </div></div>`;
   }
 
-  function welcomeSourceHint() {
-    return state.source === 'local'
-      ? '不启用 Agent 外网检索；已添加资料会交给当前模型分析。'
-      : 'Agent 可检索公开资料，是否联网遵循系统设置。已添加资料会交给当前模型分析。';
+  function manageProject(path) {
+    const project=state.projects.find(item=>pathsEqual(item.path,path));
+    if(!project)return;
+    const dialog=$('#avDialog');
+    dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">管理项目</h2>
+      <label>本机显示名称<input name="alias" required maxlength="100" value="${escapeHtml(project.name)}"></label>
+      <p>${desktop?escapeHtml(path):'草稿保存在此浏览器'}<br>改名、归档和移出只影响本机列表，原始文件和目录保持不变。</p>
+      <footer><button class="av-primary" value="save">保存名称</button>
+      <button class="av-ghost" value="archive">${project.removed||project.archived?'恢复到项目':'归档'}</button>
+      ${project.removed?'':'<button class="av-text-btn av-danger" value="remove">移出列表</button>'}
+      <button value="cancel" formnovalidate class="av-ghost">取消</button></footer></form>`;
+    dialog.querySelector('form').onsubmit=e=>{
+      const action=e.submitter?.value;
+      if(!action||action==='cancel')return;
+      const name=e.target.elements.alias.value.trim();
+      if(!name){e.preventDefault();e.target.elements.alias.focus();return;}
+      if(action!=='save'&&projectStatusKey(project.status)==='running'){e.preventDefault();return alert('请先等待任务结束。');}
+      if(action==='remove'&&!confirm('从本机列表移出「'+project.name+'」？可以在“已移出”中恢复，磁盘文件会保留。')){e.preventDefault();return;}
+      if(!updateMeta(project,action==='save'?{name}:action==='remove'?{removed:true}:{removed:false,archived:!project.archived&&!project.removed}))return;
+      if(action!=='save'&&pathsEqual(state.active?.path,path)){state.active=null;state.generation++;state.snapshot=null;state.run=null;}
+      render();notice('项目列表已更新。','success');
+    };
+    dialog.showModal();
   }
   function renderProfile() {
     const profile=localProfile();
@@ -1077,63 +1476,185 @@
     } catch(error) { finish({status:'unavailable',title:'无法读取用量记录',message:error.message||'本机用量暂不可用。'}); }
   }
 
-  function renderNew() {
-    const d=state.draft, type=projectTypeOf(d), survey=type==='survey', defaults=solveConfigSnapshot(), math=draftMathConfig(d,defaults);
+  function configFields(math) {
     const modelOptions=[math.model,...(window.AverisApp?.modelProviders?.()||[]).flatMap(provider=>(provider.models||[]).map(model=>model.id))].filter(Boolean).filter((value,index,list)=>list.indexOf(value)===index);
-    const files=(d.files||[]).map((file,index)=>`<span class="av-file-chip"><small>${file.kind==='data'?'数据':'题目'}</small>${escapeHtml(file.name)}<button data-action="remove-file" data-index="${index}" aria-label="移除 ${escapeHtml(file.name)}">${icon('close',13)}</button></span>`).join('');
-    const source=`<div class="av-source-row" role="radiogroup" aria-label="研究资料来源"><label class="av-source-option" title="允许 Agent 检索公开资料，遵循系统网络设置。"><input type="radio" name="source" value="agent" ${state.source==='agent'?'checked':''}><span><strong>联网检索</strong><small>遵循系统网络设置</small></span></label><label class="av-source-option" title="不启用 Agent 外网检索，继续使用你添加的资料。"><input type="radio" name="source" value="local" ${state.source==='local'?'checked':''}><span><strong>仅本机资料</strong><small>不检索外网</small></span></label></div>`;
-    const typeCard=`<section class="av-card av-project-type-card"><span class="av-step">01</span><div class="av-card-body"><h2>先选择工作类型</h2><p>数学建模和正大杯市场调查使用不同的资料审核与求解流程。</p><div class="av-type-options" role="radiogroup" aria-label="项目工作类型"><label class="av-type-option ${!survey?'selected':''}"><input type="radio" name="projectType" value="math" ${!survey?'checked':''}><span><strong>数学建模</strong><small>赛题、数据、论文和求解配置</small></span></label><label class="av-type-option ${survey?'selected':''}"><input type="radio" name="projectType" value="survey" ${survey?'checked':''}><span><strong>正大杯 / 市场调查</strong><small>问卷、调查材料和团队阶段确认</small></span></label></div></div></section>`;
-    const configCard=survey
-      ? `<section class="av-card av-survey-config"><span class="av-step">03</span><div class="av-card-body"><h2>正大杯阶段确认</h2><p>按照调查阶段核对题目、数据、规则材料和团队文件，确认材料后再进入下一阶段。每次确认都会记录本机文件的 SHA-256。</p><div class="av-survey-stage-list"><span>1. 题目与调查目标</span><span>2. 问卷与调查数据</span><span>3. 规则材料与团队文件</span></div><p class="av-field-help">正大杯项目会使用市场调查专用提示和资料检查流程。</p></div></section>`
-      : `<section class="av-card av-math-config"><span class="av-step">03</span><div class="av-card-body"><h2>数学建模配置</h2><p>这些设置只用于当前数学建模项目，创建后仍可从项目里的“求解配置”调整。</p><div class="av-config-grid"><label><span>赛题模板</span><select name="paperTemplate" aria-label="赛题模板">${mathTemplateOptions(math.paperTemplate).map(name=>`<option value="${escapeHtml(name)}" ${name===math.paperTemplate?'selected':''}>${escapeHtml(name)}</option>`).join('')}</select></label><label><span>参赛组别</span><select name="group" aria-label="参赛组别"><option value="本科组" ${math.group==='本科组'?'selected':''}>本科组</option><option value="研究生组" ${math.group==='研究生组'?'selected':''}>研究生组</option></select></label><label><span>论文语言</span><select name="lang" aria-label="论文语言"><option value="中文" ${math.lang==='中文'?'selected':''}>中文</option><option value="English" ${math.lang==='English'?'selected':''}>English</option></select></label><label><span>队伍号</span><input name="team" maxlength="24" value="${escapeHtml(math.team)}" placeholder="如 202601234"></label><label><span>求解模型</span><select name="model" aria-label="求解模型">${modelOptions.length?modelOptions.map(model=>`<option value="${escapeHtml(model)}" ${model===math.model?'selected':''}>${escapeHtml(model)}</option>`).join(''):'<option value="">使用当前连接模型</option>'}</select></label><label class="av-config-wide"><span>论文生成路径</span><div class="av-inline-field"><input name="outDir" value="${escapeHtml(math.outDir)}" placeholder="默认：应用数据目录 / workspace"><button type="button" class="av-ghost" data-action="pick-output-dir">选择…</button></div></label></div><div class="av-switches"><label><input type="checkbox" name="envCheck" ${math.envCheck?'checked':''}> <span><strong>求解前环境自检</strong><small>提交前检查 Python、XeLaTeX 和 Pandoc。</small></span></label><label><input type="checkbox" name="autoOpen" ${math.autoOpen?'checked':''}> <span><strong>完成后打开输出目录</strong><small>任务完成后打开论文生成位置。</small></span></label></div></div></section>`;
-    const materialStep=survey?'04':'04';
-    const materialHelp=survey?'添加题目、问卷、调查数据和规则材料。阶段确认会在项目检查器中继续。':'题目材料和数据分开添加，文件类型会保留在项目资料中。';
-    const materialButtons=survey?`<button class="av-ghost" data-action="attach" data-kind="problem">${icon('upload',15)} 添加调查材料</button><button class="av-ghost" data-action="attach-data">${icon('upload',15)} 添加调查数据</button>`:`<button class="av-ghost" data-action="attach" data-kind="problem">${icon('upload',15)} 添加题目</button><button class="av-ghost" data-action="attach-data">${icon('upload',15)} 添加数据</button>`;
-    const modeStep=survey?'06':'06';
-    const modeCard=`<section class="av-card av-initial-mode"><span class="av-step">${modeStep}</span><div class="av-card-body"><h2>首次进入项目时</h2><p>你可以先让 Agent 执行任务，也可以只讨论方案和材料，不修改项目文件。</p><div class="av-source-row"><label><input type="radio" name="initialMode" value="solve" ${d.initialMode!=='discussion'?'checked':''}> 执行任务</label><label><input type="radio" name="initialMode" value="discussion" ${d.initialMode==='discussion'?'checked':''}> 只读讨论</label></div></div></section>`;
-    $('#avMain').innerHTML=`<div class="av-page"><header class="av-page-head"><div><h1>新建项目 · ${survey?'正大杯 / 市场调查':'数学建模'}</h1><p>${survey?'先准备调查材料，再按阶段确认。':'按小白也能看懂的顺序完成数学建模设置。'} 每一步都可以返回修改。</p></div><button class="av-icon" data-action="cancel-new" aria-label="返回">${icon('close')}</button></header><div class="av-form">${typeCard}<section class="av-card"><span class="av-step">02</span><div class="av-card-body"><h2>项目名称</h2><input name="title" maxlength="100" placeholder="例如：校园低碳消费调查" value="${escapeHtml(d.title)}"></div></section>${configCard}<section class="av-card"><span class="av-step">${materialStep}</span><div class="av-card-body"><h2>${survey?'调查材料':'题目和数据'}</h2><p>${materialHelp}</p>${source}<textarea name="material" rows="5" placeholder="粘贴${survey?'调查题目、研究目标或规则':'赛题、研究问题或额外限制'}">${escapeHtml(d.material)}</textarea><div class="av-file-actions" data-dropzone>${materialButtons}<span>附件会导入到新项目，也可以拖放到这里</span></div><div class="av-files">${files}</div></div></section><section class="av-card"><span class="av-step">05</span><div class="av-card-body"><h2>期望成果</h2><textarea name="goal" rows="3" placeholder="例如：${survey?'调查报告、问卷分析和结论':'完整论文、代码、图表和支撑材料'}">${escapeHtml(d.goal)}</textarea></div></section>${modeCard}<div class="av-form-foot"><span>可以先保存项目，之后再连接模型或开始运行。</span><div><button class="av-ghost" data-action="save-draft" ${state.busy?'disabled':''}>保存项目，稍后运行</button><button class="av-primary" data-action="start" ${state.busy?'disabled':''}>${icon('spark',16)} 检查设置并运行</button></div></div></div></div>`;
+    return `<div class="av-config-grid">
+      <label><span>论文模板</span><select name="paperTemplate">${choiceList(mathTemplateOptions(math.paperTemplate).map(x=>[x,x]),math.paperTemplate)}</select></label>
+      <label><span>参赛组别</span><select name="group">${choiceList([['本科组','本科组'],['研究生组','研究生组']],math.group)}</select></label>
+      <label><span>论文语言</span><select name="lang">${choiceList([['中文','中文'],['English','English']],math.lang)}</select></label>
+      <label><span>队伍号</span><input name="team" maxlength="24" value="${escapeHtml(math.team)}" placeholder="选填"></label>
+      <label class="av-config-wide"><span>求解模型 ID</span><input list="avModels" name="model" value="${escapeHtml(math.model)}" placeholder="跟随当前模型连接"><datalist id="avModels">${choiceList(modelOptions.map(x=>[x,x]))}</datalist></label>
+      <label class="av-config-wide"><span>输出目录</span><div class="av-inline-field"><input name="outDir" value="${escapeHtml(math.outDir)}" placeholder="使用默认工作目录">${api.openFolderDialog?'<button type="button" class="av-ghost" data-action="pick-output-dir">选择…</button>':''}</div></label>
+    </div><div class="av-switches"><label><input type="checkbox" name="envCheck" ${math.envCheck?'checked':''}>求解环境自检</label><label><input type="checkbox" name="autoOpen" ${math.autoOpen?'checked':''}>完成后打开输出目录</label></div>`;
+  }
+
+  function sourceFields(source) {
+    return `<div class="av-row"><label><input type="radio" name="source" value="agent" ${source!=='local'?'checked':''}> 允许联网检索</label>
+      <label><input type="radio" name="source" value="local" ${source==='local'?'checked':''}> 仅使用项目资料</label></div>
+      <small>两种方式运行时都会向所选模型发送任务材料。仅使用项目资料会关闭外网检索。</small>`;
+  }
+
+  function projectSettings() {
+    const project=state.active;
+    if (!project || state.busy) return notice('请在任务空闲时打开项目参数。','warning');
+    const math=projectTypeOf(project)==='math',dialog=$('#avDialog');
+    dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">求解配置 · ${escapeHtml(project.name)}</h2>
+      ${math?configFields(draftMathConfig(project)):'<p>市场调查使用正大杯模板，按团队确认阶段推进。</p>'}
+      ${sourceFields(state.source)}
+      <p role="alert"></p><footer><button value="save" class="av-primary">保存项目参数</button><button value="cancel" class="av-ghost">取消</button></footer></form>`;
+    const form=dialog.querySelector('form');
+    const pick=form.querySelector('[data-action="pick-output-dir"]');
+    if(pick)pick.onclick=async()=>{
+      try {
+        const r=await api.openFolderDialog({title:'选择论文生成目录'});
+        const path=Array.isArray(r)?r[0]:r?.filePath||r?.path;
+        if(path)form.elements.outDir.value=path;
+      }catch(err){form.querySelector('[role="alert"]').textContent=err.message;}
+    };
+    form.onsubmit=async e=>{
+      if(e.submitter?.value!=='save')return;
+      e.preventDefault();
+      const data=Object.fromEntries(new FormData(form));
+      const patch=math?{...data,model:data.model.trim(),team:data.team.trim(),envCheck:!!data.envCheck,autoOpen:!!data.autoOpen}:data;
+      if(!updateMeta(project,patch))return;
+      state.source=data.source;
+      let synced=true;
+      if(math) {
+        state.projectPreferences={lang:data.lang,team:patch.team,group:data.group};
+        e.submitter.disabled=true;
+        synced=await persistProjectPreferences(project.path,state.projectPreferences);
+      }
+      if(!dialog.contains(form))return;
+      dialog.close();
+      if(state.view==='home')renderHome();
+      renderProjects();
+      if(synced)notice('项目参数已保存在本机，下次启动时使用。','success');
+      else notice('参数已保存在此设备，项目偏好同步失败。下次启动会重试。','warning');
+    };
+    dialog.showModal();
+  }
+
+  function renderNew() {
+    const d=state.draft, survey=projectTypeOf(d)==='survey';
+    const old=$('.av-new-page'),scroll=old?.scrollTop||0,advanced=old?.querySelector('details')?.open;
+    const files=d.files.map((f,i)=>`<div class="av-queued"><select aria-label="文件用途 ${escapeHtml(f.name)}" data-file-kind="${i}">${choiceList([['problem','题目'],['data','附件']],f.kind)}</select>
+      <span>${escapeHtml(f.name)}</span><small>${escapeHtml(f.name.split('.').pop().toUpperCase())} · ${f.size==null?'大小待导入后读取':window.AverisInspector.size(f.size)} · ${desktop?'待导入':browserFiles.has(f.path)?'本次可读':'请移除后重选'}</small>
+      <button class="av-icon" data-action="remove-file" data-index="${i}" aria-label="移除 ${escapeHtml(f.name)}">${icon('close',15)}</button></div>`).join('');
+    $('#avMain').innerHTML=`<div class="av-page av-new-page">
+      <header class="av-page-head"><div><h1>新建项目</h1><p>${desktop?'只填项目名称即可保存，之后可以继续补充。':'文字草稿保存在此浏览器。文件只在本次会话中可读。'}</p></div><button class="av-icon" data-action="cancel-new" aria-label="返回工作台">${icon('close')}</button></header>
+      <div class="av-form" ${state.working?'inert':''}>
+        <div class="av-type-options" role="radiogroup" aria-label="项目类型">
+          <label class="av-type-option ${survey?'':'selected'}"><input type="radio" name="projectType" value="math" ${survey?'':'checked'}><span><strong>数学建模</strong><small>赛题、数据、求解与论文</small></span></label>
+          <label class="av-type-option ${survey?'selected':''}"><input type="radio" name="projectType" value="survey" ${survey?'checked':''}><span><strong>正大杯 / 市场调查</strong><small>问卷、调研数据与团队审核</small></span></label>
+        </div>
+        <label class="av-field"><b>项目名称 <small>必填</small></b><input name="title" required maxlength="100" placeholder="例如，${survey?'校园低碳消费调查':'城市交通流量预测'}" value="${escapeHtml(d.title)}"></label>
+        <label class="av-field"><b>${survey?'调研目标':'赛题与要求'} <small>运行前输入文字或添加题目文件</small></b>
+          <textarea name="material" rows="3" placeholder="${survey?'描述调查对象、范围和规则':'粘贴题目，或写下需要解决的问题'}">${escapeHtml(d.material)}</textarea></label>
+        <div class="av-drop-row">${dropButtons(survey,'attach')}</div>${files}
+        <label class="av-field"><b>期望成果 <small>选填</small></b><textarea name="goal" rows="2" placeholder="${survey?'调查报告、问卷分析和结论':'例如，先完成第一问，给出模型假设与验证方法'}">${escapeHtml(d.goal)}</textarea></label>
+        <details ${advanced?'open':''}><summary>高级设置 · ${survey?'阶段审核和资料来源':'模型、模板与运行方式'}</summary>
+        ${survey?'<p>按选题、设计、回收、分析、报告、交付六个阶段审核实际材料，确认时记录文件指纹。</p>':configFields(draftMathConfig(d))}
+        ${sourceFields(d.source)}
+        <div class="av-row"><label><input type="radio" name="initialMode" value="solve" ${d.initialMode!=='discussion'?'checked':''}> 执行任务</label>
+          <label><input type="radio" name="initialMode" value="discussion" ${d.initialMode==='discussion'?'checked':''}> 只读讨论，不修改文件</label></div></details>
+      </div></div>
+      <footer class="av-form-foot av-save-bar">
+        <div><span id="avDraftStatus" role="status">${state.working?'正在保存项目并导入资料…':desktop?'保存项目不会启动求解':'求解需要 Windows 桌面版'}</span><span role="alert" id="avFieldError"></span></div>
+        <div><button class="av-text-btn" data-action="save-local">保存草稿</button>
+          <button class="av-primary" data-action="save-draft">${desktop?'保存项目':'保存到工作台'}</button>
+          ${desktop?`<button class="av-ghost" data-action="start" ${state.busy?'disabled':''}>检查并运行</button>`:''}</div>
+      </footer>`;
+    $('.av-new-page').scrollTop=scroll;
+  }
+
+  function dropButtons(survey,action) {
+    return [['problem',survey?'调查材料':'题目文件'],['data',survey?'问卷与数据':'数据与附件']].map(([kind,label])=>
+      `<button class="av-drop" data-dropzone="${kind}" data-kind="${kind}" data-action="${action}">${icon('upload',16)} 添加${label} <small>或拖入此处</small></button>`).join('');
   }
   function statusInfo() {
     const r=state.run||{};
-    if(state.busy || r.status==='running')return {label:'运行中',cls:'running'};
+    if(state.readError)return {label:'读取失败',cls:'error'};
+    if(state.awaitingRunSnapshot)return {label:'读取中',cls:'neutral'};
+    if(r.status==='starting')return {label:'等待启动确认',cls:'neutral'};
+    if(r.status==='running')return {label:'运行中',cls:'running'};
+    if(['cancelled','canceled'].includes(r.status))return {label:'已取消',cls:'neutral'};
     if(r.completionStatus==='TEAM_REVIEW_PENDING' || r.status==='waiting_user')return {label:'待团队确认',cls:'warning'};
     if(r.status==='waiting_material')return {label:'待补充材料',cls:'warning'};
     if(r.status==='interrupted')return {label:'运行中断',cls:'warning'};
     if(r.status==='stopped')return {label:'已停止',cls:'neutral'};
-    if(r.status==='failed' || r.completionStatus==='INCOMPLETE')return {label:'需要处理',cls:'error'};
-    if(r.status==='finished')return {label:'执行结束·待核查',cls:'warning'};
-    return {label:'就绪',cls:'neutral'};
+    if(['error','failed'].includes(r.status) || r.completionStatus==='INCOMPLETE')return {label:'需要处理',cls:'error'};
+    if(['finished','done','completed'].includes(r.status))return {label:'执行结束·待核查',cls:'warning'};
+    return {label:desktop?'尚未启动':'浏览器草稿',cls:'neutral'};
+  }
+  function sendLabel() {
+    return ({solve:'检查并求解',resume:'继续求解',modify:'修改成果',discussion:'只读讨论'})[state.taskMode];
   }
   function renderComposer() {
-    const teamBlocked=!!(state.run?.completionStatus==='TEAM_REVIEW_PENDING'&&!state.teamReviewCleared);
-    const modePicker=state.run?`<label class="av-composer-mode"><span class="av-sr-only">下一步任务模式</span><select name="taskMode" aria-label="下一步任务模式" ${state.busy||teamBlocked?'disabled':''}><option value="resume" ${state.taskMode==='resume'?'selected':''}>继续求解</option><option value="modify" ${state.taskMode==='modify'?'selected':''}>修改成果</option><option value="discussion" ${state.taskMode==='discussion'?'selected':''}>只读讨论</option></select></label>`:`<span class="av-composer-mode is-static">${icon('spark',14)} 执行任务</span>`;
-    const placeholder=state.run?.status==='waiting_material'?'补充说明（缺失材料可通过添加资料）…':state.taskMode==='resume'?'描述要继续完成的求解要求…':state.taskMode==='modify'?'描述希望修改的成果…':'描述任务…';
-    const projectName=state.active?.name||'当前项目';
-    const sourceLabel=(state.run?.dataSource||state.source)==='local'?'仅本机资料':'Agent 联网检索';
-    const taskLabel=state.run?.status==='waiting_material'?'补充任务说明':state.run?'继续或修改当前任务':'研究任务';
-    return `<div class="av-composer-wrap"><div class="av-composer"><div class="av-composer-context"><span class="av-composer-project">${icon('folder',14)}<strong>${escapeHtml(projectName)}</strong></span><span class="av-composer-source">${escapeHtml(sourceLabel)}</span></div><label class="av-sr-only" for="avInput">${taskLabel}</label><textarea id="avInput" rows="2" placeholder="${escapeHtml(placeholder)}" ${teamBlocked?'disabled':''}></textarea><div class="av-composer-footer"><div class="av-composer-tools"><button class="av-attach-tool" data-action="attach-active" aria-label="添加资料到当前项目" title="添加资料" ${!state.active?.path?'disabled':''}>${icon('add',15)}<span>添加资料</span></button>${modePicker}</div><div class="av-composer-actions"><span class="av-composer-note">${teamBlocked?'需先完成本阶段团队材料确认。':'Enter 发送 · Shift+Enter 换行'}</span>${state.busy?`<button class="av-stop" data-action="stop">${icon('stop',15)} 停止</button>`:`<button class="av-primary av-send" data-action="send" ${teamBlocked?'disabled':''}>${icon('send',15)} ${state.taskMode==='resume'?'继续':'发送'}</button>`}</div></div></div></div>`;
+    const blocked=(state.run?.completionStatus==='TEAM_REVIEW_PENDING'||state.run?.status==='waiting_user')&&!state.teamReviewCleared;
+    const disabled=!desktop||blocked||state.awaitingRunSnapshot||state.readError||state.attachBusy;
+    const modes=state.run&&state.run.status!=='starting'?[['resume','继续求解'],['modify','修改成果']]:[['solve','执行任务']];
+    modes.push(['discussion','只读讨论']);
+    const hint= !desktop?'仅编辑草稿，求解需桌面端':blocked?'先确认团队材料':state.tab==='conversation'?'Enter 发送 · Shift+Enter 换行':'Ctrl+Enter 提交';
+    return `<div class="av-composer-wrap"><div class="av-composer">
+      <label for="avInput" class="av-row"><strong>${state.run?'下一步任务':'任务说明'}</strong><small>${state.source==='local'?'仅项目资料':'允许联网检索'} · ${hint}</small></label>
+      <textarea id="avInput" rows="3" placeholder="${state.run?'继续分析或提出修改要求…':'写下要解决的问题，或在资料中添加赛题…'}"></textarea>
+      <div class="av-composer-footer"><div class="av-composer-tools">
+        <button class="av-attach-tool" data-tab="materials">${icon('add',15)}资料</button>
+        <select name="taskMode" aria-label="任务模式" ${state.busy||blocked?'disabled':''}>${choiceList(modes,state.taskMode)}</select></div>
+        ${!desktop?'<button class="av-primary" data-action="save-brief">保存说明</button>':state.busy?`<button class="av-stop" data-action="stop" ${api.abortTask?'':'disabled title="此桌面版本不支持停止任务"'}>${icon('stop',15)}停止</button>`:`<button class="av-primary" data-action="send" ${disabled?'disabled':''}>${sendLabel()}</button>`}
+      </div></div></div>`;
   }
 
   function togglePanel(force) {
+    if(force!==false&&state.view!=='home')return;
+    if(force!==false&&['materials','results','versions'].includes(state.tab)) {state.tab='overview';renderHome();}
     state.panel=typeof force==='boolean'?force:!state.panel;
     const host=$('#avInspector'); host.hidden=!state.panel;
-    if(state.panel)renderPanel(); else if(state.inspectorHandle?.dispose){state.inspectorHandle.dispose();state.inspectorHandle=null;}
+    if(state.panel) {
+      if(innerWidth>1280)resizePanel(Number(localStorage.getItem('averis.ui.panelWidth'))||410);
+      renderPanel();
+    } else if(state.inspectorHandle?.dispose){state.inspectorHandle.dispose();state.inspectorHandle=null;}
   }
   function renderPanel() {
     const host=$('#avInspector');
-    if(!state.snapshot){loadRunState();}
+    if (!state.active) return;
     if(window.AverisInspector?.mount) {
       state.inspectorHandle?.dispose?.();
-      state.inspectorHandle=window.AverisInspector.mount(host,{
-        api,project:state.active,snapshot:state.snapshot,tab:state.inspectorTab,busy:state.busy,
-        close:()=>togglePanel(false),expand:()=>host.classList.toggle('expanded'),
-        editor:()=>openClassicEditor(),refresh:async()=>{const r=await loadRunState();return r;},
-        reference:relative=>{const input=$('#avInput');if(input){input.value=(input.value?input.value+'\n\n':'')+'请检查项目文件：'+relative+'\n';resizeComposerInput(input);input.focus();}togglePanel(false);},
-        attach:()=>attachToActiveProject(),confirmed:()=>{state.teamReviewCleared=true;loadRunState();},notice,esc:escapeHtml,icon
-      });
+      state.inspectorHandle=mountFiles(host,false);
       return;
     }
     host.innerHTML=`<header><h2>成果与项目文件</h2><button class="av-icon" data-action="close-panel">${icon('close')}</button></header><div class="av-panel-empty">${icon('folder',30)}<p>检查器模块尚不可用。可以在经典编辑器中打开项目。</p><button class="av-ghost" data-action="editor">打开编辑器</button></div>`;
+  }
+
+  function renameFile(name,save) {
+    const dialog=$('#avDialog');
+    dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">更改文件显示名</h2>
+      <label>本机显示名称<input name="alias" maxlength="100" value="${escapeHtml(name)}" autofocus></label>
+      <p>文件路径保持不变，留空恢复原名。</p>
+      <footer><button value="save" class="av-primary">保存名称</button><button value="cancel" class="av-ghost">取消</button></footer></form>`;
+    dialog.querySelector('form').onsubmit=e=>{
+      if(e.submitter?.value==='save')save(e.target.elements.alias.value.trim());
+    };
+    dialog.showModal();
+  }
+
+  function mountFiles(host,inline) {
+    const project=state.active,tab=inline?state.tab:state.inspectorTab;
+    const key=project.path+'|'+tab;
+    if(!state.fileViews.has(key))state.fileViews.set(key,{});
+    return window.AverisInspector.mount(host,{
+      view:inline?state.fileViews.get(key):{},changeTab:value=>{state.inspectorTab=value;},
+      api:fileApi,desktop,inline,project,snapshot:state.snapshot,tab,busy:state.busy,
+      close:()=>togglePanel(false),refresh:()=>loadRunState(),
+      reference:relative=>{
+        togglePanel(false);state.tab='conversation';renderHome();
+        const input=$('#avInput');
+        input.value=(input.value?input.value+'\n\n':'')+'请检查项目文件：'+relative+'\n';
+        input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
+      },
+      renameFile,update:patch=>updateMeta(project,patch),
+      confirmed:()=>{state.teamReviewCleared=true;},notice,esc:escapeHtml,icon
+    });
   }
 
   function renderSettings() {
@@ -1141,13 +1662,15 @@
     if(window.AverisSettings?.mount) {
       state.settingsDispose=window.AverisSettings.mount($('#avMain'),{
         api,connection:state.connection,firstRun:!state.connection?.hasKey,section:state.settingsSection,appearance:state.appearance,onAppearanceChange:(value)=>{state.appearance=value;state.theme=document.body.dataset.theme||'light';api.setTitleBarTheme?.(state.theme);},
-        onSaved:connection=>{state.connection=connection;$('#avModel').textContent=connection?.apiModel||'设置模型';queueMicrotask(()=>{if(state.view!=='settings')return;state.settingsDispose?.();state.settingsDispose=null;if(state.pendingPrompt)submitPendingPrompt();else{state.view=state.active?'home':'welcome';render();}});},
-        back:()=>{state.view=state.active?'home':'welcome';render();},classic:showClassic,theme:()=>handleAction('theme'),notice,esc:escapeHtml,icon
+        project:state.active, desktop, onSaved:connection=>{
+          state.connection=connection;$('#avModel').textContent=connection?.apiModel||'设置模型';
+          queueMicrotask(()=>{if(state.view==='settings'){state.view=state.beforeSettings||'dashboard';render();}});
+        },
+        configure:projectSettings, defaults:()=>window.AverisApp?.openSolveConfig?.(),
+        back:()=>{state.view=state.beforeSettings||'dashboard';render();},notice,esc:escapeHtml,icon
       });
     } else $('#avMain').innerHTML='<div class="av-page"><h1>连接模型</h1><p>当前版本缺少连接向导模块，请重启 Averis 后重试。</p><button class="av-ghost" data-action="cancel-profile">返回工作区</button></div>';
   }
-  async function submitPendingPrompt(){const p=state.pendingPrompt;state.pendingPrompt=null;state.view='home';render();await submitTask(p.prompt,p.mode||p.modifyMode,p.source,p.meta||{});}
-  function renderLibrary(){ $('#avMain').innerHTML=`<div class="av-page"><h1>资源库</h1><p>图表、模板与本机索引仍由 Averis 资源库管理。</p><button class="av-primary" data-action="library">打开资源库</button></div>`; }
   function detachEditorSurface() {
     const editor = document.getElementById('view-editor');
     if (!editor || !document.body?.appendChild) return;
@@ -1155,26 +1678,30 @@
     editor.classList.add('av-editor-surface', 'active');
     editor.hidden = false;
     editor.setAttribute('aria-hidden', 'false');
+    $('.av-body').inert = true;
+    $('.av-titlebar').inert = true;
   }
   function openClassicEditor(event){
     const project=state.active,bridge=window.AverisApp;
+    if(state.busy || projectStatusKey(project?.status)==='running')return notice('任务正在执行，请等待结束后再编辑论文。','warning');
+    state.beforeEditor=state.view;
+    if(!desktop) {
+      if(bridge.openBrowserPaper(project))detachEditorSurface();
+      return;
+    }
     if(project?.path&&typeof bridge?.openProjectInEditor==='function'){
       const target=event?.target?.closest?.('[data-pdf-file]');
       const opened=bridge.openProjectInEditor({title:project.name,name:project.name,path:project.path,pdfFile:target?.dataset?.pdfFile||''});
       if(opened===false)return;
       detachEditorSurface();
-      showClassic();
       return;
     }
-    const session=(bridge?.sessions?.()||[]).find(s=>s.path&&pathsEqual(s.path,project?.path));
-    if(session)bridge.activate?.(session.id);
-    detachEditorSurface();
-    showClassic();
-    if(session)bridge.editor?.(); else notice('此项目暂不能由经典编辑器定位。请先保存编辑器内容后重试，或使用「成果与文件」预览。','warning');
+    notice('请先从工作台打开一个项目，再编辑论文。','warning');
   }
   function notice(message,tone='info'){
     let host=document.querySelector('.av-notices');
     if(!host){host=document.createElement('div');host.className='av-notices';document.body.appendChild(host);}
+    host.setAttribute('role',tone==='error'?'alert':'status');
     host.innerHTML=`<div class="av-notice ${escapeHtml(tone)}">${escapeHtml(message)}</div>`;
     clearTimeout(state.noticeTimer);state.noticeTimer=setTimeout(()=>host.remove(),4200);
   }
@@ -1182,19 +1709,40 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => queueMicrotask(mount), { once: true });
   else queueMicrotask(mount);
   function renderHome() {
-    const main=$('#avMain');if(!main)return;
-    const input=$('#avInput'),inputValue=input?.value||'',selectionStart=input?.selectionStart,selectionEnd=input?.selectionEnd;
-    const hadFocus=!!input&&document.activeElement===input,content=main.querySelector('.av-content'),scrollTop=content?.scrollTop||0;
-    const status=statusInfo(),stage=state.events.filter(event=>event.type==='phase'||event.type==='stage').at(-1);
-    const tabs = [['overview','概览'],['conversation','对话'],['materials','资料'],['results','成果']];
-    const tabMarkup = tabs.map(([value,label]) => `<button type="button" data-tab="${value}" class="${state.tab === value ? 'active' : ''}" aria-current="${state.tab === value ? 'page' : 'false'}">${label}</button>`).join('');
-    const page = state.tab === 'conversation'
-      ? `<div class="av-content">${renderConversation(status,stage)}</div>${renderComposer()}`
-      : `<div class="av-tab-content">${renderTab()}</div>`;
-    main.innerHTML=`<header class="av-chat-head"><div><button class="av-icon" data-action="sidebar" aria-label="切换侧栏">${icon('panel')}</button><div class="av-chat-heading"><h1>${escapeHtml(state.active?.name||'项目')}</h1><span class="av-chat-template">${escapeHtml(state.active?.template||'项目')}</span></div><span class="av-status ${status.cls}" role="status"><i aria-hidden="true"></i>${status.label}</span></div><div class="av-project-actions"><button class="av-ghost" data-action="solve-config">${icon('settings',15)} 求解配置</button><button class="av-ghost" data-action="open-folder">${icon('folder',15)} 工作目录</button><button class="av-ghost av-results-open" data-action="panel">${icon('file',15)} 成果与文件</button></div></header><nav class="av-tabs av-project-tabs" aria-label="项目页面">${tabMarkup}</nav>${page}`;
-    renderWaitBanner();
-    const nextContent=main.querySelector('.av-content');if(nextContent)nextContent.scrollTop=scrollTop;
-    const nextInput=$('#avInput');if(nextInput){if(inputValue)nextInput.value=inputValue;if(selectionStart!=null&&nextInput.setSelectionRange)try{nextInput.setSelectionRange(selectionStart,selectionEnd);}catch(_){}if(hadFocus)nextInput.focus();}
+    if(state.view!=='home'||!state.active)return;
+    const main=$('#avMain'), input=$('#avInput');
+    const hadFocus=!!input&&document.activeElement===input;
+    const same=main.dataset.path===state.active.path&&main.dataset.viewTab===state.tab;
+    const scroll=same?main.querySelector('.av-content,.av-tab-content')?.scrollTop:0;
+    const logsOpen=same?$('#avLogs')?.open:true;
+    const focused=same?document.activeElement?.id:'';
+    const status=statusInfo(), stage=state.events.filter(e=>e.type==='phase'||e.type==='stage').at(-1);
+    const tabs=[['overview','求解工作台'],['materials','题目与资料'],['conversation','对话'],['results','成果分析'],['versions','版本']];
+    const files=['materials','results','versions'].includes(state.tab);
+    const nav=tabs.map(([value,label])=>`<button data-tab="${value}" class="${state.tab===value?'active':''}" aria-current="${state.tab===value?'page':'false'}">${label}</button>`).join('');
+    state.inlineInspector?.dispose();state.inlineInspector=null;
+    main.dataset.path=state.active.path;main.dataset.viewTab=state.tab;
+    main.innerHTML=`<header class="av-chat-head"><div><h1>${escapeHtml(state.active.name)}</h1>
+      <span class="av-status ${status.cls}" role="status"><i></i>${status.label}</span></div>
+      <div class="av-project-actions">
+        ${desktop?`<button class="av-ghost" data-action="open-folder">${icon('folder',16)}工作目录</button>`:''}
+        <button class="av-ghost" data-action="editor" ${state.busy?'disabled':''}>${icon('file',16)}论文编辑</button>
+        <button class="av-ghost av-results-open" data-action="panel" title="切换文件检查器 Ctrl+J">${icon('panel',16)}检查器</button>
+      </div></header>
+      <nav class="av-tabs av-project-tabs" aria-label="项目页面">${nav}</nav>
+      ${state.readError?`<div role="alert" class="av-draft-strip">读取失败 · ${escapeHtml(state.readError)} <button class="av-ghost" data-action="reload-project">重试</button></div>`:''}
+      ${files?`<div id="avFilesMain"></div>`:state.tab==='conversation'?`<div class="av-content">${renderConversation(status,stage)}</div>${renderComposer()}`:`<div class="av-tab-content">${renderTab()}</div>`}`;
+    if(files)state.inlineInspector=mountFiles($('#avFilesMain'),true);
+    if(!files)renderWaitBanner();
+    if($('#avLogs')) {$('#avLogs').open=logsOpen!==false;renderLog();}
+    const nextContent=main.querySelector('.av-content,.av-tab-content');
+    if(nextContent)nextContent.scrollTop=scroll||0;
+    const nextInput=$('#avInput');
+    if(nextInput){
+      nextInput.value=state.inputs.get(state.active.path)??(state.run?'':state.active.brief||'');
+      if(hadFocus && same){nextInput.focus({preventScroll:true}); nextInput.setSelectionRange(input.selectionStart,input.selectionEnd);}
+      else if(focused==='avLogQuery')$('#avLogQuery')?.focus({preventScroll:true});
+    }
     resizeComposerInput(nextInput);
   }
 
@@ -1202,11 +1750,11 @@
     if(state.view!=='home'||state.tab!=='conversation')return;
     const host=$('#avMain .av-content');if(!host)return;
     const scrollTop=host.scrollTop,status=statusInfo(),stage=state.events.filter(event=>event.type==='phase'||event.type==='stage').at(-1);
-    host.innerHTML=renderConversation(status,stage);host.scrollTop=scrollTop;
+    host.innerHTML=renderConversation(status,stage);renderWaitBanner();host.scrollTop=scrollTop;
   }
 
   function renderWaitBanner() {
-    const host=$('#avMain .av-content')||$('#avMain');
+    const host=$('#avMain .av-content, #avMain .av-tab-content')||$('#avMain');
     host.querySelector('.av-wait-banner')?.remove();
     if (state.run?.status === 'waiting_material') {
       const items = (state.run.missingItems || []).map(item => `<li>${escapeHtml(typeof item === 'string' ? item : [item.item, item.reason, item.howToObtain].filter(Boolean).join('：'))}</li>`).join('');
@@ -1215,28 +1763,95 @@
       host.insertAdjacentHTML('afterbegin', `<div class="av-wait-banner"><section class="av-pending"><div><strong>有一轮尚未启动的任务审核</strong><p>任务说明已保存在本机。继续前会重新检查连接、附件和运行环境，不会自动重放上次模型请求。</p><div class="av-pending-actions"><button class="av-ghost" data-action="cancel-preflight">取消任务草稿</button><button class="av-primary" data-action="resume-pending-task">继续审核并运行</button></div></div></section></div>`);
     } else if (state.run?.status === 'waiting_user' || state.run?.completionStatus === 'TEAM_REVIEW_PENDING') {
       const confirmed = state.teamReviewCleared;
-      host.insertAdjacentHTML('afterbegin', `<div class="av-wait-banner"><section class="av-pending"><div><strong>${confirmed ? '阶段材料已确认' : '等待团队确认'}</strong><p>${confirmed ? '团队确认已记录；可以继续当前求解。' : '请先审核本阶段真实材料并完成 SHA-256 确认。联网检索不能替代团队审阅。'}</p><div class="av-pending-actions"><button class="av-ghost" data-action="team-review">查看阶段材料</button>${confirmed ? '<button class="av-primary" data-action="continue-run">继续求解</button>' : ''}</div></div></section></div>`);
+      host.insertAdjacentHTML('afterbegin', `<div class="av-wait-banner"><section class="av-pending"><div><strong>${confirmed ? '阶段材料已确认' : '等待团队确认'}</strong><p>${confirmed ? '团队确认已记录；可以继续当前求解。' : '请在资料页勾选已审阅的文件，再确认本阶段材料。'}</p><div class="av-pending-actions"><button class="av-ghost" data-action="team-review">查看阶段材料</button>${confirmed ? '<button class="av-primary" data-action="continue-run">继续求解</button>' : ''}</div></div></section></div>`);
     }
   }
 
   function renderConversation(status, stage) {
-    const emptyState=state.run?.status==='finished'?{eyebrow:'成果已就绪',title:'接下来，由你决定方向',text:'先检查成果与证据，再提出修改要求。你的项目与文件都会留在本机工作区。',prompts:[['检查成果','请检查当前项目已生成的成果与证据，列出需要我确认的地方；先不要修改文件。'],['提出修改','我希望修改当前成果：请先检查相关文件，再告诉我拟修改内容与影响。']]}:state.busy?{eyebrow:'任务正在推进',title:'正在整理当前研究工作',text:'阶段进度与执行记录会显示在这里；你可以先准备下一步想确认的问题。',prompts:[]}: {eyebrow:'',mark:false,launch:true,title:'从研究任务开始',text:'添加赛题、上传数据，或描述这次研究要解决的问题。',prompts:[['先梳理赛题要求和研究目标','请先梳理当前项目的赛题要求、研究目标与需要补充的材料，并列出待确认问题。'],['检查数据字段并规划分析步骤','请检查当前项目已有资料，概括数据字段、可用信息和缺口，再提出分析步骤；不要修改文件。']]};
+    const emptyState=state.run?.status==='finished'?{eyebrow:'执行已结束，待核查',title:'接下来，由你决定方向',text:'先检查成果与证据，再提出修改要求。你的项目与文件都会留在本机工作区。',prompts:[['检查成果','请检查当前项目已生成的成果与证据，列出需要我确认的地方；先不要修改文件。'],['提出修改','我希望修改当前成果：请先检查相关文件，再告诉我拟修改内容与影响。']]}:state.busy?{eyebrow:'任务正在推进',title:'正在整理当前研究工作',text:'阶段进度与执行记录会显示在这里；你可以先准备下一步想确认的问题。',prompts:[]}: {eyebrow:'',mark:false,launch:true,title:'从研究任务开始',text:'添加赛题、上传数据，或描述这次研究要解决的问题。',prompts:[['先梳理赛题要求和研究目标','请先梳理当前项目的赛题要求、研究目标与需要补充的材料，并列出待确认问题。'],['检查数据字段并规划分析步骤','请检查当前项目已有资料，概括数据字段、可用信息和缺口，再提出分析步骤；不要修改文件。']]};
     const emptyEyebrow=emptyState.eyebrow?`<span class="av-empty-eyebrow">${escapeHtml(emptyState.eyebrow)}</span>`:'';
     const emptyMark=emptyState.mark===false?'':`<div class="av-empty-mark">${icon('spark',27)}</div>`;
     const launchEmptyState=!state.messages.length&&emptyState.launch===true;
     const messages = state.messages.length ? state.messages.map(message => `<article class="av-msg ${message.role === 'user' ? 'user' : 'agent'}"><div class="av-avatar">${message.role === 'user' ? '我' : 'A'}</div><div class="av-bubble">${escapeHtml(message.text)}</div></article>`).join('') : `<section class="av-thread-empty">${emptyEyebrow}${emptyMark}<h2>${escapeHtml(emptyState.title)}</h2><p>${escapeHtml(emptyState.text)}</p>${emptyState.prompts.length?`<div class="av-empty-actions">${emptyState.prompts.map(([label,prompt])=>`<button class="av-empty-action" data-action="suggest-prompt" data-prompt="${escapeHtml(prompt)}"><span class="av-empty-action-icon">${icon('spark',14)}</span><span>${escapeHtml(label)}</span><span class="av-suggestion-arrow" aria-hidden="true">↗</span></button>`).join('')}</div>`:''}</section>`;
     const progress = status.cls === 'running' ? `<div class="av-progress"><span class="av-pulse"></span><div><strong>${escapeHtml(stage?.payload?.label || stage?.payload?.phase || 'Agent 正在处理')}</strong><p>${escapeHtml(stage?.payload?.text || stage?.payload?.message || '任务正在运行')}</p></div></div>` : '';
-    const tools = state.events.filter(event => event.type === 'agent-block' && ['tool_use','tool_result'].includes(event.payload?.block_type)).slice(-30);
-    const activity = tools.length ? `<details class="av-log"><summary>执行记录 · ${tools.length}</summary><ul>${tools.map(event => `<li><span>${escapeHtml(event.payload?.meta?.toolName || '工具')}</span><code>${escapeHtml(event.payload?.op === 'end' ? '已完成' : '执行中')}</code></li>`).join('')}</ul></details>` : '';
-    return `<div class="av-thread${launchEmptyState?' av-thread-launch':''}">${messages}${progress}${activity}</div>`;
+    const warning=state.chatError?`<p class="av-error" role="alert">${escapeHtml(state.chatError)} <button class="av-ghost" data-action="reload-chat">重新读取</button></p>`:'';
+    return `<div class="av-thread${launchEmptyState?' av-thread-launch':''}">${warning}${messages}${progress}</div>`;
   }
 
+  const tasks=[
+    ['UNDERSTAND','题目分析','梳理题意、已知条件、约束与待求量。','请先梳理题面、单位、约束和缺失的资料。'],
+    ['SPLIT','问题拆解','列出各问目标、输入输出与依赖关系。','请按小问拆解任务，并标出相互依赖和验收条件。'],
+    ['MODEL','模型规划','选择假设、变量、目标函数和备选方法。','请比较可能的模型、假设与适用范围，给出数学表达式。'],
+    ['SOLVE','求解与代码','设置求解条件，在成果中核对代码和中间文件。','请说明参数来源和求解步骤，保留代码及中间结果。'],
+    ['VALIDATE','结果验证','复核约束、误差、敏感性和可复现性。','请核查误差、约束和敏感性，标出还需要验证的结论。'],
+    ['REPORT','论文写作','依据已核验的结果组织论文、图表和引用。','请检查论文中需要补充来源、图表或论证的地方。'],
+    ['FINALIZE','交付检查','确认提交格式、附件和匿名要求。','请根据赛题规则核查交付清单。']
+  ];
+  function phaseName(value) {
+    const id=String(value||'');
+    return tasks.find(t=>t[0]===id.toUpperCase())?.[1]||window.AverisState.survey.find(t=>t.id===id)?.label||id;
+  }
+  function duration(run) {
+    const start=+new Date(run.startedAt||NaN);
+    const end=run.status==='running'?Date.now():+new Date(run.endedAt||run.finishedAt||NaN);
+    if(!Number.isFinite(end-start)||end<start)return '—';
+    const s=Math.floor((end-start)/1000);
+    return Math.floor(s/60)+' 分 '+s%60+' 秒';
+  }
+  async function copyText(value) {
+    try{await navigator.clipboard.writeText(value);notice('已复制。','success');}
+    catch(_){notice('无法访问剪贴板，请选择文字后手动复制。','warning');}
+  }
+  function renderLog() {
+    const host=$('#avLogRows');if(!host)return;
+    const labels={error:'错误',state:'状态',phase:'阶段',stage:'阶段',done:'结束','agent-block':'工具'};
+    const rows=state.events.flatMap(e=>{
+      const p=e.payload||{};
+      if(e.type==='agent-block'&&!['tool_use','tool_result'].includes(p.block_type))return [];
+      if(p.channel==='thinking'||p.thinking||p.meta?.channel==='thinking')return [];
+      const type=['failed','error'].includes(p.status)||p.is_error?'error':e.type;
+      const label=labels[type]||type;
+      const text=[p.meta?.toolName,p.label||phaseName(p.phase),p.status?projectStatusLabel(p.status):'',p.message||p.error||p.text,p.op==='end'?'事件结束':''].filter(Boolean).join(' · ')||label;
+      if(state.logFilter&&state.logFilter!==type&&state.logFilter!==label)return [];
+      const detail='#'+(e.sequence??'—')+' '+label+' '+text;
+      if(!detail.toLowerCase().includes(state.logQuery.toLowerCase()))return [];
+      return [`<li class="${type==='error'?'av-error':''}"><time>${escapeHtml(e.sequence?'#'+e.sequence:'—')} · ${dateText(e.at||p.at)}</time><b>${escapeHtml(label)}</b><span>${escapeHtml(text)}</span></li>`];
+    });
+    host.innerHTML=rows.reverse().join('')||`<li>${state.logQuery||state.logFilter?'没有匹配的记录。':'暂无执行记录。收到阶段、状态或工具事件后将在这里显示。'}</li>`;
+  }
   function renderTab() {
-    if (state.tab === 'overview') {
-      const run = state.run || {}, files = state.snapshot?.files || [];
-      return `<div class="av-summary"><h2>运行概览</h2><div class="av-summary-card"><span>当前状态</span><strong>${escapeHtml(statusInfo().label)}</strong><span>任务模式</span><strong>${escapeHtml(run.taskMode || run.action || 'solve')}</strong><span>当前阶段</span><strong>${escapeHtml(run.phase || '待开始')}</strong><span>项目文件</span><strong>${files.length}</strong><span>运行开始</span><strong>${escapeHtml(run.startedAt ? new Date(run.startedAt).toLocaleString() : '—')}</strong></div>${run.error ? `<p class="av-error">${escapeHtml(run.error)}</p>` : ''}<button class="av-ghost" data-action="panel">检查项目文件</button></div>`;
-    }
-    return `<div class="av-tab-empty"><h2>${state.tab === 'materials' ? '项目资料' : '项目成果'}</h2><p>右侧检查器显示本机真实文件、阶段确认和版本记录。</p><button class="av-ghost" data-action="panel">打开项目检查器</button></div>`;
+    const project=state.active,run=state.run||{}, survey=projectTypeOf(project)==='survey';
+    const stages=survey?window.AverisState.survey.map(t=>[t.id,t.label,t.description,'请核对本阶段材料：'+t.description+'。']):tasks;
+    const e=state.events.filter(e=>e.type==='phase'||e.type==='stage').at(-1)?.payload;
+    const stage=phaseName(e?.label||e?.phase||run.phase);
+    const selected=stages.find(t=>t[0]===state.stage)||stages.find(t=>t[1]===stage)||stages[0];
+    const files=window.AverisInspector.files(state.snapshot,'materials');
+    const history=state.history.get(project.path)||[];
+    const stats=[['当前阶段',stage||'尚未上报'],['开始时间',dateText(run.startedAt)],['运行时长',duration(run)],['运行模型',run.apiModel||run.model||'未上报']];
+    if(Number.isFinite(run.usage?.totalTokens))stats.push(['已用 Token',run.usage.totalTokens]);
+    return `<div class="av-solve">
+      <div class="av-task-grid">
+      <aside class="av-stages"><h2>${survey?'调研环节':'建模步骤'}</h2>${stages.map(([id,name],i)=>`<button data-action="stage" data-stage="${id}" aria-pressed="${id===selected[0]}"><span>0${i+1}</span>${name}</button>`).join('')}</aside>
+      <section class="av-task"><div class="av-row"><h2>${selected[1]}</h2><button class="av-text-btn" data-tab="materials">${files.length} 份资料 ${icon('arrow',14)}</button></div>
+        <p>${escapeHtml(selected[2])}</p><button class="av-prompt" data-action="suggest-prompt" data-prompt="${escapeHtml(selected[3])}">${icon('add',16)} 插入这一步的任务建议</button>
+        ${renderComposer()}
+        <div class="av-row"><button class="av-text-btn" data-tab="conversation">查看对话</button><button class="av-text-btn" data-tab="results">代码与结果 ${icon('arrow',15)}</button></div>
+      </section>
+      <aside class="av-monitor"><h2>运行信息</h2><dl>${stats.map(([label,value])=>`<dt>${label}</dt><dd ${label==='运行时长'?'id="avElapsed"':''}>${escapeHtml(value)}</dd>`).join('')}</dl>
+        <hr><div class="av-row"><strong>下一次求解</strong><button class="av-text-btn" data-action="solve-config" ${state.busy?'disabled':''}>配置参数</button></div>
+        <p>${escapeHtml([project.paperTemplate||project.template,project.lang,project.group].filter(Boolean).join(' · '))}</p>
+        <button class="av-text-btn" data-action="connection-settings">${escapeHtml(project.model||state.connection?.apiModel||'设置模型连接')} ${icon('arrow',14)}</button>
+      </aside></div>
+      ${run.error||run.status==='failed'||run.status==='error'?`<p class="av-error" role="alert">${escapeHtml(run.error||run.message||'本轮执行失败')} <button class="av-text-btn" data-action="log-errors">查看错误记录</button></p>`:''}
+      <details id="avLogs" open><summary>运行日志 <small>最近 250 条事件 · 新记录在前</small></summary>
+        <div class="av-row"><input type="search" id="avLogQuery" placeholder="搜索关键词或事件编号" aria-label="搜索日志" value="${escapeHtml(state.logQuery)}">
+        <select id="avLogFilter" aria-label="日志类型">${choiceList([['','全部类型'],['阶段','阶段'],['工具','工具'],['状态','状态'],['error','错误']],state.logFilter)}</select>
+        <button class="av-text-btn" data-action="copy-log">复制日志</button></div><ol id="avLogRows"></ol>
+      </details>
+      <details class="av-history"><summary>运行历史 <small>本次打开期间读取的运行 · ${history.length}</small></summary>
+        ${history.map(row=>`<div class="av-history-row"><time>${dateText(row.startedAt)}</time><code>${escapeHtml(row.runId)}</code><span>${escapeHtml(row.model||'—')}</span><span>${escapeHtml(row.phase||'—')}</span><span>${projectStatusLabel(row.status)}</span></div>`).join('')||'<p>当前没有可对照的运行。可在版本页比较已有文件快照。</p>'}
+      </details>
+    </div>`;
   }
 
   })(window,document);

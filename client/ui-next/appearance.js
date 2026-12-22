@@ -24,7 +24,7 @@
     solid: Object.freeze({ alpha: '100%', blur: '0px', saturate: '100%', shadow: '0 8px 24px rgba(20, 30, 55, .08)' }),
     performance: Object.freeze({ alpha: '100%', blur: '2px', saturate: '100%', shadow: '0 4px 12px rgba(20, 30, 55, .06)' })
   });
-  const DEFAULT_MATERIAL = 'glass';
+  const DEFAULT_MATERIAL = 'solid';
   const PRESETS = {
     light: [
       { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#111111', accent: '#2563eb' },

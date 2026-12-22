@@ -1,0 +1,475 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * Run from repository root. See docs/ux/report.md for test-only dependencies.
+ * Only this harness installs a simulated renderer bridge. No network or real workspaces.
+ */
+const fs=require('node:fs'),path=require('node:path'),{pathToFileURL}=require('node:url');
+const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
+const dir=path.resolve('node_modules/averis-qa');
+const {chromium,_electron}=require(dir+'/node_modules/playwright-core');
+const url=pathToFileURL(path.resolve('client/index.html')).href;
+const documents=process.argv.includes('--documents');
+
+async function run(desktop,fn){
+  let app,p;
+  if(desktop){
+    const file=dir+'/shell-'+process.pid+'.cjs';
+    fs.writeFileSync(file,`const {app,BrowserWindow}=require('electron');
+      app.setPath('userData',require('node:path').join(__dirname,'qa-profile-${process.pid}'));
+      app.whenReady().then(()=>{
+        global.win=new BrowserWindow({width:1366,height:768,useContentSize:true,show:false,
+          webPreferences:{backgroundThrottling:false,sandbox:true,contextIsolation:true}});
+        win.loadURL('about:blank');
+      });`);
+    app=await _electron.launch({executablePath:require(dir+'/node_modules/electron'),args:[file,'--disable-gpu']});
+  }else app=await chromium.launch({channel:'chrome',headless:true});
+  try{
+    p=desktop?await app.firstWindow():await app.newPage({viewport:{width:1366,height:768}});
+    const errors=[];
+    p.setDefaultTimeout(5500);
+    p.on('pageerror',err=>{errors.push(err.message);console.error(err.stack)});
+    p.on('dialog',dialog=>dialog.accept());
+    await p.route(/^https?:/,route=>route.abort());
+    await p.addInitScript(()=>{if(window===top&&!sessionStorage.test){localStorage.clear();sessionStorage.test='1'}});
+    const click=sel=>p.locator(sel).first().click();
+    const act=name=>click('#avShell [data-action="'+name+'"]');
+    const txt=async(sel='#avMain')=>(await p.locator(sel).innerText()).replace(/\s+/g,' ');
+    await fn({p,click,act,txt,desktop});
+    assert.deepEqual(errors,[]);
+  }catch(e){
+    if(p)console.error('Page:',(await p.locator('#avMain').innerText().catch(()=>'')).slice(0,500));
+    throw e;
+  }finally{await app.close()}
+}
+function fixture(seed=true){
+if(window!==top)return;
+let conn=null, tasks=seed?[{title:'城市交通流量分析',template:'高教社杯',status:'未启动',created:true,started:false,path:'D:/QA/traffic'},{title:'校园消费调研',template:'正大杯',status:'待补充材料',created:true,path:'D:/QA/survey'}]:[],snap={},drafts={},emit;
+const contents={'题目/赛题.md':'研究不同时段的交通流量变化。','数据/交通量.csv':'时段,车流量\n7,14\n8,19','论文/main.tex':'\\documentclass{article}\n\\begin{document}\n\\section{Methods}\n\\end{document}'};
+for(const t of tasks)snap[t.path]={files:Object.entries(contents).map(([relative,text])=>({relative,name:relative.split('/').pop(),size:new TextEncoder().encode(text).length})),template:t.template};
+window.qa={tasks,snap,drafts,contents,calls:[],chosen:[],event:e=>emit(e)};
+window.electronAPI={
+listWorkspaceTasks:async()=>({tasks}),averisLoadChat:async()=>({success:true,found:false}),averisSaveChat:async()=>({success:true}),onAverisAgentEvent(cb){emit=cb},onAgentEvent(){},
+averisWorkbench:async(action,d={})=>{qa.calls.push(action);switch(action){
+case 'projectRead':case 'runSnapshot':return {success:true,...snap[d.path]};
+case 'draftSave':drafts[d.key]=d;break;
+case 'draftLoad':return {success:true,draft:drafts[d.key]};
+case 'connectionLoad':return {success:true,connection:conn};
+case 'projectCreate':{let path='D:/QA/'+d.title;tasks.push({...d,path,created:true});snap[path]={template:d.template,files:[]};return {success:true,path}}
+case 'projectAttach':for(let f of d.files){let name=f.path.split('/').pop();snap[d.path].files.push({relative:(f.kind==='problem'?'题目/':'数据/')+name,name,size:37})}break;
+case 'projectPreferences':snap[d.path].preferences=d.preferences;break;
+case 'connectionSave':conn={apiBase:d.apiBase,apiModel:d.apiModel,apiFormat:d.apiFormat,hasKey:true,connectionRevision:1};return {success:true,connection:conn};
+}return {success:true}},
+openFileDialog:async()=>({filePaths:qa.chosen}),getFilePath:f=>'D:/QA/'+f.name,launchTask:async(path,config,prompt,modify)=>{qa.sent={path,config,prompt,modify};return {success:false,error:'测试环境未连接内核'}},
+readFileContent:async path=>({success:true,text:contents[Object.keys(contents).find(k=>path.endsWith(k))]||''}),
+writeGetFileTree:async path=>({success:true,tree:{children:[{type:'directory',name:'论文',children:[{name:'main.tex',path:path+'/论文/main.tex'}]}]}}),
+latexDetectSystem:async()=>({}),checkEnvironment:async()=>({results:{python:{ok:true}},solverExecutableProbe:{candidateStatuses:[{status:'ok'}],hasShell:true}}),getAgentNetworkPolicy:async()=>({success:true,enabled:true}),averisApiProbe:async()=>({success:true,ms:3}),
+averisCreateRevision:async()=>({success:true}),writeFileContent:async(path,text)=>{qa.write={path,text};return {success:true}},
+directCompile:async()=>({success:false,error:'main.tex:3: Undefined control sequence'}),averisExportWord:async()=>({success:false,error:'测试环境没有导出服务'})};
+}
+// Optional local integration checks. The only document allowed is this constant.
+const paper=String.raw`\documentclass{article}
+\begin{document}
+\section{Methods}
+Averis interface check
+\end{document}`;
+async function documentTest(p,label) {
+  const cwd=path.join(dir,'paper'),source=label+'.tex',pdf=label+'.pdf',word=label+'.docx';
+  const options={cwd,windowsHide:true,timeout:20000,env:{...process.env,TECTONIC_CACHE_DIR:cwd}};
+  const pandoc=process.env.PANDOC||dir+'/doc-tools/pypandoc/files/pandoc.exe';
+  const pdfOk=f=>fs.readFileSync(f).subarray(0,5).toString()==='%PDF-';
+  await p.exposeFunction('compileFixture',text=>{
+    assert.equal(text,paper);
+    fs.writeFileSync(path.join(cwd,source),paper);
+    execFileSync('tectonic',['--untrusted','--only-cached',source],options);
+    const pdfPath=path.join(cwd,pdf);
+    assert(pdfOk(pdfPath));
+    return {success:true,pdfPath};
+  });
+  await p.exposeFunction('exportFixture',text=>{
+    assert.equal(text,paper);
+    execFileSync(pandoc,['-f','latex','-t','docx',source,'-o',word],options);
+    assert.match(execFileSync(pandoc,[word,'-t','plain'],options).toString(),/Averis interface check/);
+    return {success:true,path:path.join(cwd,word)};
+  });
+  await p.exposeFunction('downloadFixture',()=>{
+    const target=path.join(cwd,label+'-export.pdf');
+    fs.copyFileSync(path.join(cwd,pdf),target);
+    assert(pdfOk(target));
+    return {success:true,path:target};
+  });
+  await p.evaluate(()=>{
+    electronAPI.directCompile=()=>compileFixture(qa.write.text);
+    electronAPI.averisExportWord=()=>exportFixture(qa.write.text);
+    electronAPI.averisDownloadPdf=()=>downloadFixture();
+    electronAPI.checkPdfValid=async()=>true;
+  });
+}
+
+async function injectEvent(p,type,status,message) {
+  await p.evaluate(({type,status,message})=>{
+    const {path,config}=qa.sent, snap=qa.snap[path];
+    const payload={runId:config.clientRunId,projectPath:path,sequence:(snap.sequence||0)+1,message};
+    if(status)payload.status=status;
+    if(type==='phase')payload.phase=message;
+    snap.sequence=payload.sequence;
+    snap.run={startedAt:new Date().toISOString(),...snap.run,...payload};
+    const event={type,payload,sequence:payload.sequence,runId:payload.runId};
+    (snap.events??=[]).push(event);
+    qa.event(event);
+  },{type,status,message});
+}
+
+async function scenario({p,click,act,txt,desktop},who){
+  const advanced=who==='B',team=who==='C',title='测试项目'+who;
+  await p.addInitScript(fixture,team);
+  await p.goto(url);
+  const counts=[],selects=[];
+  let clicks=0,selections=0;
+  const button=async sel=>{await click(sel);clicks++};
+  const action=name=>button('#avShell [data-action="'+name+'"]');
+  const select=async(sel,value)=>{await p.selectOption(sel,value);selections++};
+  const step=()=>{counts.push(clicks);selects.push(selections);clicks=selections=0};
+  const attach=async(kind,file)=>{
+    await p.evaluate(file=>qa.chosen=['D:/QA/'+file],file);
+    await button('#avMain [data-dropzone='+kind+']');
+  };
+  await action('new');
+  if(team)await button('.av-type-option:has([value=survey])');
+  await p.fill('#avMain [name=title]',title);
+  await p.fill('#avMain [name=material]','检查测试资料');
+  if(advanced) {
+    await button('#avMain details summary');
+    await select('#avMain [name=group]','研究生组');
+    await select('#avMain [name=lang]','English');
+    await p.fill('#avMain [name=team]','QA-Team');
+    await button('#avMain [name=source][value=local]');
+  }
+  await action('save-draft');
+  assert.equal(await p.evaluate(()=>qa.sent),undefined);
+  step();
+  await button('#avMain [data-tab=materials]');
+  await attach('problem','赛题.md');
+  await p.waitForSelector('[data-file$="赛题.md"]');
+  step();
+  await attach('data','交通量.csv');
+  await button('[data-file$="交通量.csv"]');
+  await p.waitForSelector('[data-preview] table');
+  assert.match(await txt('[data-preview]'),/车流量/);
+  step();
+  await action('connection-settings');
+  await select('#avMain [name=provider]','deepseek');
+  const key='#avMain [name=key]';
+  assert.equal(await p.getAttribute(key,'type'),'password');
+  assert(await p.locator(key).evaluate(el=>el.clientWidth>el.nextElementSibling.clientWidth));
+  await p.fill(key,'fixture-key');
+  await action('test');await action('save');
+  assert.equal(await p.evaluate(()=>JSON.stringify(localStorage).includes('fixture-key')),false);
+  step();
+  await button('#avMain [data-tab=overview]');
+  await p.evaluate(()=>{
+    electronAPI.launchTask=async(path,config,prompt,modify)=>{
+      qa.sent={path,config,prompt,modify};
+      return {success:true}; // Acknowledge dispatch only. No solver, files or success event.
+    };
+  });
+  await action('send');
+  await p.waitForFunction(()=>!!qa.sent);
+  const sent=await p.evaluate(()=>qa.sent);
+  assert.equal(sent.path,'D:/QA/'+title);
+  assert.equal(sent.config.useStoredConnection,true);
+  assert(!JSON.stringify(sent).includes('fixture-key'));
+  assert.match(sent.prompt,/检查测试资料/);
+  assert.equal(await p.evaluate(()=>qa.snap[qa.sent.path].files.length),2);
+  if(advanced){
+    assert.equal(sent.config.lang,'English');assert.equal(sent.config.team,'QA-Team');
+    assert.equal(sent.config.group,'研究生组');assert.equal(sent.config.dataSource,'local');
+  }
+  if(team)assert.equal(sent.config.template,'正大杯');
+  step();
+  await injectEvent(p,'state','running','收到测试请求');
+  await injectEvent(p,'phase',null,'读取测试材料');
+  assert.match(await txt(),/运行中/);
+  assert.doesNotMatch(await txt(),/\d+%/);
+  if(team){
+    await button('#avProjects [data-project$="/traffic"]');
+    assert.match(await txt(),/城市交通/);
+    await injectEvent(p,'state','running','后台测试事件');
+    assert.doesNotMatch(await txt(),/后台测试事件/);
+    await button('#avProjects [data-project$="'+title+'"]');
+    await p.waitForSelector('#avLogRows li:has-text("后台测试事件")');
+  }
+  if(advanced){
+    await p.fill('#avLogQuery','读取测试');
+    await select('#avLogFilter','阶段');
+    assert.match(await txt('#avLogRows'),/读取测试材料/);
+  }
+  await injectEvent(p,'error','failed','QA 故障定位检查');
+  if(advanced)await action('log-errors');
+  await p.waitForSelector('#avLogRows li:has-text("QA 故障定位检查")');
+  await button('.av-history summary');
+  assert.match(await txt('.av-history'),new RegExp(sent.config.clientRunId));
+  step();
+  await button('#avMain [data-tab=results]');
+  assert.match(await txt(),/暂未发现成果/);
+  if(advanced||team){
+    const table=async(name,rows)=>{
+      const wait=p.waitForEvent('filechooser');
+      await button('[data-act=inspect-table]');
+      await (await wait).setFiles({name,mimeType:'text/csv',buffer:Buffer.from('i,Y,fit\n'+rows)});
+      await p.waitForSelector('[data-preview] header:has-text("'+name+'")');
+    };
+    await table('first.csv','1,2,3\n2,4,3');
+    if(advanced){
+      await select('[data-fit]','2');
+      assert.match(await txt('[data-metrics]'),/平均绝对误差 1 · 均方根误差 1/);
+      await select('[data-chart]','bar');
+      assert(await p.locator('.av-plot rect').count()>0);
+      await select('[data-chart]','dots');
+      assert.equal(await p.locator('.av-plot circle').count(),4);
+      await p.locator('[data-zoom]').press('End');
+      assert.equal(await p.locator('.av-plot svg').evaluate(el=>el.style.width),'400%');
+      if(!desktop){
+        const download=p.waitForEvent('download');
+        await button('[data-result-action=export]');
+        assert.match(fs.readFileSync(await (await download).path(),'utf8'),/<svg/);
+      }
+    }
+    if(team){
+      await button('[data-result-action=pin]');
+      await table('second.csv','1,5,4\n2,7,5');
+      assert.match(await txt('[data-compare]'),/Y 3 6 3/);
+    }
+  }
+  step();
+  await button('#avMain [data-action=editor]');
+  await p.waitForFunction(()=>document.querySelector('#editorText').value.includes('Methods'));
+  step();
+  await p.fill('#editorText',paper);
+  await p.keyboard.press('Control+s');
+  await p.waitForFunction(()=>!!qa.write);
+  assert.equal(await p.evaluate(()=>qa.write.text),paper);
+  step();
+  await button('#edCompile');
+  await button('#edLog .lg-err button');
+  assert.equal(await p.locator('#editorText').evaluate(el=>el.value.slice(0,el.selectionStart).split('\n').length),3);
+  if(documents){
+    await documentTest(p,who+(desktop?'Electron':'Chrome')+Date.now());
+    await button('#edCompile');
+    await p.waitForSelector('#editorPreview iframe',{timeout:22000});
+    await button('#edPdfDownload');
+    await p.waitForSelector('#edLog :text("PDF 已复制")');
+    await button('#btnEditorExport');
+    await p.waitForSelector('#edLog :text("Word 导出完成")',{timeout:22000});
+  } else {
+    await button('#btnEditorExport');
+    await p.waitForSelector('#edLog :text("Word 导出失败")');
+  }
+  step();
+  await click('#edBackToProject');
+  console.log(desktop?'Electron':'Chrome',who,'clicks',counts.join('/'),'select',selects.join('/'));
+}
+
+async function preview({p,act,click,txt,desktop}){
+  await p.goto(url);
+  const main='#avMain ';
+  await act('new');await act('save-draft');
+  assert.equal(await p.getAttribute(main+'[name=title]','aria-invalid'),'true');
+  await p.fill(main+'[name=title]','草稿甲');
+  await p.fill(main+'[name=material]','试验材料');
+  await act('save-local');await p.reload();await act('new');
+  assert.equal(await p.inputValue(main+'[name=title]'),'草稿甲');
+  const drop=async(kind,name,text)=>p.locator('[data-dropzone='+kind+']').evaluate((el,[n,t])=>{
+    const transfer=new DataTransfer();
+    transfer.items.add(new File([t],n,{type:'text/plain'}));
+    el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+  },[name,text]);
+  await drop('problem','test.md','测试题目');
+  await drop('data','points.csv','id,Y\n1,1\n2,3');
+  await drop('data','points.csv','id,Y\n1,3');
+  assert.match(await txt('.av-notices'),/跳过同名/);
+  await act('save-draft');
+  await p.fill('#avInput','项目甲已保存说明');await act('save-brief');
+  await click(main+'[data-tab=materials]');
+  assert.equal(await p.locator('[data-file]').count(),2);
+  await click('[data-file$=".csv"]');await p.waitForSelector('[data-preview] table');
+  await click('[data-act=rename]');
+  await p.fill('dialog [name=alias]','观测点');
+  await p.keyboard.press('Enter');
+  await p.fill('[data-filter]','观测');
+  assert.equal(await p.locator('[data-file]').count(),1);
+  await click('[data-file]');await click('[data-act=hide]');
+  assert.equal(await p.locator('[data-file]').count(),0);
+  await p.selectOption('[data-category]','已移出');
+  await click('[data-file]');await click('[data-act=hide]');
+  await act('editor');
+  assert(await p.isDisabled('#edCompile'));
+  assert(await p.isDisabled('#btnEditorExport'));
+  await click('#edSettingsBtn');await click('#edAutosave');await click('#edSettingsBtn');
+  await p.fill('#editorText','论文甲');
+  await p.waitForFunction(()=>Object.values(localStorage).includes('论文甲'));
+  await click('#edBackToProject');
+  await act('new');await p.fill(main+'[name=title]','草稿乙');await act('save-draft');
+  await act('editor');
+  assert.notEqual(await p.inputValue('#editorText'),'论文甲');
+  await p.fill('#editorText','论文乙');await p.keyboard.press('Control+s');
+  await click('#edBackToProject');
+  await p.reload();
+  await p.keyboard.press('Control+k');assert(await p.locator('#avSearch').evaluate(el=>el===document.activeElement));
+  await p.fill('#avSearch','草稿甲');
+  const manage=()=>click('.av-list [data-manage]');
+  assert.equal(await p.locator('.av-list [data-manage]').count(),1);
+  await manage();await p.fill('dialog [name=alias]','甲改名');await p.keyboard.press('Enter');
+  await p.fill('#avSearch','甲改名');await manage();await click('dialog [value=archive]');
+  await click('[data-shelf=archived]');await manage();await click('dialog [value=archive]');
+  await click('[data-shelf=current]');await manage();await click('dialog [value=remove]');
+  await click('[data-shelf=removed]');await manage();await click('dialog [value=archive]');
+  await click('[data-shelf=current]');await click('.av-list [data-project]');
+  assert.equal(await p.inputValue('#avInput'),'项目甲已保存说明');
+  await act('editor');assert.equal(await p.inputValue('#editorText'),'论文甲');await click('#edBackToProject');
+  await click(main+'[data-tab=materials]');
+  await click('[data-file$=".csv"]');
+  assert.match(await txt('[data-preview]'),/重新选择/);
+  await drop('data','points.csv','id,Y\n1,3\n2,5');
+  await click('[data-file$=".csv"]');await p.waitForSelector('[data-preview] table');
+  assert.equal(await p.locator('[data-file]').count(),2);
+  assert.match(await txt(),/观测点/);
+  await act('settings');
+  const sections=await p.locator('[data-section]').evaluateAll(nodes=>nodes.map(el=>el.dataset.section));
+  assert.equal(sections.length,8);
+  for(const section of sections)await click('[data-section="'+section+'"]');
+  await act('dashboard');
+  await p.selectOption('[data-list-filter=filter]','failed');
+  assert.equal(await p.locator('.av-list [data-project]').count(),0);
+  await p.selectOption('[data-list-filter=filter]','');
+  await p.selectOption('[data-list-filter=order]','old');
+  await p.selectOption('[data-list-filter=typeFilter]','math');
+  await act('theme');
+  if(!desktop)for(const width of [1024,1366,1920]){
+    await p.setViewportSize({width,height:768});
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  console.log(desktop?'Electron':'Chrome','preview OK');
+}
+
+async function recovery({p,act,click,txt,desktop}) {
+  await p.addInitScript(fixture,true);
+  await p.goto(url);
+  await click('#avProjects [data-project$="/traffic"]');
+  await p.fill('#avInput','仅在测试壳验证预检');
+  await act('send');
+  await p.waitForSelector('#avMain [name=provider]');
+  assert.equal(await p.evaluate(()=>qa.sent),undefined);
+  await p.selectOption('#avMain [name=provider]','deepseek');
+  await act('test');
+  assert.equal(await p.getAttribute('#avMain [name=key]','aria-invalid'),'true');
+  await p.fill('#avMain [name=key]','fixture-key');
+  await p.fill('#avMain [name=model]','fixture-model');
+  await act('test');await act('save');
+  assert.equal(await p.evaluate(()=>qa.sent),undefined);
+  await act('resume-pending-task');
+  await p.waitForFunction(()=>!!qa.sent);
+  assert.equal(await p.evaluate(()=>qa.sent.config.apiModel),'fixture-model');
+  assert.match(await txt(),/继续审核并运行/);
+  await p.evaluate(()=>{window.confirm=()=>false});
+  await act('cancel-preflight');
+  assert.match(await txt(),/继续审核并运行/);
+  await p.evaluate(()=>{window.confirm=()=>true});
+  await act('cancel-preflight');
+  await p.waitForSelector('[data-action=resume-pending-task]',{state:'detached'});
+  await act('solve-config');
+  await p.fill('#avDialog [name=model]','project-only');
+  await p.fill('#avDialog [name=team]','T');
+  await click('#avDialog [value=save]');
+  await act('solve-config');
+  assert.equal(await p.inputValue('#avDialog [name=team]'),'T');
+  await p.keyboard.press('Escape');
+  await p.evaluate(()=>{
+    electronAPI.launchTask=async(path,config,prompt)=>{qa.sent={path,config,prompt};return {success:true}};
+    electronAPI.abortTask=async()=>{
+      const snap=qa.snap[qa.sent.path];
+      snap.run.status='stopped';
+      snap.run.sequence=++snap.sequence;
+      return {success:true};
+    };
+  });
+  await act('send');
+  await p.waitForFunction(()=>qa.sent.config.apiModel==='project-only');
+  await injectEvent(p,'state','running','状态记录');
+  await act('settings');
+  await injectEvent(p,'phase',null,'测试阶段');
+  assert.equal(await p.locator('[data-section][aria-current=page]').getAttribute('data-section'),'appearance');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#avLogRows li:has-text("测试阶段")');
+  await p.evaluate(()=>qa.event({type:'state',payload:{runId:qa.sent.config.clientRunId,
+    projectPath:qa.sent.path,sequence:1,status:'failed',message:'不能覆盖新事件'}}));
+  assert.doesNotMatch(await txt(),/不能覆盖新事件/);
+  await act('stop');
+  await p.waitForSelector('.av-chat-head :text("已停止")');
+  await injectEvent(p,'state','cancelled','取消记录');
+  assert.match(await txt('.av-chat-head'),/已取消/);
+  await injectEvent(p,'state','waiting_material','等待材料');
+  assert.match(await txt(),/等待补充材料/);
+  await click('#avProjects [data-project$="/survey"]');
+  await p.evaluate(()=>{qa.sent.path='D:/QA/survey';qa.sent.config.clientRunId='survey-qa'});
+  await injectEvent(p,'state','waiting_user','等待团队');
+  assert(await p.isDisabled('#avMain [data-action=send]'));
+  await act('team-review');await click('[data-act=confirm-stage]');
+  assert.match(await txt('.av-notices'),/勾选/);
+  await click('#avMain [data-tab=results]');
+  const table=async(source,name)=>p.setInputFiles('[data-table-file]',{name,mimeType:'text/plain',buffer:Buffer.from(source)});
+  await table('a,b\n1,2\n3','broken.csv');
+  await p.waitForSelector('[data-preview] :text("无法识别")');
+  assert.equal(await p.locator('.av-plot').count(),0);
+  await table('[{"a":4,"b":2},{"a":6,"b":3}]','logs.json');
+  await p.waitForSelector('[data-preview] table');
+  await table('a\tb\nX\t"5"\nY\t6','columns.tsv');
+  await p.waitForSelector('[data-preview] header:has-text("columns.tsv")');
+  await p.selectOption('[data-chart]','dots');
+  assert.match(await txt('.av-plot'),/数值 X/);
+  await table('a,b\n"X,Y",10\n"A""B",12','quoted.csv');
+  await p.waitForSelector('[data-preview] header:has-text("quoted.csv")');
+  assert.match(await txt('[data-preview] table'),/X,Y 10 A"B 12/);
+  console.log(desktop?'Electron':'Chrome','recovery OK');
+}
+async function chatSafety({p,click,act,txt,desktop}){
+  await p.addInitScript(fixture,true);
+  await p.addInitScript(()=>{
+    qa.reads=[];qa.writes=[];
+    electronAPI.averisLoadChat=async path=>{
+      qa.reads.push(path);
+      return path.endsWith('traffic')?{success:false,error:'QA 模拟读取失败'}:
+        {success:true,found:true,messages:[{role:'user',text:'已保存的原记录'}]};
+    };
+    electronAPI.averisSaveChat=async(path,rows,mode,revision)=>{
+      qa.writes.push({path,rows,revision});return {success:true};
+    };
+  });
+  await p.goto(url);
+  const open=async id=>click('#avProjects [data-project$="/'+id+'"]');
+  const delta=()=>p.evaluate(()=>{
+    const path=qa.reads.at(-1);
+    qa.event({type:'agent-block',payload:{projectPath:path,block_type:'text',op:'delta',content:'测试回复'}});
+  });
+  await open('traffic');
+  await p.waitForFunction(()=>qa.reads.includes('D:/QA/traffic'));
+  await delta();await p.waitForTimeout(430);
+  await open('survey');
+  await p.waitForFunction(()=>qa.reads.includes('D:/QA/survey'));
+  await click('#avMain [data-tab=conversation]');
+  assert.match(await txt(),/已保存的原记录/);
+  await delta();await p.waitForTimeout(430);
+  const trace=await p.evaluate(()=>[qa.reads,qa.writes]);
+  console.log(desktop?'Electron':'Chrome','chat safety',trace[0].length,'reads',trace[1].length,'writes');
+  assert.deepEqual(trace[0],['D:/QA/traffic','D:/QA/survey']);
+  assert.deepEqual(trace[1].map(r=>r.path),['D:/QA/survey']);
+  assert.deepEqual(trace[1][0].rows.map(m=>m.text),['已保存的原记录','测试回复']);
+}
+(async()=>{
+  for(const desktop of [false,true]){
+    await run(desktop,chatSafety);
+    await run(desktop,recovery);
+    if(process.argv.includes('--recovery'))continue;
+    await run(desktop,preview);
+    if(process.argv.includes("--preview"))continue;
+    for(const who of ['A','B','C'])await run(desktop,ctx=>scenario(ctx,who));
+  }
+})().catch(e=>{console.error(e);process.exitCode=1});

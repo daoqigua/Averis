@@ -2,17 +2,38 @@
 (function (root) {
   'use strict';
   const MAX_TEXT = 512 * 1024, MAX_IMAGE = 8 * 1024 * 1024;
-  const INTERNAL = /(^|\/)(?:\.git|node_modules|\.averis-revisions|\.parse-resources)(\/|$)|^\.averis-|^\.parse-ws/i;
+  const INTERNAL = /(^|\/)(?:\.git|\.claude|node_modules|\.averis-revisions|\.parse-resources)(\/|$)|^\.averis-|^\.parse-ws|^CLAUDE\.md$/i;
   const TEMPLATE = /(?:placeholder|template|示例|模板)/i;
-  const TEXT = /\.(?:md|txt|json|jsonl|csv|tsv|tex|py|js|css|html|xml|yaml|yml|log)$/i;
+  const TEXT = /\.(?:md|txt|json|jsonl|csv|tsv|tex|bib|py|r|m|js|css|html|xml|yaml|yml|log)$/i;
   const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
   const EXCEL = /\.(?:xlsx?|xls)$/i;
   const PDF = /\.pdf$/i;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const bytes = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+  const bytes = n => !Number.isFinite(n)||n<0?'大小未知':n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+  function filesFor(snapshot,tab) {
+    return (Array.isArray(snapshot?.files)?snapshot.files:[]).filter(f=>{
+      if(!f||typeof f.relative!=='string'||!f.name||f.scaffold||INTERNAL.test(f.relative)||/^(?:\/|[A-Za-z]:)|\\|(?:^|\/)\.\.(?:\/|$)|^求解\/(?:engines|domain_packs)\//.test(f.relative))return false;
+      const input=/^(题目|数据|参考文献|资料|附件)\//.test(f.relative);
+      if (!input && TEMPLATE.test(f.relative))return false;
+      if(tab==='materials')return input;
+      return !input||/^数据\/result[^/]*\.(xlsx?|csv)$/i.test(f.relative);
+    });
+  }
+  function category(f,input) {
+    if(/^题目\//.test(f.relative))return '题目';
+    if(IMAGE.test(f.name))return '图片';
+    if(/\.bib$|参考文献|文献\//i.test(f.relative))return '参考文献';
+    if(!input && /\.(tex|pdf|docx?)$/i.test(f.name))return '论文';
+    if(!input && /\.(py|m|r|ipynb|js)$/i.test(f.name))return '代码';
+    if(/\.(csv|tsv|xlsx?|json|parquet|mat|dat)$/i.test(f.name))return '数据';
+    return '其他';
+  }
   function mount(host, ctx) {
     if (!host || !ctx) return () => {};
-    let disposed = false, epoch = 0, selected = '', filter = '', revisionId = '', revisions = [], diff = null;
+    let disposed=false, epoch=0, revisionId='', revisions=[], diff=null;
+    const view=ctx.view||{};
+    let {selected='',filter='',group=''}=view;
+    const project=ctx.project, fileInfo=rel=>project.fileInfo?.[rel]||{};
     const stages = [['scope','确定调研范围'],['design','设计调研方案'],['collection','收集调研数据'],['analysis','分析调研数据'],['report','撰写调研报告'],['delivery','成果交付']];
     const chosen = new Set();
     const api = ctx.api || {}, cls = 'av-inspector-ui';
@@ -22,37 +43,57 @@
       if (typeof api.averisWorkbench !== 'function') throw Error('项目工作台接口不可用');
       const r = await api.averisWorkbench(action, payload); if (!r || r.success === false) throw Error(r?.error || '操作失败'); return r;
     };
-    const buttons = paperAction => `<button type="button" class="av-i-btn" data-act="refresh">刷新</button><button type="button" class="av-i-btn" data-act="download">下载成果 ZIP</button><button type="button" class="av-i-btn" data-act="backup">完整备份</button><button type="button" class="av-i-btn" data-act="versions">版本</button>${paperAction ? `<button type="button" class="av-i-btn av-i-edit-paper" data-action="editor" ${paperAction.pdfFile ? `data-pdf-file="${esc(paperAction.pdfFile)}"` : ''} title="${paperAction.hasTex ? '编辑 LaTeX 源文件并重新编译；不会直接修改 PDF' : '在编辑器中只读查看 PDF'}" ${paperAction.run ? 'disabled' : ''}>${paperAction.label}</button>` : ''}<button type="button" class="av-i-icon" data-act="close" data-action="close-panel" aria-label="关闭">×</button>`;
-    function projectFiles() {
-      return (Array.isArray(ctx.snapshot?.files) ? ctx.snapshot.files : []).filter(f => f && typeof f.relative === 'string' && typeof f.name === 'string' && !INTERNAL.test(f.relative) && !TEMPLATE.test(f.relative + ' ' + f.name) && !/^题目\//.test(f.relative) && !/^求解\/(?:engines|domain_packs)\//.test(f.relative));
-    }
     function visibleFiles() {
-      return projectFiles().filter(f => !filter || (f.relative + ' ' + f.name).toLowerCase().includes(filter.toLowerCase()));
+      return filesFor(ctx.snapshot,ctx.tab).filter(f=>{
+        const info=fileInfo(f.relative);
+        return (group==='已移出'?info.hidden:!info.hidden&&(!group||category(f,ctx.tab==='materials')===group))
+          && (!filter||[f.relative,info.alias].join(' ').toLowerCase().includes(filter.toLowerCase()));
+      });
     }
     function eligibleApprovalFiles() {
       return (Array.isArray(ctx.snapshot?.files) ? ctx.snapshot.files : []).filter(f => f && typeof f.relative === 'string' && typeof f.name === 'string' && !f.scaffold && !INTERNAL.test(f.relative) && !TEMPLATE.test(f.relative + ' ' + f.name) && !/^求解\/(?:engines|domain_packs)\//.test(f.relative) && (!filter || (f.relative + ' ' + f.name).toLowerCase().includes(filter.toLowerCase())));
     }
     function render() {
       if (disposed) return;
-      const project = ctx.project || {}, files = visibleFiles(), paperFiles = projectFiles(), approvalFiles = eligibleApprovalFiles(), run = ctx.busy || ctx.snapshot?.run?.status === 'running';
-      const paperTex = paperFiles.some(f => /\.tex$/i.test(f.name));
-      const paperPdfs = paperFiles.filter(f => PDF.test(f.name));
-      const paperAction = paperTex ? {label:'手动编辑论文',hasTex:true,run} : paperPdfs.length === 1 ? {label:'查看论文 PDF（只读）',hasTex:false,run,pdfFile:paperPdfs[0].relative} : null;
-      const survey = project.template === '正大杯';
+      epoch++;
+      const files=visibleFiles(), input=ctx.tab==='materials', run=ctx.busy||ctx.snapshot?.run?.status==='running';
+      const survey=ctx.desktop && project.template==='正大杯';
+      const groups=input?['题目','数据','图片','参考文献','其他','已移出']:['数据','代码','图片','论文','参考文献','其他','已移出'];
+      if(!files.some(f=>f.relative===selected))selected='';
+      if(!selected&&files.length&&ctx.inline&&!filter)selected=files[0].relative;
       const approvals = ctx.snapshot?.approvals || [];
       const nextStage = survey ? stages.find(([id]) => !approvals.some(a => a.stage === id && a.valid)) : null;
-      const fileList = files.length ? `<div class="av-i-files">${files.map(f => `<button type="button" class="av-i-file ${selected === f.relative ? 'selected' : ''}" data-file="${esc(f.relative)}"><span class="av-i-file-icon">${IMAGE.test(f.name) ? '▧' : EXCEL.test(f.name) ? '▦' : PDF.test(f.name) ? '▤' : '◇'}</span><span class="av-i-file-name"><strong>${esc(f.name)}</strong><small>${esc(f.relative)}</small></span><span class="av-i-file-size">${bytes(Number(f.size) || 0)}</span></button>`).join('')}</div>` : '<div class="av-i-empty">没有符合条件的项目文件</div>';
-      const previewBox = `<div class="av-i-preview" data-preview>${selected ? '正在加载预览…' : '<span class="av-i-empty">选择文件以安全预览</span>'}</div>`;
-      // Once selected, move preview above the long file list so it is visible without scrolling past every file.
-      const fileContent = selected ? `${previewBox}${fileList}` : `${fileList}${previewBox}`;
-      const approvalUI = ctx.tab === 'materials' && survey ? `<section class="av-i-approval"><div class="av-i-approval-head"><div><span>团队阶段确认</span><strong>${nextStage ? esc(nextStage[1]) : '全部阶段已确认'}</strong></div>${nextStage ? `<button class="av-i-btn av-i-confirm" data-act="confirm-stage" ${run ? 'disabled' : ''}>确认此阶段材料</button>` : ''}</div>${nextStage ? `<p>选择本阶段实际审阅过的材料。确认会在本机校验文件 SHA-256；模板占位文件不能通过确认。</p><div class="av-i-approval-files">${approvalFiles.map(f => `<label><input type="checkbox" data-approval-file="${esc(f.relative)}" ${chosen.has(f.relative) ? 'checked' : ''} ${run ? 'disabled' : ''}><span>${esc(f.relative)}</span><small>${bytes(Number(f.size) || 0)}</small></label>`).join('') || '<small>没有可供确认的文件</small>'}</div>` : '<p>此项目各阶段均已确认。</p>'}</section>` : '';
-      host.innerHTML = `<header class="av-i-head"><div><span class="av-i-kicker">项目检查器</span><h2>${esc(project.name || '项目')}</h2><p title="${esc(project.path || '')}">${esc(project.path || '未指定项目')}</p></div><div class="av-i-actions">${buttons(paperAction)}</div></header><nav class="av-i-tabs"><button type="button" data-tab="results" class="${ctx.tab === 'results' ? 'active' : ''}">成果</button><button type="button" data-tab="materials" class="${ctx.tab === 'materials' ? 'active' : ''}">资料</button><button type="button" data-tab="versions" class="${ctx.tab === 'versions' ? 'active' : ''}">版本</button></nav><section class="av-i-content">${ctx.tab === 'versions' ? renderVersions(run) : `${ctx.tab === 'materials' ? '<p class="av-i-hint">项目文件快照 · 模板与内部文件已隐藏</p>' : '<p class="av-i-hint">实际文件清单 · 不会执行文件内容</p>'}${approvalUI}<label class="av-i-search"><span>⌕</span><input data-filter value="${esc(filter)}" placeholder="筛选文件…"></label>${fileContent}`}</section>`;
-      const closeButton = host.querySelector('[data-act="close"]');
-      closeButton?.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-        ctx.close?.();
-      });
+      Object.assign(view,{selected,filter,group});
+      const fileList=files.length?`<div class="av-i-files">${files.map(f=>{
+        const info=fileInfo(f.relative);
+        return `<button type="button" class="av-i-file ${selected===f.relative?'selected':''}" data-file="${esc(f.relative)}">
+          <span class="av-ext">${esc(f.name.includes('.')?f.name.split('.').pop().slice(0,5).toUpperCase():'文件')}</span>
+          <span class="av-i-file-name"><strong>${esc(info.alias||f.name)}</strong><small>${category(f,input)} · ${esc(f.relative)}</small></span>
+          <span class="av-i-file-size">${bytes(f.size)}</span></button>`;
+      }).join('')}</div>`:`<p class="av-i-empty">${filter||group?'没有匹配的文件。':input?'暂无资料，请添加题目和附件。':'暂未发现成果。运行后刷新，或打开自己的数据表检查。'}</p>`;
+      const previewBox=`<div class="av-i-preview" data-preview>${selected?'正在加载预览…':'<p class="av-i-empty">选择文件查看内容</p>'}</div>`;
+      const uploads=input?`<div class="av-drop-row">
+        <button class="av-drop" data-dropzone="problem" data-kind="problem" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}添加题目 <small>或拖入</small></button>
+        <button class="av-drop" data-dropzone="data" data-kind="data" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}添加附件 <small>或拖入</small></button></div>`:'';
+      const approvalFiles=survey&&input?eligibleApprovalFiles():[];
+      const approvalUI = ctx.tab === 'materials' && survey ? `<section class="av-i-approval"><div class="av-i-approval-head"><div><span>团队阶段确认</span><strong>${nextStage ? esc(nextStage[1]) : '全部阶段已确认'}</strong></div>${nextStage ? `<button class="av-i-btn av-i-confirm" data-act="confirm-stage" ${run ? 'disabled' : ''}>确认此阶段材料</button>` : ''}</div>${nextStage ? `<p>选择本阶段实际审阅过的材料。确认后会核对文件指纹。请勿选择模板或占位文件。</p><div class="av-i-approval-files">${approvalFiles.map(f => `<label><input type="checkbox" data-approval-file="${esc(f.relative)}" ${chosen.has(f.relative) ? 'checked' : ''} ${run ? 'disabled' : ''}><span>${esc(f.relative)}</span><small>${bytes(f.size)}</small></label>`).join('') || '<small>没有可供确认的文件</small>'}</div>` : '<p>此项目各阶段均已确认。</p>'}</section>` : '';
+      const title=ctx.tab==='versions'?'版本记录':input?'题目与资料':'项目成果';
+      const tools=ctx.desktop?`<button class="av-i-btn" data-act="refresh">刷新</button>
+        ${!input?'<button class="av-i-btn" data-act="download">成果 ZIP</button>':''}
+        <button class="av-i-btn" data-act="backup">完整备份</button>`:'';
+      host.innerHTML=`<header class="av-i-head"><div><h2>${title}</h2><p title="${esc(project.path)}">${esc(ctx.desktop?project.path:'浏览器预览 · 文件仅本次有效')}</p></div>
+        <div class="av-i-actions">${tools}${ctx.inline?'':'<button class="av-i-icon" data-act="close" aria-label="关闭检查器">×</button>'}</div></header>
+        ${ctx.inline?'':`<nav class="av-i-tabs">${[['results','成果'],['materials','资料'],['versions','版本']].map(([key,label])=>`<button data-tab="${key}" class="${ctx.tab===key?'active':''}">${label}</button>`).join('')}</nav>`}
+        <section class="av-i-content">${ctx.tab==='versions'?(ctx.desktop?renderVersions(run):'<p class="av-i-empty">桌面版可比较文件快照和恢复历史版本。</p>'):`
+        ${uploads}${approvalUI}
+        ${input&&project.brief?`<details class="av-brief"><summary>查看已保存的题面与目标</summary><pre>${esc(project.brief)}</pre></details>`:''}
+        <div class="av-file-space"><div><div class="av-file-filter">
+          <input type="search" data-filter aria-label="搜索文件" value="${esc(filter)}" placeholder="搜索文件">
+          <select data-category aria-label="文件类别">${['',...groups].map(g=>`<option ${g===group?'selected':''} value="${g}">${g||'全部类别'}</option>`).join('')}</select></div>
+          ${fileList}
+          ${!input?'<button class="av-text-btn" data-act="inspect-table">查看本地数据表…</button><input type="file" accept=".csv,.tsv,.json" data-table-file hidden><p class="av-i-hint">临时预览，不会导入为求解成果。</p>':''}
+          ${ctx.snapshot?.truncated?'<p class="av-i-hint">快照已截断，请打开工作目录核查全部文件。</p>':''}
+        </div>${previewBox}</div>`}</section>`;
       if (selected && ctx.tab !== 'versions') loadPreview(selected, ++epoch);
     }
     function renderVersions(run) {
@@ -63,7 +104,13 @@
       const box = host.querySelector('[data-preview]'); if (!box) return;
       const f = (ctx.snapshot?.files || []).find(x => x.relative === relative); if (!f) return;
       const ext = f.name, size = Number(f.size) || 0;
-      const header = `<header><strong>${esc(relative)}</strong><button type="button" class="av-i-btn" data-act="reference">引用到对话</button></header>`;
+      const header=`<header><strong title="${esc(relative)}">${esc(relative)}</strong>
+        ${ctx.desktop&&/\.(?:pdf|docx?|xlsx?|csv|png|jpe?g|txt|md|tex)$/i.test(ext)?'<button class="av-i-btn" data-act="open">打开</button>':''}
+        ${/\.tex$/i.test(ext)&&ctx.desktop?'<button class="av-i-btn" data-action="editor">编辑论文</button>':''}
+        <button class="av-i-btn" data-act="reference">引用</button>
+        <button class="av-i-btn" data-act="rename">显示名</button><button class="av-i-btn" data-act="hide">${fileInfo(relative).hidden?'恢复':'移出'}</button></header>`;
+      const ready=()=>!disposed && token===epoch;
+      box.innerHTML=header+'<p class="av-i-hint">正在读取…</p>';
       try {
         if (TEXT.test(ext)) {
           if (!api.readFileContent) throw Error('文本预览接口不可用');
@@ -73,7 +120,10 @@
           const content = String(r.text || '');
           const shown = content.slice(0, MAX_TEXT);
           const truncated = !!r.truncated || content.length > MAX_TEXT;
-          box.innerHTML = `${header}<pre>${esc(shown)}</pre>${truncated ? '<p class="av-i-truncated">内容过长，只显示前 512 KB。</p>' : ''}`;
+          box.innerHTML=header+'<div data-data></div>';
+          if(truncated||!root.AverisResults?.show(box.querySelector('[data-data]'),relative,shown,project.path,say)) {
+            box.insertAdjacentHTML('beforeend',`<pre>${esc(shown)}</pre>${truncated?'<p class="av-i-truncated">预览已截断（最多 512 KB），不绘制不完整数据。</p>':''}`);
+          }
         } else if (IMAGE.test(ext)) {
           if (size > MAX_IMAGE) throw Error('图片超过 8 MB 预览上限');
           // Read through the allowlisted file-content IPC, not the unbounded base64 helper.
@@ -85,7 +135,7 @@
           const match = raw.match(/^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/);
           if (!match || raw.length > MAX_IMAGE * 1.4) throw Error('图片响应无效或格式不受支持');
           box.innerHTML = `${header}<img alt="${esc(ext)}" src="data:${match[1]};base64,${match[2]}">`;
-        } else if (EXCEL.test(ext)) {
+        } else if (EXCEL.test(ext)&&ctx.desktop) {
           const maxExcel = 8 * 1024 * 1024;
           if (size > maxExcel) throw Error('Excel 文件超过 8 MB 预览上限');
           if (!api.readFileContent) throw Error('表格预览接口不可用');
@@ -106,21 +156,21 @@
             sheets.push(`<section class="av-i-sheet"><strong>${esc(name)}</strong><pre>${esc(chunk)}</pre></section>`);
           }
           box.innerHTML = `${header}<div class="av-i-sheets">${sheets.join('')}${truncated ? '<p class="av-i-truncated">预览已截断（最多 512 KB）</p>' : ''}</div>`;
-        } else if (PDF.test(ext)) {
-          box.innerHTML = `<div class="av-i-pdf"><strong>${esc(relative)}</strong><p>PDF 是只读预览，不会直接修改 PDF。要改论文请打开对应的 LaTeX 源文件。</p><button type="button" class="av-i-btn" data-action="editor" data-pdf-file="${esc(relative)}">在编辑器只读打开</button><small>文件大小 ${bytes(size)}</small></div>`;
+        } else if(PDF.test(ext)&&ctx.desktop) {
+          box.innerHTML=header+`<div class="av-i-pdf"><p>PDF 只读，编辑论文请打开源文件。</p><button class="av-i-btn" data-action="editor" data-pdf-file="${esc(relative)}">在编辑器预览</button></div>`;
         } else {
-          box.innerHTML = `<div class="av-i-pdf"><strong>${esc(relative)}</strong><p>此文件类型暂不支持安全预览；不会自动执行或打开未知文件。</p><button type="button" class="av-i-btn" data-act="reference">引用到对话</button></div>`;
+          box.innerHTML=header+'<p class="av-i-empty">此格式没有内嵌预览，请使用本机应用查看。</p>';
         }
-      } catch (e) { if (!disposed && token === epoch) box.innerHTML = `<div class="av-i-error">${esc(e.message || '预览失败')}</div>`; }
+      } catch(e){if(ready())box.innerHTML=header+`<p class="av-i-error" role="alert">${esc(e.message||'预览失败')}</p>`;}
     }
     async function listVersions() {
       const path = ctx.project?.path; if (!path) return say('当前项目没有本机路径', 'error');
-      try { const r = await api.averisListRevisions(path); if (disposed) return; revisions = r.revisions || []; revisionId = ''; diff = null; render(); }
+      try { const r = await api.averisListRevisions(path); if (disposed) return; if(!r?.success&&!r?.revisions)throw Error(r?.error||'未返回版本'); revisions = r.revisions || []; revisionId = ''; diff = null; render(); }
       catch (e) { say('版本读取失败：' + e.message, 'error'); }
     }
     async function compareVersion(id) {
       const token = ++epoch, path = ctx.project?.path;
-      try { const r = await api.averisRevisionDiff(path, id); if (disposed || token !== epoch) return; revisionId = id; diff = r.changes; render(); }
+      try { const r = await api.averisRevisionDiff(path, id); if (disposed || token !== epoch) return; if(!r?.changes)throw Error(r?.error||'未返回差异'); revisionId = id; diff = r.changes; render(); }
       catch (e) { say('版本比较失败：' + e.message, 'error'); }
     }
     async function confirmStage() {
@@ -138,19 +188,61 @@
     async function restore() {
       if (ctx.busy) return say('运行或收尾期间不能恢复版本', 'error');
       const id = revisionId, path = ctx.project?.path; if (!id || !path) return;
+      if(!window.confirm('恢复此版本会改变项目文件。请核对差异并确认继续。'))return;
       try { const r = await api.averisRestoreRevision(path, id); if (!r?.success) { if (!r?.cancelled) throw Error(r?.error || '恢复失败'); return; } say('版本已恢复；恢复前安全快照：' + (r.safetyRevision?.id || '已创建')); revisionId = ''; diff = null; await ctx.refresh?.(); }
       catch (e) { say('恢复失败：' + e.message, 'error'); }
     }
     host.addEventListener('click', onClick);
+    host.addEventListener('change', onChange);
+    async function onChange(e) {
+      if(e.target.matches('[data-category]')) {group=e.target.value;selected='';render();host.querySelector('[data-category]').focus();return;}
+      if(!e.target.matches('[data-table-file]'))return;
+      const file=e.target.files[0];e.target.value='';
+      if(!file)return;
+      if(file.size>MAX_TEXT)return say('表格预览上限为 512 KB。','warning');
+      const current=++epoch;
+      try {
+        const text=await file.text();
+        if(disposed||current!==epoch)return;
+        selected=view.selected='';
+        host.querySelector('.av-i-file.selected')?.classList.remove('selected');
+        const box=host.querySelector('[data-preview]');
+        box.innerHTML=`<header><strong>临时预览 · ${esc(file.name)}</strong></header><div data-data></div>`;
+        if(!root.AverisResults.show(box.querySelector('[data-data]'),file.name,text,project.path,say))box.insertAdjacentHTML('beforeend','<p>无法识别结构，请检查表头和数据格式。</p>');
+      } catch(err) {say(err.message,'error');}
+    }
     host.addEventListener('input', onInput);
-    function onInput(e) { if (e.target.matches('[data-filter]')) { filter = e.target.value; render(); const q=host.querySelector('[data-filter]'); if(q){q.focus();q.setSelectionRange(filter.length,filter.length);} } }
+    function onInput(e) { if (!e.isComposing && e.target.matches('[data-filter]')) { filter = e.target.value; render(); const q=host.querySelector('[data-filter]'); if(q){q.focus();q.setSelectionRange(filter.length,filter.length);} } }
     async function onClick(e) {
-      const tab = e.target.closest('[data-tab]'); if (tab) { ctx.tab = tab.dataset.tab; selected = ''; chosen.clear(); render(); if (ctx.tab === 'versions' && !revisions.length) listVersions(); return; }
+      const tab=e.target.closest('button[data-tab]');
+      if(tab){ctx.tab=tab.dataset.tab;ctx.changeTab?.(ctx.tab);selected='';group='';filter='';chosen.clear();render();if(ctx.tab==='versions'&&ctx.desktop&&!revisions.length)listVersions();return;}
       const approval = e.target.closest('[data-approval-file]'); if (approval) { const rel = approval.dataset.approvalFile; if (approval.checked) chosen.add(rel); else chosen.delete(rel); return; }
       const file = e.target.closest('[data-file]'); if (file) { selected = file.dataset.file; render(); return; }
       const rev = e.target.closest('[data-revision],[data-diff]'); if (rev) { compareVersion(rev.dataset.revision || rev.dataset.diff); return; }
       const b = e.target.closest('[data-act]'); if (!b) return;
       switch (b.dataset.act) {
+        case 'inspect-table':host.querySelector('[data-table-file]').click();break;
+        case 'open':
+          try {
+            const result=await api.openInFinder(fullPath(selected));
+            if(result===false||result?.success===false)throw Error(result?.error||'无法打开该文件');
+          }catch(error){say(error.message,'error');}
+          break;
+        case 'hide':
+        case 'rename': {
+          const file=selected, info={...fileInfo(file)};
+          const save=()=>{
+            if(ctx.update({fileInfo:{...project.fileInfo,[file]:info}})&&!disposed){render();say('文件列表已更新。','success');}
+          };
+          if(b.dataset.act==='hide'){
+            if(!info.hidden&&!confirm('从界面移出 “'+file+'”？原文件仍在项目内，求解器仍可读取。可在“已移出”类别恢复。'))break;
+            info.hidden=!info.hidden;
+            save();
+          } else {
+            ctx.renameFile(info.alias||file.split('/').pop(),alias=>{info.alias=alias;save();});
+          }
+          break;
+        }
         case 'close': ctx.close?.(); break;
         case 'refresh': await ctx.refresh?.(); render(); break;
         case 'editor': ctx.editor?.(); break;
@@ -159,12 +251,13 @@
         case 'confirm-stage': await confirmStage(); break;
         case 'reference': if (selected) ctx.reference?.(selected, null); break;
         case 'backup': try { const r = await call('projectBackup', { path: ctx.project?.path }); if (!r.canceled) say(r.success ? '完整备份已保存：' + r.path : '备份失败：' + r.error, r.success ? 'info' : 'error'); } catch (e) { say('备份失败：' + e.message, 'error'); } break;
-        case 'download': if (api.downloadProject) { try { const r = await api.downloadProject(ctx.project?.path); if (r?.success === false) throw Error(r.error || '下载失败'); say('成果 ZIP 已生成'); } catch (e) { say('下载失败：' + e.message, 'error'); } } else say('下载接口不可用', 'error'); break;
+        case 'download': if (api.downloadProject) { try { const r = await api.downloadProject(ctx.project?.path); if(r?.canceled||r?.cancelled)break;if(!r?.success)throw Error(r?.error||'下载失败'); say('成果 ZIP 已生成'); } catch (e) { say('下载失败：' + e.message, 'error'); } } else say('下载接口不可用', 'error'); break;
       }
     }
     function sync(snapshot) { if (snapshot) ctx.snapshot = snapshot; render(); }
     render();
-    return { dispose() { if (disposed) return; disposed = true; epoch++; host.removeEventListener('click', onClick); host.removeEventListener('input', onInput); host.classList.remove(cls); host.replaceChildren(); }, refresh: sync };
+    if(ctx.tab==='versions'&&ctx.desktop&&!ctx.busy)listVersions();
+    return { dispose() { if (disposed) return; disposed = true; epoch++; host.removeEventListener('click', onClick); host.removeEventListener('input', onInput); host.removeEventListener('change',onChange); host.classList.remove(cls); host.replaceChildren(); }, refresh: sync };
   }
-  root.AverisInspector = { mount };
+  root.AverisInspector={mount,files:filesFor,size:bytes};
 })(window);

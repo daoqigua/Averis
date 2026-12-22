@@ -3,20 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Averis · 全流程数模解题工作台</title>
-<meta name="description" content="Averis：从读题到论文一条链路跑完。内置 LaTeX 与 Python 求解环境，PDF / Word 直出，免费开源。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23123A75'/%3E%3Cpath d='M16 6 L26 26 H21.5 L16 14 L10.5 26 H6 Z' fill='%23fff'/%3E%3C/svg%3E">
+<title>Averis · 数学建模工作台</title>
+<meta name="description" content="在 Averis 中管理赛题和数据、检查求解过程、分析成果并编辑论文。浏览器可体验本地草稿，模型求解与论文编译需要 Windows 桌面版。">
+<link rel="icon" href="client/ui-next/mark-v2-convergence.svg">
 <style>
-  :root { --blue: #2563eb; --blue-d: #1d4ed8; --navy: #123a75; --ink: #0f172a; --mut: #5b6b83; --line: #e3eaf5; --bg: #f7faff; }
+  :root { --blue:#2355ba; --blue-d:#19439c; --navy:#1b3158; --ink:#172032; --mut:#526073; --line:#dfe3eb; --bg:#fff; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
   a { text-decoration: none; color: inherit; }
   .wrap { max-width: 1160px; margin: 0 auto; padding: 0 28px; }
   /* header */
-  header { position: sticky; top: 0; z-index: 20; background: rgba(247,250,255,.82); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  header { position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid var(--line); }
   .nav { display: flex; align-items: center; gap: 10px; height: 62px; }
-  .logo { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #123a75, #2563eb); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px; box-shadow: 0 3px 10px rgba(18,58,117,.25); }
+  .logo { width:32px; height:32px; }
   .nav b { font-size: 17px; letter-spacing: .2px; }
   .nav .tip { color: var(--mut); font-size: 12.5px; border-left: 1px solid var(--line); padding-left: 10px; }
   .nav .sp { flex: 1; }
@@ -26,41 +26,26 @@
   .nav a.cta:hover { background: var(--blue-d); }
   /* hero */
   .hero { position: relative; padding: 84px 0 72px; overflow: hidden; }
-  .hero::before { content: ""; position: absolute; inset: 0; background:
-    radial-gradient(600px 300px at 85% 10%, rgba(37,99,235,.10), transparent 70%),
-    radial-gradient(500px 260px at 8% 90%, rgba(18,58,117,.07), transparent 70%),
-    linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
-    background-size: auto, auto, 44px 44px, 44px 44px; opacity: .5; pointer-events: none; }
-  .hero .wrap { position: relative; display: grid; grid-template-columns: 1.05fr .95fr; gap: 56px; align-items: center; }
+  .hero .wrap { position:relative; display:grid; grid-template-columns:.84fr 1.16fr; gap:42px; align-items:center; }
   .eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--blue); background: #e9f0ff; border: 1px solid #cfdfff; border-radius: 999px; padding: 6px 14px; font-size: 12.5px; font-weight: 600; }
   .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
   h1 { font-size: 40px; line-height: 1.28; letter-spacing: .5px; margin: 22px 0 18px; font-weight: 800; }
-  h1 em { font-style: normal; background: linear-gradient(100deg, #2563eb, #123a75); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h1 em { font-style:normal; color:var(--blue); }
   .sub { color: var(--mut); font-size: 15.5px; line-height: 1.9; margin-bottom: 30px; max-width: 520px; }
   .btns { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
   .btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; padding: 13px 26px; font-size: 15px; font-weight: 600; transition: all .15s; }
-  .btn.p { background: var(--blue); color: #fff; box-shadow: 0 8px 22px rgba(37,99,235,.32); }
+  .btn.p { background: var(--blue); color: #fff; }
   .btn.p:hover { background: var(--blue-d); transform: translateY(-1px); }
   .btn.s { border: 1px solid #c9d6ea; background: #fff; color: var(--ink); }
   .btn.s:hover { border-color: var(--blue); color: var(--blue); }
   .trust { display: flex; gap: 18px; margin-top: 26px; color: var(--mut); font-size: 13px; flex-wrap: wrap; }
   .trust span { display: inline-flex; align-items: center; gap: 6px; }
   .trust svg { color: var(--blue); }
-  .qq { display: flex; align-items: flex-start; gap: 10px; margin-top: 22px; max-width: 520px; background: #fff; border: 1px dashed #b9cdec; border-radius: 12px; padding: 12px 16px; font-size: 13px; color: var(--mut); line-height: 1.7; }
-  .qq svg { flex: none; margin-top: 2px; color: var(--blue); }
-  .qq b { color: var(--ink); }
   /* hero visual */
   .vis { position: relative; }
-  .frame { background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 70px rgba(18,58,117,.16); overflow: hidden; }
-  .frame .bar { display: flex; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #fbfdff; }
-  .frame .bar i { width: 9px; height: 9px; border-radius: 50%; background: #dbe4f0; }
-  .frame .bar i:first-child { background: #fca5a5; } .frame .bar i:nth-child(2) { background: #fcd34d; } .frame .bar i:nth-child(3) { background: #86efac; }
+  .frame { display:block; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 24px rgba(18,38,72,.08); overflow:hidden; }
   .frame img { display: block; width: 100%; }
-  .float { position: absolute; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(18,58,117,.14); padding: 10px 16px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-  .float svg { color: var(--blue); }
-  .float.f1 { top: -18px; right: -14px; }
-  .float.f2 { bottom: -16px; left: -18px; }
-  .float small { display: block; font-weight: 400; color: var(--mut); font-size: 11.5px; }
+  .vis figcaption { margin-top:12px; color:var(--mut); font-size:13px; text-align:center; }
   /* sections */
   section { padding: 76px 0; }
   .shead { text-align: center; margin-bottom: 46px; }
@@ -69,7 +54,7 @@
   .shead p { color: var(--mut); font-size: 14.5px; margin-top: 12px; }
   /* pipeline */
   .pipe { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; position: relative; }
-  .pipe::before { content: ""; position: absolute; top: 26px; left: 10%; right: 10%; height: 2px; background: linear-gradient(90deg, #cfdfff, #2563eb, #cfdfff); }
+  .pipe::before { content:""; position:absolute; top:26px; left:10%; right:10%; height:1px; background:var(--line); }
   .pstage { text-align: center; padding: 0 12px; position: relative; }
   .pstage .dot { width: 52px; height: 52px; margin: 0 auto 16px; border-radius: 14px; background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(18,58,117,.10); display: grid; place-items: center; color: var(--blue); position: relative; }
   .pstage b { display: block; font-size: 15.5px; margin-bottom: 8px; }
@@ -82,9 +67,7 @@
   .card h3 { font-size: 16.5px; margin-bottom: 10px; }
   .card p { color: var(--mut); font-size: 13.5px; line-height: 1.85; }
   /* cta */
-  .cta { position: relative; border-radius: 20px; overflow: hidden; background: linear-gradient(120deg, #123a75 0%, #1e4fd8 70%, #2563eb 100%); color: #fff; padding: 52px 56px; display: flex; align-items: center; gap: 40px; }
-  .cta::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px); background-size: 36px 36px; }
-  .cta::after { content: ""; position: absolute; width: 340px; height: 340px; right: -120px; top: -160px; border-radius: 50%; background: radial-gradient(circle, rgba(255,255,255,.18), transparent 70%); }
+  div.cta { position:relative; border-radius:12px; background:var(--navy); color:#fff; padding:42px; display:flex; align-items:center; gap:40px; }
   .cta .txt { position: relative; flex: 1; }
   .cta h2 { font-size: 27px; font-weight: 800; margin-bottom: 10px; }
   .cta p { color: #cdd9f6; font-size: 14px; }
@@ -102,15 +85,21 @@
     h1 { font-size: 34px; }
     .pipe { grid-template-columns: repeat(2, 1fr); gap: 28px 0; } .pipe::before { display: none; }
     .feats { grid-template-columns: 1fr; }
-    .cta { flex-direction: column; padding: 40px 28px; text-align: center; }
+    div.cta { flex-direction:column; padding:40px 28px; text-align:center; }
     .cta .meta { text-align: center; }
-    .float.f1 { right: 4px; } .float.f2 { left: 4px; }
   }
+  @media (max-width:620px) {
+    .nav .tip,.nav a.lk[href^="#"] { display:none; }
+    .wrap { padding:0 18px; }
+    .hero { padding:40px 0; }
+    h1 { font-size:clamp(26px,7vw,34px); }
+  }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
 </style>
 </head>
 <body>
 <header><div class="wrap nav">
-  <div class="logo">A</div><b>Averis</b><span class="tip">数模开源工具</span>
+  <img class="logo" src="client/ui-next/mark-v2-convergence.svg" alt=""><b>Averis</b><span class="tip">数学建模工作台</span>
   <div class="sp"></div>
   <a class="lk" href="#flow">工作流</a>
   <a class="lk" href="#why">特性</a>
@@ -121,45 +110,37 @@
 <div class="hero"><div class="wrap">
   <div>
     <span class="eyebrow"><i></i>数维杯 · 亚太杯 · 美赛 · 高教社杯</span>
-    <h1>小白也能<em>打数模</em><br>读题到论文，一条链路跑完</h1>
-    <p class="sub">Averis 把读题、建模、求解、写作、导出串成一条工作流：内置 Python 求解环境与 LaTeX 排版，论文 PDF / Word 直出，图表与支撑材料自动整理。</p>
+    <h1>从读懂赛题<br>到<em>写完建模论文</em></h1>
+    <p class="sub">按项目整理题目、附件和论文。求解时查看阶段和日志，拿到结果后核对数据、比较模型，再回到论文中引用。</p>
     <div class="btns">
-      <a class="btn p" href="client/">在线体验界面
+      <a class="btn p" href="client/index.html">打开浏览器工作台
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       <a class="btn s" href="https://github.com/daoqigua/Averis/releases/latest">下载 Windows 版</a>
     </div>
     <div class="trust">
-      <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>免费开源</span>
-      <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>零环境配置</span>
+      <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>客户端开源</span>
+      <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>项目草稿</span>
       <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>PDF / Word 双格式</span>
     </div>
-    <div class="qq">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg>
-      <div>没有魔法、网络无法访问 GitHub？加 <b>QQ 群 1104949817</b>，群文件提供软件安装包，进群即可下载。</div>
-    </div>
-    <p class="sub" style="font-size:12.5px;margin:18px 0 0">在线版为演示模式：体验完整界面与流程，不接模型、不产生真实文件；真实求解请使用桌面版。</p>
+    <p class="sub" style="font-size:13px;margin:18px 0 0">网页版可在本机保存草稿、查看数据表和编辑 LaTeX。附件仅本次可读，项目不会同步到桌面版。</p>
   </div>
-  <div class="vis">
-    <div class="frame">
-      <div class="bar"><i></i><i></i><i></i></div>
-      <img src="assets/workbench.png" alt="Averis 新建建模任务界面示意">
-    </div>
-    <div class="float f1"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v8h6"/></svg><div>论文直出<small>PDF / Word</small></div></div>
-    <div class="float f2"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg><div>五阶段求解<small>进度可视 · 可追溯</small></div></div>
-  </div>
+  <figure class="vis">
+    <a class="frame" href="docs/ux/after/solve.png"><img src="docs/ux/after/solve.png" alt="放大查看求解工作台，左侧建模步骤、中间任务说明、右侧运行信息和底部日志"></a>
+    <figcaption>桌面端求解工作台 · 测试项目，点击放大</figcaption>
+  </figure>
 </div></div>
 
 <section id="flow"><div class="wrap">
   <div class="shead">
     <span class="eyebrow"><i></i>工作流</span>
-    <h2>五个阶段，一篇建模论文</h2>
-    <p>每个阶段的产出自动归档：题目、数据、求解代码、图表、论文与支撑材料。</p>
+  <h2>从项目到交付</h2>
+  <p>每一步都可以回到原始文件，核对方法和数据。</p>
   </div>
   <div class="pipe">
     <div class="pstage"><div class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></div><b>读题</b><p>解析赛题与数据<br>识别待求解问题</p></div>
     <div class="pstage"><div class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></div><b>建模</b><p>规划模型路线<br>方法可解释</p></div>
-    <div class="pstage"><div class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div><b>求解</b><p>内置 Python 引擎<br>逐问计算校验</p></div>
-    <div class="pstage"><div class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></div><b>写作</b><p>赛事模板撰写<br>数值回链正文</p></div>
+    <div class="pstage"><div class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div><b>求解</b><p>检查运行日志<br>逐问计算校验</p></div>
+    <div class="pstage"><div class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></div><b>写作</b><p>赛事模板撰写<br>检查编译输出</p></div>
     <div class="pstage"><div class="dot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div><b>导出</b><p>PDF / Word 直出<br>支撑材料整理</p></div>
   </div>
 </div></section>
@@ -167,27 +148,27 @@
 <section id="why" style="padding-top:20px"><div class="wrap">
   <div class="shead">
     <span class="eyebrow"><i></i>特性</span>
-    <h2>为新手设计，给老手省事</h2>
+  <h2>按任务组织你的工作</h2>
   </div>
   <div class="feats">
-    <div class="card"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div><h3>题目、资料分开传</h3><p>赛题 PDF / Word 与数据 Excel / CSV 自动分流到「题目/」「数据/」，拖拽即可，新手也不会传错附件。</p></div>
-    <div class="card"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></div><h3>内置求解与排版</h3><p>自带 Python 数值引擎与 TinyTeX（XeLaTeX），不装环境、不配路径，开箱即求解、即编译。</p></div>
-    <div class="card"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v8h6"/><path d="M16 13H8M16 17H8"/></svg></div><h3>论文与支撑材料直出</h3><p>按赛事模板生成论文，PDF / Word 双格式导出；代码、300 DPI 图表、结果表自动归入支撑材料。</p></div>
+    <div class="card"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div><h3>题目与数据分开管理</h3><p>拖入赛题和数据，在资料页搜索、预览并核对文件类型。保存项目后可以随时补充。</p></div>
+    <div class="card"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg></div><h3>核对求解过程</h3><p>查看运行时间和阶段事件，用日志定位错误。打开数据表比较同名列，或指定拟合值列核对误差。</p></div>
+    <div class="card"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v8h6"/><path d="M16 13H8M16 17H8"/></svg></div><h3>编辑与导出论文</h3><p>按章节编辑 LaTeX，检查编译日志和 PDF 预览。确认内容后再导出 PDF 或 Word。</p></div>
   </div>
 </div></section>
 
 <section style="padding-top:8px"><div class="wrap">
   <div class="cta">
     <div class="txt">
-      <h2>开始你的第一次数模</h2>
-      <p>解压即用，无需安装依赖。今天上传题目，今天拿到论文。</p>
+      <h2>准备好赛题后，开始第一个项目</h2>
+      <p>在 Windows 桌面端配置模型连接，检查运行环境，再启动求解。编译和导出也需要桌面端。</p>
     </div>
     <div>
       <div class="act">
         <a class="btn p" href="https://github.com/daoqigua/Averis/releases/latest">下载最新版</a>
-        <a class="btn s" href="client/">先在网页里看看</a>
+        <a class="btn s" href="client/index.html">先在网页里看看</a>
       </div>
-      <div class="meta">Windows 10 / 11 · v3.2.1 · 免费开源<br>无法访问 GitHub？QQ 群 1104949817 · 群文件有安装包</div>
+      <div class="meta">Windows 10 / 11 · 版本以 Releases 为准<br>无法访问 GitHub 时可咨询 QQ 群 1104949817</div>
     </div>
   </div>
 </div></section>
@@ -197,7 +178,7 @@
   <span style="flex:1"></span>
   <a href="https://github.com/daoqigua/Averis">源码</a>
   <a href="https://github.com/daoqigua/Averis/releases">Releases</a>
-  <a href="client/">在线体验</a>
+  <a href="client/index.html">在线体验</a>
 </div></footer>
 </body>
 </html>

@@ -231,7 +231,9 @@
   window.AverisWorkspace={refresh,captureDraft,restoreDraft,clearDraft,onRunEvent,showTab,showResources,call,
     discussion:()=>$('#wbAction')?.value==='discussion',
     requiredEnvironment:()=>$('#wbAction')?.value==='discussion'||app()?.config()?.template==='正大杯'?[]:['python','latex','pandoc']};
-  document.addEventListener('DOMContentLoaded',()=>{
+  document.addEventListener('DOMContentLoaded',()=>setTimeout(()=>{
+    // The active shell owns project selection, drafts and chat persistence.
+    if(window.AverisNextWorkbench)return;
     initialized=true;
     const attachments=$('#wbAttachMenu'), attachToggle=attachments.querySelector('summary');
     attachments.querySelectorAll('button').forEach(btn=>btn.addEventListener('click',()=>{
@@ -275,13 +277,13 @@
     },true);
     $('#sessionList').addEventListener('click',()=>{if(innerWidth<=760)$('.session-panel').removeAttribute('data-user-open');});
     for(const event of ['change','click'])$('#cfgDrawer').addEventListener(event,()=>{
+      if(document.body.classList.contains('av-next'))return;
       const s=app().selected();if(!s?.path)return;
       preferenceVersion++;
       setTimeout(()=>call('projectPreferences',{path:s.path,preferences:app().config()}).then(r=>{if(!r.success)notice(r.error,'error');}),0);
     });
     $('#btnTaskEditor').textContent='编辑与预览';
     try{app().draftSessions(JSON.parse(localStorage.getItem('averis.draft.projects')||'[]'));}catch{}
-    const editorBack=button('返回当前项目',()=>{app().view('workbench');showTab('results');});editorBack.classList.add('wb-editor-back');$('.ed-toolbar').prepend(editorBack);
     loadConnection().catch(e=>notice(e.message,'error'));restoreDraft();applyTab();refresh();
-  });
+  },0));
 })();

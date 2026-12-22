@@ -5,13 +5,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Averis · 让研究过程清晰</title>
-<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r9">
-<link rel="stylesheet" href="styles.css?v=5.1.0-r9">
-<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r9">
-  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r9">
-<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r9">
-<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r9">
-<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r9">
+<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r10">
+<link rel="stylesheet" href="styles.css?v=5.1.0-r10">
+<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r10">
+  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r10">
+<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r10">
+<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r10">
+<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r10">
 </head>
 <body>
 <div class="app-shell">
@@ -285,11 +285,6 @@
             <div class="ed-toolbar">
               <div class="ed-page-title"><strong>论文编辑</strong><small id="edPaperProjectName">选择论文项目后即可开始修改</small></div>
               <div class="ed-tb-scroll">
-              <div class="ed-seg" role="group" aria-label="编辑模式">
-                <button class="ed-seg-btn active" id="edModeSolo" type="button" title="单人模式：单独编辑本机项目">单人</button>
-                <button class="ed-seg-btn" id="edModeCollab" type="button" title="局域网协作：内核能力已具备，Averis 本期未开放">协作</button>
-              </div>
-              <span class="ed-tb-sep"></span>
               <button class="ed-tb-btn" id="edUndo" type="button" data-ico="undo" title="撤销 Ctrl+Z"></button>
               <button class="ed-tb-btn" id="edRedo" type="button" data-ico="redo" title="重做 Ctrl+Y"></button>
               <span class="ed-tb-sep"></span>
@@ -300,20 +295,24 @@
               <button class="ed-tb-btn" id="edTable" type="button" data-ico="table" title="插入三线表"></button>
               <button class="ed-tb-btn" id="edImage" type="button" data-ico="image" title="插入图 figure + includegraphics"></button>
               <select class="ed-format" id="edFormat" aria-label="段落格式">
-                <option value="">格式</option>
+                <option value="">插入</option>
                 <option value="section">节 \section</option>
                 <option value="subsection">小节 \subsection</option>
                 <option value="subsubsection">子小节 \subsubsection</option>
                 <option value="itemize">无序列表 itemize</option>
                 <option value="enumerate">有序列表 enumerate</option>
                 <option value="equation">公式 equation</option>
+                <option value="cite">参考文献 \cite</option>
+                <option value="bibitem">文献条目 \bibitem</option>
+                <option value="ref">交叉引用 \ref</option>
+                <option value="label">设置标签 \label</option>
                 <option value="abstract">摘要 abstract</option>
               </select>
               </div>
-              <button class="ghost-btn sm ed-back-project" id="edBackToProject" type="button" title="返回项目工作台并保留编辑器修改">返回项目</button>
+              <button class="ghost-btn sm ed-back-project" id="edBackToProject" type="button" title="返回项目工作台并保留编辑器修改">返回工作台</button>
               <button class="ed-tb-btn save" id="btnEditorSave" type="button" data-ico="save" title="保存 Ctrl+S"><span>保存</span></button>
-              <button class="ed-tb-btn stop" id="edStop" type="button" data-ico="stop" title="终止编译：内核未暴露中止接口，本期不可用" disabled></button>
-              <button class="ed-tb-btn compile" id="edCompile" type="button" data-ico="play" title="编译 Ctrl+B（本机 TinyTeX）"><span>编译并更新 PDF</span></button>
+              <button class="ed-tb-btn stop" hidden id="edStop" type="button" data-ico="stop" title="终止编译：内核未暴露中止接口，本期不可用" disabled></button>
+              <button class="ed-tb-btn compile" id="edCompile" type="button" data-ico="play" title="编译 Ctrl+B（本机 TinyTeX）"><span>编译 PDF</span></button>
               <button class="ed-tb-btn ed-narrow-preview" id="edPreviewToggle" type="button" data-ico="file" title="预览 / Word / 下载" aria-label="打开预览面板"></button>
             </div>
             <div class="ed-body">
@@ -332,7 +331,7 @@
               </div>
             </div>
             <div class="ed-console">
-              <div class="ed-console-log" id="edLog" hidden></div>
+              <div class="ed-console-log" role="log" id="edLog" hidden></div>
               <div class="ed-settings" id="edSettings" hidden>
                 <label>编译引擎
                   <select id="edEngine">
@@ -341,9 +340,11 @@
                     <option value="latexmk">latexmk（自动多轮）</option>
                   </select>
                 </label>
+                <label class="ed-check"><input type="checkbox" id="edAutosave"> 停止输入 3 秒后自动保存论文</label>
                 <label class="ed-check"><input type="checkbox" id="edSinglePass"> 快速编译（单轮）</label>
               </div>
               <div class="ed-console-bar">
+                <span id="edSaveState" role="status"></span>
                 <button class="ed-tb-btn" id="edSettingsBtn" type="button" data-ico="gear" title="编译设置：引擎 / 快速编译"></button>
                 <span class="ed-console-ico" data-ico="terminal" data-ico-size="13"></span>
                 <span class="ed-console-title">编译输出</span>
@@ -623,15 +624,16 @@
   <button type="submit" class="primary-btn">创建项目</button>
 </form></dialog>
 
-<script src="ui/state.js?v=5.1.0-r9"></script>
-<script src="ui/workbench.js?v=5.1.0-r9"></script>
-<script src="bridge.js?v=5.1.0-r9"></script>
-<script src="app.js?v=5.1.0-r9"></script>
-<script src="chart-library.js?v=5.1.0-r9" defer></script>
-<script src="ui-next/inspector.js?v=5.1.0-r9"></script>
-<script src="ui-next/appearance.js?v=5.1.0-r9"></script>
-<script src="ui-next/settings.js?v=5.1.0-r9"></script>
-<script src="ui-next/preflight.js?v=5.1.0-r9"></script>
-<script src="ui-next/workbench.js?v=5.1.0-r9"></script>
+<script src="ui/state.js?v=5.1.0-r10"></script>
+<script src="ui/workbench.js?v=5.1.0-r10"></script>
+<script src="bridge.js?v=5.1.0-r10"></script>
+<script src="app.js?v=5.1.0-r10"></script>
+<script src="chart-library.js?v=5.1.0-r10" defer></script>
+<script src="ui-next/results.js?v=5.1.0-r10"></script>
+<script src="ui-next/inspector.js?v=5.1.0-r10"></script>
+<script src="ui-next/appearance.js?v=5.1.0-r10"></script>
+<script src="ui-next/settings.js?v=5.1.0-r10"></script>
+<script src="ui-next/preflight.js?v=5.1.0-r10"></script>
+<script src="ui-next/workbench.js?v=5.1.0-r10"></script>
 </body>
 </html>

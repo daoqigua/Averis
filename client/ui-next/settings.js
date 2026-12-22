@@ -36,7 +36,7 @@
     function render() {
       const c = current || {}, id = c.apiProvider || 'custom';
       const choices = providers.some(p => p.id === id) ? providers : [...providers, provider(id)];
-      host.innerHTML = `<header class="av-s-head"><div><span class="av-s-kicker">连接设置</span><h2>${ctx.firstRun ? '连接模型服务' : '模型连接'}</h2><p>密钥仅保存在系统安全存储中，不会写入浏览器本地存储。</p></div>${ctx.back ? '<button type="button" class="av-s-quiet" data-action="back">返回</button>' : ''}</header>
+      host.innerHTML = `<header class="av-s-head"><div><span class="av-s-kicker">模型服务与 API</span><h2>模型连接</h2><p>${ctx.desktop?'先测试，再保存。密钥交给桌面端安全存储。':'浏览器仅预览配置，不会测试或保存密钥。请勿填写真实密钥。'}</p></div>${ctx.back ? '<button type="button" class="av-s-quiet" data-action="back">返回</button>' : ''}</header>
         <div class="av-s-card"><div class="av-s-step"><span>01</span><div><strong>服务端点</strong><small>自定义模型服务或兼容 API</small></div></div>
         <label class="av-s-label">服务商<select name="provider">${choices.map(p => `<option value="${esc(p.id)}" ${id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <div class="av-s-label"><label for="av-s-base-${catalogPanelId}">API Base URL</label><div class="av-s-inline"><select name="protocol" aria-label="端点协议"><option value="https:">HTTPS</option><option value="http:">HTTP（仅本机）</option></select><input id="av-s-base-${catalogPanelId}" name="base" type="url" autocomplete="url" placeholder="https://example.com/v1" value="${esc(c.apiBase || provider(id).base)}"></div><small>仅允许 HTTPS；HTTP 仅限本机回环地址。</small></div>
@@ -48,7 +48,7 @@
         <div class="av-s-model-panel" data-model-panel id="${catalogPanelId}" hidden><label class="av-s-model-search">搜索模型<input name="modelSearch" type="search" autocomplete="off" placeholder="按模型 ID 筛选" disabled></label><div class="av-s-model-list" data-model-list role="list" aria-label="可用模型"></div></div></div>
         <label class="av-s-label">接口格式<select name="format">${[['auto','自动识别'],['openai','OpenAI Chat Completions'],['responses','OpenAI Responses'],['anthropic','Anthropic Messages']].map(x => `<option value="${x[0]}" ${(c.apiFormat || provider(id).format) === x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select></label>
         <div class="av-s-actions"><div class="av-s-test" data-result role="status">${!api.averisWorkbench ? '连接管理仅在 Averis 桌面端可用；此预览不会发送请求。' : c.hasKey ? '已找到安全保存的连接。修改配置后需重新测试。' : '填写端点、模型与密钥后，先实测连接再保存。'}</div><div class="av-s-action-buttons"><button type="button" class="av-s-secondary" data-action="test" ${typeof api.averisApiProbe !== 'function' ? 'disabled title="仅 Averis 桌面端可测试连接"' : ''}>测试连接</button><button type="button" class="av-s-secondary" data-action="cache" title="向当前服务商连续发送两次相同测试提示词，读取缓存用量" ${typeof api.averisApiProbe !== 'function' ? 'disabled' : ''}>测缓存命中</button><button type="button" class="av-s-primary" data-action="save" disabled>测试通过后保存</button></div></div></div>
-        <p class="av-s-foot">保存前会向所选端点发送真实测试请求。切换到其他来源时必须重新填写密钥。</p>`;
+        <p class="av-s-foot">${ctx.desktop?'测试会向所选端点发送请求。切换到其他来源时必须重新填写密钥。':'在桌面端打开设置，测试通过后即可保存连接。'}</p>`;
       const base = host.querySelector('[name="base"]');
       host.querySelector('[name="provider"]').value = id;
       host.querySelector('[name="format"]').value = c.apiFormat || provider(id).format;
@@ -64,7 +64,10 @@
       host.querySelector('[name="key"]').addEventListener('input', () => { markEdited(); authRevision++; clearCatalog(); invalidate(); });
       host.querySelector('[name="model"]').addEventListener('input', () => { markEdited(); invalidate(); renderCatalog(); });
       host.querySelector('[name="format"]').addEventListener('change', () => { markEdited(); clearCatalog(); invalidate(); });
-      host.querySelector('[name="protocol"]').addEventListener('change', () => { markEdited(); clearCatalog(); invalidate(); });
+      host.querySelector('[name="protocol"]').addEventListener('change', e => {
+        base.value=e.target.value+'//'+base.value.replace(/^https?:\/\//i,'');
+        markEdited();clearCatalog();invalidate();
+      });
       host.querySelector('[name="modelSearch"]').addEventListener('input', renderCatalog);
       host.querySelector('[data-action="models"]').addEventListener('click', fetchModels);
       host.querySelector('[data-action="toggle-models"]').addEventListener('click', toggleCatalog);
@@ -132,6 +135,7 @@
     }
     function invalidate(message) {
       editRevision++; tested = false;
+      host.querySelector('[aria-invalid]')?.removeAttribute('aria-invalid');
       const b = host.querySelector('[data-action="save"]'); if (b) b.disabled = true;
       const o = host.querySelector('[data-result]'); if (o) { o.className='av-s-test'; o.textContent = message || '配置已修改，请重新测试连接。'; }
       syncButtons();
@@ -195,6 +199,11 @@
         out.textContent = mode === 'cache' ? '缓存测试完成 · 首次 ' + r.ms1 + ' ms · 第二次 ' + r.ms2 + ' ms · ' + (r.hit == null ? '服务商未提供缓存命中用量' : '命中 ' + r.hit + ' Token' + (r.miss == null ? '' : ' · 未命中 ' + r.miss + ' Token')) : '连接测试通过 · HTTP ' + (r.status || 'OK') + (r.ms != null ? ' · ' + r.ms + ' ms' : '') + '。现在可以安全保存。';
       } catch (e) {
         if (disposed || (revision !== undefined && revision !== editRevision)) return;
+        if (revision===undefined) {
+          const name=/密钥|API Key/.test(e.message)?'key':!val('base')||val('model')?'base':'model';
+          const input=host.querySelector('[name="'+name+'"]');
+          input.setAttribute('aria-invalid','true');input.focus();
+        }
         tested = false; out.className = 'av-s-test error'; out.textContent = friendlyProbeError(e && e.message || '连接测试失败');
       } finally { if (!disposed) { testing = false; syncButtons(); } }
     }
@@ -240,9 +249,10 @@
     let disposed = false, connectionDispose = null;
     let saved = appearance.normalize(ctx.appearance || appearance.load());
     let draft = appearance.normalize(saved);
-    let section = ctx.section === 'connection' ? 'connection' : 'appearance';
+    const categories={connection:'模型服务',api:'API 配置',solve:'求解配置',storage:'文件与存储',paper:'论文与模板',appearance:'外观',advanced:'高级设置',diagnostics:'诊断与日志'};
+    let section = ctx.section || 'connection';
     host.classList.add('av-settings-ui');
-    host.innerHTML = `<div class="av-s-layout"><nav class="av-s-nav" aria-label="设置分类"><span class="av-s-nav-title">设置</span><button type="button" data-section="appearance">外观</button><button type="button" data-section="connection">模型连接</button><p>让工作区贴合你的阅读习惯。</p></nav><div class="av-s-scroll"><div class="av-s-content"></div></div></div>`;
+    host.innerHTML=`<div class="av-s-layout"><nav class="av-s-nav" aria-label="设置分类"><span class="av-s-nav-title">设置</span>${Object.entries(categories).map(([key,label])=>`<button type="button" data-section="${key}">${label}</button>`).join('')}</nav><div class="av-s-scroll"><div class="av-s-content"></div></div></div>`;
     const content = host.querySelector('.av-s-content');
     const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved);
     function preview(value) {
@@ -291,18 +301,53 @@
       content.querySelector('[data-appearance-status]').textContent = message || (dirty() ? '正在预览 · 尚未保存' : '外观已保存到本机');
     }
     function showSection(next) {
-      connectionDispose?.(); connectionDispose = null;
+      const connection=next==='connection'||next==='api';
+      if(!connection) {connectionDispose?.();connectionDispose=null;}
       section = next;
-      content.classList.toggle('is-connection', section === 'connection');
+      content.classList.toggle('is-connection',connection);
       for (const b of host.querySelectorAll('[data-section]')) b.setAttribute('aria-current', b.dataset.section === section ? 'page' : 'false');
       if (section === 'appearance') renderAppearance();
-      else {
-        content.innerHTML = '<div class="av-settings-connection"></div>';
-        connectionDispose = mountConnection(content.querySelector('.av-settings-connection'), {...ctx, back: ctx.back ? close : null});
+      else if(connection) {
+        if(!connectionDispose) {
+          content.innerHTML='<div class="av-settings-connection"></div>';
+          connectionDispose=mountConnection(content.querySelector('.av-settings-connection'),{...ctx,back:ctx.back?close:null});
+        }
+        if(next==='api')content.querySelector('[name="key"]').focus();
+      } else {
+        const p=ctx.project, cfg=root.AverisApp.config(), api=ctx.api;
+        const projectButton=p?'<button class="av-ghost" data-pref-action="project">编辑当前项目参数</button>':'';
+        const defaults='<button class="av-ghost" data-pref-action="defaults">求解默认设置</button>';
+        const sections={
+          solve:['新建项目可在高级设置中覆盖默认值。',`<h3>${esc(p?.name||'未选择项目')}</h3><p>求解模型 · ${esc(p?.model||ctx.connection?.apiModel||'跟随模型服务')}</p><p>参赛组别 · ${esc(p?.group||cfg.group)}</p>${projectButton}${defaults}`],
+          storage:['项目文件位于本机工作目录，显示名称不改变原始路径。',ctx.desktop?`<h3>工作目录</h3><p>${esc(p?.path||'请先打开项目')}</p>${p?'<button class="av-ghost" data-action="open-folder">打开工作目录</button>':''}<h3>输出目录</h3><p>${esc(p?.outDir||cfg.outDir||'跟随桌面端默认目录')}</p>${projectButton}${defaults}`:'<p>浏览器保留项目文字、附件名称和论文草稿。刷新页面后需重新选择附件。清除站点数据将移除本机草稿。</p>'],
+          paper:['在项目参数里选择模板、语言和队伍号。编译设置位于编辑器底部。',`<h3>${esc(p?.paperTemplate||cfg.template)} · ${esc(p?.lang||cfg.lang)}</h3>${projectButton}${defaults}${p||!ctx.desktop?'<button class="av-ghost" data-action="editor">打开论文编辑器</button>':''}`],
+          advanced:['联网检索与模型连接分别控制。关闭检索后仍会调用配置的模型。',`<h3>资料来源与环境自检</h3><p>可按项目设置联网策略、环境检查与自动打开目录。启动前仍会检查必要的运行条件。</p>${projectButton}${defaults}`],
+          diagnostics:['读取本机环境信息，不发送模型请求。',`${api.checkEnvironment?'<button class="av-ghost" data-pref-action="check">检查运行环境</button>':'<p>当前环境没有桌面诊断接口。</p>'}<pre role="status"></pre>${p?'<button class="av-ghost" data-tab="overview">查看项目运行日志</button>':''}`]
+        };
+        const [description,body]=sections[next];
+        content.innerHTML=head(categories[next],description)+`<div class="av-pref-body">${body}</div>`;
       }
-      host.querySelector('.av-s-scroll').scrollTop = 0;
+      host.querySelector('.av-s-scroll').scrollTop=0;
+    }
+    async function checkEnvironment(button) {
+      const out=content.querySelector('pre');
+      button.disabled=true;out.textContent='正在检查…';
+      try {
+        const result=await ctx.api.checkEnvironment();
+        if(result?.success===false)throw Error(result.error||'检查失败');
+        out.textContent=Object.entries(result?.results||{}).map(([name,entry])=>
+          [name,entry.ok===true?'可用':entry.ok===false?'需处理':'未知',entry.version||''].join(' · ')).join('\n')||'未返回组件状态。';
+      }catch(error){out.textContent='检查失败，请重试。'+error.message;}
+      finally{button.disabled=false;}
     }
     function onClick(e) {
+      const shortcut=e.target.closest('[data-pref-action]');
+      if(shortcut) {
+        const key=shortcut.dataset.prefAction;
+        if(key==='check')checkEnvironment(shortcut);
+        else if(key==='project')ctx.configure();else ctx.defaults();
+        return;
+      }
       const nav = e.target.closest('[data-section]');
       const pref = e.target.closest('[data-pref]');
       const action = e.target.closest('[data-setting]');
