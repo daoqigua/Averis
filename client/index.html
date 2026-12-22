@@ -5,13 +5,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Averis · 让研究过程清晰</title>
-<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r10">
-<link rel="stylesheet" href="styles.css?v=5.1.0-r10">
-<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r10">
-  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r10">
-<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r10">
-<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r10">
-<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r10">
+<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r11">
+<link rel="stylesheet" href="styles.css?v=5.1.0-r11">
+<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r11">
+  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r11">
+<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r11">
+<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r11">
+<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r11">
 </head>
 <body>
 <div class="app-shell">
@@ -340,8 +340,8 @@
                     <option value="latexmk">latexmk（自动多轮）</option>
                   </select>
                 </label>
-                <label class="ed-check"><input type="checkbox" id="edAutosave"> 停止输入 3 秒后自动保存论文</label>
-                <label class="ed-check"><input type="checkbox" id="edSinglePass"> 快速编译（单轮）</label>
+                <label class="ed-check"><span>自动保存<small>停止输入 3 秒后保存论文</small></span><input type="checkbox" role="switch" id="edAutosave"></label>
+                <label class="ed-check"><span>快速编译<small>桌面版仅运行一轮编译</small></span><input type="checkbox" role="switch" id="edSinglePass"></label>
               </div>
               <div class="ed-console-bar">
                 <span id="edSaveState" role="status"></span>
@@ -624,16 +624,16 @@
   <button type="submit" class="primary-btn">创建项目</button>
 </form></dialog>
 
-<script src="ui/state.js?v=5.1.0-r10"></script>
-<script src="ui/workbench.js?v=5.1.0-r10"></script>
-<script src="bridge.js?v=5.1.0-r10"></script>
-<script src="app.js?v=5.1.0-r10"></script>
-<script src="chart-library.js?v=5.1.0-r10" defer></script>
-<script src="ui-next/results.js?v=5.1.0-r10"></script>
-<script src="ui-next/inspector.js?v=5.1.0-r10"></script>
-<script src="ui-next/appearance.js?v=5.1.0-r10"></script>
-<script src="ui-next/settings.js?v=5.1.0-r10"></script>
-<script src="ui-next/preflight.js?v=5.1.0-r10"></script>
-<script src="ui-next/workbench.js?v=5.1.0-r10"></script>
+<script src="ui/state.js?v=5.1.0-r11"></script>
+<script src="ui/workbench.js?v=5.1.0-r11"></script>
+<script src="bridge.js?v=5.1.0-r11"></script>
+<script src="app.js?v=5.1.0-r11"></script>
+<script src="chart-library.js?v=5.1.0-r11" defer></script>
+<script src="ui-next/results.js?v=5.1.0-r11"></script>
+<script src="ui-next/inspector.js?v=5.1.0-r11"></script>
+<script src="ui-next/appearance.js?v=5.1.0-r11"></script>
+<script src="ui-next/settings.js?v=5.1.0-r11"></script>
+<script src="ui-next/preflight.js?v=5.1.0-r11"></script>
+<script src="ui-next/workbench.js?v=5.1.0-r11"></script>
 </body>
 </html>

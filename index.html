@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Averis · 数学建模工作台</title>
 <meta name="description" content="在 Averis 中管理赛题和数据、检查求解过程、分析成果并编辑论文。浏览器可体验本地草稿，模型求解与论文编译需要 Windows 桌面版。">
-<link rel="icon" href="client/ui-next/mark-v2-convergence.svg">
+<link rel="icon" href="client/ui-next/mark-v2-convergence.svg?v=11">
 <style>
-  :root { --blue:#2355ba; --blue-d:#19439c; --navy:#1b3158; --ink:#172032; --mut:#526073; --line:#dfe3eb; --bg:#fff; }
+  :root { --ink:#20211f; --accent:#262724; --mut:#61635f; --line:#e8e9e6; --soft:#f5f6f4; --bg:#fff; }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
@@ -21,26 +21,26 @@
   .nav .tip { color: var(--mut); font-size: 12.5px; border-left: 1px solid var(--line); padding-left: 10px; }
   .nav .sp { flex: 1; }
   .nav a.lk { color: var(--mut); font-size: 14px; margin-left: 22px; transition: color .15s; }
-  .nav a.lk:hover { color: var(--blue); }
-  .nav a.cta { margin-left: 22px; background: var(--blue); color: #fff; font-size: 13.5px; font-weight: 600; border-radius: 8px; padding: 8px 16px; }
-  .nav a.cta:hover { background: var(--blue-d); }
+  .nav a.lk:hover { color: var(--accent); }
+  .nav a.cta { margin-left:22px; background:var(--soft); color:var(--ink); font-size:13.5px; font-weight:600; border-radius:8px; padding:8px 16px; }
+  .nav a.cta:hover { background:var(--line); }
   /* hero */
   .hero { position: relative; padding: 84px 0 72px; overflow: hidden; }
   .hero .wrap { position:relative; display:grid; grid-template-columns:.84fr 1.16fr; gap:42px; align-items:center; }
-  .eyebrow { display: inline-flex; align-items: center; gap: 8px; color: var(--blue); background: #e9f0ff; border: 1px solid #cfdfff; border-radius: 999px; padding: 6px 14px; font-size: 12.5px; font-weight: 600; }
-  .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+  .eyebrow { display:inline-flex; align-items:center; gap:8px; color:var(--mut); font-size:13px; font-weight:500; }
+  .eyebrow i { width:6px; height:6px; border-radius:50%; background:var(--mut); }
   h1 { font-size: 40px; line-height: 1.28; letter-spacing: .5px; margin: 22px 0 18px; font-weight: 800; }
-  h1 em { font-style:normal; color:var(--blue); }
+  h1 em { font-style:normal; color:var(--accent); }
   .sub { color: var(--mut); font-size: 15.5px; line-height: 1.9; margin-bottom: 30px; max-width: 520px; }
   .btns { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
   .btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 10px; padding: 13px 26px; font-size: 15px; font-weight: 600; transition: all .15s; }
-  .btn.p { background: var(--blue); color: #fff; }
-  .btn.p:hover { background: var(--blue-d); transform: translateY(-1px); }
-  .btn.s { border: 1px solid #c9d6ea; background: #fff; color: var(--ink); }
-  .btn.s:hover { border-color: var(--blue); color: var(--blue); }
+  .btn.p { background: var(--accent); color: #fff; }
+  .btn.p:hover { background:#41433f; }
+  .btn.s { background:var(--soft); color:var(--ink); }
+  .btn.s:hover { background:var(--line); }
   .trust { display: flex; gap: 18px; margin-top: 26px; color: var(--mut); font-size: 13px; flex-wrap: wrap; }
   .trust span { display: inline-flex; align-items: center; gap: 6px; }
-  .trust svg { color: var(--blue); }
+  .trust svg { color: var(--accent); }
   /* hero visual */
   .vis { position: relative; }
   .frame { display:block; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 6px 24px rgba(18,38,72,.08); overflow:hidden; }
@@ -56,30 +56,27 @@
   .pipe { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; position: relative; }
   .pipe::before { content:""; position:absolute; top:26px; left:10%; right:10%; height:1px; background:var(--line); }
   .pstage { text-align: center; padding: 0 12px; position: relative; }
-  .pstage .dot { width: 52px; height: 52px; margin: 0 auto 16px; border-radius: 14px; background: #fff; border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(18,58,117,.10); display: grid; place-items: center; color: var(--blue); position: relative; }
+  .pstage .dot { width:52px; height:52px; margin:0 auto 16px; border-radius:50%; background:var(--soft); display:grid; place-items:center; color:var(--ink); position:relative; }
   .pstage b { display: block; font-size: 15.5px; margin-bottom: 8px; }
   .pstage p { color: var(--mut); font-size: 12.5px; line-height: 1.7; }
   /* features */
-  .feats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
-  .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; transition: all .18s; }
-  .card:hover { transform: translateY(-3px); box-shadow: 0 16px 40px rgba(18,58,117,.12); border-color: #cfdfff; }
-  .card .ic { width: 44px; height: 44px; border-radius: 12px; background: #e9f0ff; color: var(--blue); display: grid; place-items: center; margin-bottom: 18px; }
+  .feats { display:grid; grid-template-columns:repeat(3,1fr); gap:36px; }
+  .card { padding:20px 0; border-top:1px solid var(--line); }
+  .card .ic { color:var(--ink); margin-bottom:14px; }
   .card h3 { font-size: 16.5px; margin-bottom: 10px; }
   .card p { color: var(--mut); font-size: 13.5px; line-height: 1.85; }
   /* cta */
-  div.cta { position:relative; border-radius:12px; background:var(--navy); color:#fff; padding:42px; display:flex; align-items:center; gap:40px; }
+  div.cta { position:relative; border-radius:12px; background:var(--soft); color:var(--ink); padding:42px; display:flex; align-items:center; gap:40px; }
   .cta .txt { position: relative; flex: 1; }
   .cta h2 { font-size: 27px; font-weight: 800; margin-bottom: 10px; }
-  .cta p { color: #cdd9f6; font-size: 14px; }
-  .cta .act { position: relative; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
-  .cta .btn.p { background: #fff; color: var(--navy); box-shadow: 0 10px 26px rgba(0,0,0,.25); justify-content: center; }
-  .cta .btn.s { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.35); color: #eaf1ff; justify-content: center; }
-  .cta .btn.s:hover { border-color: #fff; color: #fff; }
-  .cta .meta { position: relative; margin-top: 14px; color: #a9bfe8; font-size: 12px; text-align: right; }
+  .cta p { color:var(--mut); font-size:14px; }
+  .cta .act { display:flex; flex-direction:column; gap:8px; }
+  .cta .btn { justify-content:center; }
+  .cta .meta { margin-top:14px; color:var(--mut); font-size:12px; text-align:right; }
   /* footer */
   footer { border-top: 1px solid var(--line); color: var(--mut); font-size: 13px; padding: 24px 0; margin-top: 76px; }
   footer .wrap { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; }
-  footer a:hover { color: var(--blue); }
+  footer a:hover { color: var(--accent); }
   @media (max-width: 960px) {
     .hero .wrap { grid-template-columns: 1fr; gap: 44px; }
     h1 { font-size: 34px; }
@@ -99,7 +96,7 @@
 </head>
 <body>
 <header><div class="wrap nav">
-  <img class="logo" src="client/ui-next/mark-v2-convergence.svg" alt=""><b>Averis</b><span class="tip">数学建模工作台</span>
+  <img class="logo" src="client/ui-next/mark-v2-convergence.svg?v=11" alt=""><b>Averis</b><span class="tip">数学建模工作台</span>
   <div class="sp"></div>
   <a class="lk" href="#flow">工作流</a>
   <a class="lk" href="#why">特性</a>
@@ -125,7 +122,7 @@
     <p class="sub" style="font-size:13px;margin:18px 0 0">网页版可在本机保存草稿、查看数据表和编辑 LaTeX。附件仅本次可读，项目不会同步到桌面版。</p>
   </div>
   <figure class="vis">
-    <a class="frame" href="docs/ux/after/solve.png"><img src="docs/ux/after/solve.png" alt="放大查看求解工作台，左侧建模步骤、中间任务说明、右侧运行信息和底部日志"></a>
+    <a class="frame" href="docs/ux/after/solve.png?v=11"><img src="docs/ux/after/solve.png?v=11" alt="放大查看求解工作台，左侧建模步骤、中间任务说明、右侧运行信息和底部日志"></a>
     <figcaption>桌面端求解工作台 · 测试项目，点击放大</figcaption>
   </figure>
 </div></div>

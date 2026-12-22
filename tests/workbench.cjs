@@ -271,6 +271,10 @@ async function scenario({p,click,act,txt,desktop},who){
 async function preview({p,act,click,txt,desktop}){
   await p.goto(url);
   const main='#avMain ';
+  await act('usage');
+  assert.equal(await p.locator('[data-action=refresh-usage]').count(),0);
+  assert.match(await txt('#avUsageContent'),/桌面版/);
+  await act('cancel-profile');
   await act('new');await act('save-draft');
   assert.equal(await p.getAttribute(main+'[name=title]','aria-invalid'),'true');
   await p.fill(main+'[name=title]','草稿甲');
@@ -463,11 +467,78 @@ async function chatSafety({p,click,act,txt,desktop}){
   assert.deepEqual(trace[1].map(r=>r.path),['D:/QA/survey']);
   assert.deepEqual(trace[1][0].rows.map(m=>m.text),['已保存的原记录','测试回复']);
 }
+async function controls({p,act,click,txt,desktop}) {
+  await p.addInitScript(fixture,true);
+  await p.goto(url);
+  const palette=await p.evaluate(()=>{
+    const old={preset:'pure',background:'#ffffff',foreground:'#111111',accent:'#2563eb'};
+    return [AverisAppearance.normalize({light:old}).light.accent,
+      AverisAppearance.normalize({light:{...old,preset:'custom'}}).light.accent];
+  });
+  assert.deepEqual(palette,['#262724','#2563eb']);
+  await act('settings');
+  const contrast=p.locator('[name=appearanceContrast]');
+  await contrast.focus();await p.keyboard.press('Space');
+  assert.equal(await p.getAttribute('body','data-contrast'),'strong');
+  await click('[data-setting=cancel]');assert(!await contrast.isChecked());
+  await contrast.check();await click('[data-setting=save]');
+  await p.reload();await act('settings');assert(await contrast.isChecked());
+  await act('dashboard');await act('theme');
+  const readable=await p.locator('.av-new').evaluate(el=>{
+    const style=getComputedStyle(el);
+    return style.color===getComputedStyle(document.querySelector('.av-home-nav')).color;
+  });
+  assert(readable);
+  await act('theme');
+  await click('.av-continue [data-project]');await act('solve-config');
+  const toggle=p.locator('#avDialog [name=autoOpen]');
+  const before=await toggle.isChecked();
+  await toggle.focus();await p.keyboard.press('Space');
+  await click('#avDialog [value=save]');await act('solve-config');
+  assert.equal(await toggle.isChecked(),!before);
+  await p.keyboard.press('Escape');
+  await click('#avMain [data-action=editor]');
+  await p.waitForFunction(()=>document.querySelector('#editorText').value.includes('Methods'));
+  await click('#edBackToProject');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'avMain');
+  await p.fill('#avInput','保留当前任务说明');
+  await p.keyboard.press('Control+j');
+  await click('#avInspector [data-tab=materials]');
+  assert.equal(await p.getAttribute('.av-results-open','aria-expanded'),'true');
+  assert(await p.isVisible('#avInput'));
+  await click('#avInspector [data-file$=".csv"]');
+  await p.waitForSelector('#avInspector [data-preview] table');
+  assert.equal(await p.inputValue('#avInput'),'保留当前任务说明');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.getAttribute('.av-results-open','aria-expanded'),'false');
+  await p.evaluate(()=>{
+    qa.snap['D:/QA/survey'].approvals=[{stage:'scope',valid:true},{stage:'scope',valid:true},{stage:'design',valid:false}];
+    electronAPI.getUsageStats=async()=>({
+      success:true,totals:{input:0,output:0,tasks:3},daily:{},
+      trend:Array.from({length:7},(_,i)=>({date:'2026-01-0'+(i+1),input:0,output:0})),
+      tasks:[{status:'completed'},{status:'failed'},{status:'running'}]
+    });
+  });
+  await click('#avProjects [data-project$="/survey"]');await click('#avMain [data-tab=materials]');
+  const ratio=()=>p.locator('#avMain meter').evaluate(el=>[el.value,el.max]);
+  assert.deepEqual(await ratio(),[1,6]);
+  await act('usage');assert.deepEqual(await ratio(),[1,2]);
+  assert.match(await txt(),/50%/);
+  await p.evaluate(()=>{qa.stats=electronAPI.getUsageStats;electronAPI.getUsageStats=async()=>({success:false,error:'测试读取失败'})});
+  await act('refresh-usage');await p.waitForSelector('#avUsageContent :text("测试读取失败")');
+  assert.equal(await p.locator('[data-action=refresh-usage]').count(),1);
+  await p.evaluate(()=>{electronAPI.getUsageStats=async()=>({...await qa.stats(),tasks:[]})});
+  await act('refresh-usage');await p.waitForSelector('.av-usage-metric');
+  assert.equal(await p.locator('#avMain meter').count(),0);
+  console.log(desktop?'Electron':'Chrome','controls OK');
+}
+
 (async()=>{
   for(const desktop of [false,true]){
     await run(desktop,chatSafety);
     await run(desktop,recovery);
     if(process.argv.includes('--recovery'))continue;
+    await run(desktop,controls);
     await run(desktop,preview);
     if(process.argv.includes("--preview"))continue;
     for(const who of ['A','B','C'])await run(desktop,ctx=>scenario(ctx,who));

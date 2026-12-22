@@ -62,7 +62,8 @@
       if(!files.some(f=>f.relative===selected))selected='';
       if(!selected&&files.length&&ctx.inline&&!filter)selected=files[0].relative;
       const approvals = ctx.snapshot?.approvals || [];
-      const nextStage = survey ? stages.find(([id]) => !approvals.some(a => a.stage === id && a.valid)) : null;
+      const pending = survey ? stages.filter(([id]) => !approvals.some(a => a.stage === id && a.valid)) : [];
+      const nextStage = pending[0], confirmed = stages.length - pending.length;
       Object.assign(view,{selected,filter,group});
       const fileList=files.length?`<div class="av-i-files">${files.map(f=>{
         const info=fileInfo(f.relative);
@@ -76,7 +77,11 @@
         <button class="av-drop" data-dropzone="problem" data-kind="problem" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}添加题目 <small>或拖入</small></button>
         <button class="av-drop" data-dropzone="data" data-kind="data" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}添加附件 <small>或拖入</small></button></div>`:'';
       const approvalFiles=survey&&input?eligibleApprovalFiles():[];
-      const approvalUI = ctx.tab === 'materials' && survey ? `<section class="av-i-approval"><div class="av-i-approval-head"><div><span>团队阶段确认</span><strong>${nextStage ? esc(nextStage[1]) : '全部阶段已确认'}</strong></div>${nextStage ? `<button class="av-i-btn av-i-confirm" data-act="confirm-stage" ${run ? 'disabled' : ''}>确认此阶段材料</button>` : ''}</div>${nextStage ? `<p>选择本阶段实际审阅过的材料。确认后会核对文件指纹。请勿选择模板或占位文件。</p><div class="av-i-approval-files">${approvalFiles.map(f => `<label><input type="checkbox" data-approval-file="${esc(f.relative)}" ${chosen.has(f.relative) ? 'checked' : ''} ${run ? 'disabled' : ''}><span>${esc(f.relative)}</span><small>${bytes(f.size)}</small></label>`).join('') || '<small>没有可供确认的文件</small>'}</div>` : '<p>此项目各阶段均已确认。</p>'}</section>` : '';
+      const approvalUI = ctx.tab === 'materials' && survey ? `<section class="av-i-approval"><div class="av-i-approval-head"><div>
+        <strong>${nextStage ? esc(nextStage[1]) : '全部阶段已确认'}</strong>
+        ${Array.isArray(ctx.snapshot?.approvals)?`<meter min="0" max="${stages.length}" value="${confirmed}" aria-label="已确认的调研阶段"></meter>
+        <span>团队已确认 ${confirmed} / ${stages.length} 阶段</span>`:'<span>暂无阶段确认记录</span>'}
+      </div>${nextStage ? `<button class="av-i-btn av-i-confirm" data-act="confirm-stage" ${run ? 'disabled' : ''}>确认此阶段材料</button>` : ''}</div>${nextStage ? `<p>选择本阶段实际审阅过的材料。确认后会核对文件指纹。请勿选择模板或占位文件。</p><div class="av-i-approval-files">${approvalFiles.map(f => `<label><input type="checkbox" data-approval-file="${esc(f.relative)}" ${chosen.has(f.relative) ? 'checked' : ''} ${run ? 'disabled' : ''}><span>${esc(f.relative)}</span><small>${bytes(f.size)}</small></label>`).join('') || '<small>没有可供确认的文件</small>'}</div>` : '<p>此项目各阶段均已确认。</p>'}</section>` : '';
       const title=ctx.tab==='versions'?'版本记录':input?'题目与资料':'项目成果';
       const tools=ctx.desktop?`<button class="av-i-btn" data-act="refresh">刷新</button>
         ${!input?'<button class="av-i-btn" data-act="download">成果 ZIP</button>':''}
@@ -108,7 +113,7 @@
         ${ctx.desktop&&/\.(?:pdf|docx?|xlsx?|csv|png|jpe?g|txt|md|tex)$/i.test(ext)?'<button class="av-i-btn" data-act="open">打开</button>':''}
         ${/\.tex$/i.test(ext)&&ctx.desktop?'<button class="av-i-btn" data-action="editor">编辑论文</button>':''}
         <button class="av-i-btn" data-act="reference">引用</button>
-        <button class="av-i-btn" data-act="rename">显示名</button><button class="av-i-btn" data-act="hide">${fileInfo(relative).hidden?'恢复':'移出'}</button></header>`;
+        <button class="av-i-btn" data-act="rename">修改显示名</button><button class="av-i-btn" data-act="hide" title="仅更改列表显示，保留原始文件">${fileInfo(relative).hidden?'恢复':'移出'}</button></header>`;
       const ready=()=>!disposed && token===epoch;
       box.innerHTML=header+'<p class="av-i-hint">正在读取…</p>';
       try {

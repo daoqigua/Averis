@@ -27,7 +27,7 @@
   const DEFAULT_MATERIAL = 'solid';
   const PRESETS = {
     light: [
-      { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#111111', accent: '#2563eb' },
+      { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#20211f', accent: '#262724' },
       { id: 'paper', label: '暖纸', background: '#fffaf0', foreground: '#29251f', accent: '#7048a8' }
     ],
     dark: [
@@ -40,7 +40,7 @@
     mode: 'light',
     contrast: 'default',
     font: 'system',
-    light: { preset: 'pure', background: '#ffffff', foreground: '#111111', accent: '#2563eb' },
+    light: { preset: 'pure', background: '#ffffff', foreground: '#20211f', accent: '#262724' },
     dark: { preset: 'graphite', background: '#0f1115', foreground: '#f1f3f4', accent: '#8ab4f8' }
   };
   const FONT_IDS = FONTS.map(font => font.id);
@@ -90,14 +90,15 @@
     const presetId = typeof source.preset === 'string' && (source.preset === 'custom' || PRESETS[mode].some(item => item.id === source.preset))
       ? source.preset : fallback.preset;
     const base = presetId === 'custom' ? fallback : presetFor(mode, presetId);
+    // Only move intact old defaults to the new ink palette. Keep custom colours as supplied.
+    if (mode === 'light' && presetId === 'pure' && source.background === '#ffffff' &&
+        ['#111111', '#202124'].includes(source.foreground) && source.accent === '#2563eb') return { ...fallback };
     let customized = presetId === 'custom';
     const result = {};
     ['background', 'foreground', 'accent'].forEach(key => {
       const supplied = validHex(source[key]);
-      // Migrate the former pure-white default (#202124) to the requested brighter black.
-      const legacyLightDefault = mode === 'light' && presetId === 'pure' && key === 'foreground' && supplied && source[key].toLowerCase() === '#202124';
-      result[key] = supplied && !legacyLightDefault ? source[key].toLowerCase() : base[key];
-      if (supplied && !legacyLightDefault && result[key] !== base[key].toLowerCase()) customized = true;
+      result[key] = supplied ? source[key].toLowerCase() : base[key];
+      if (result[key] !== base[key]) customized = true;
     });
     result.preset = customized ? 'custom' : presetId;
     return result;

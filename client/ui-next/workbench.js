@@ -12,9 +12,10 @@
   const pathsEqual = (a, b) => String(a || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const paths = {
     arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+    refresh: '<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>',
     survey: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M8 10l1 1 2-2m2 1h3m-8 6 1 1 2-2m2 1h3"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
-    mark: '<g transform="scale(.75)"><path d="M6 8.67c6 0 9.07 2.93 11.73 8s4.27 8 9.6 8" stroke="var(--av-mark-path-1,#2856b5)" stroke-width="2.6" stroke-linecap="round"/><path d="M6 23.33c6 0 9.07-2.93 11.73-8s4.27-8 9.6-8" stroke="var(--av-mark-path-2,#2563eb)" stroke-width="2.6" stroke-linecap="round"/><circle cx="18" cy="16" r="3.1" fill="var(--av-mark-path-1,#2856b5)"/><circle cx="18" cy="16" r="1.1" fill="var(--av-blue-soft,#eef4ff)"/></g>',
+    mark: '<g transform="scale(.75)"><path d="M6 8.67c6 0 9.07 2.93 11.73 8s4.27 8 9.6 8" stroke="var(--av-mark-path-1,#2856b5)" stroke-width="2.6" stroke-linecap="round"/><path d="M6 23.33c6 0 9.07-2.93 11.73-8s4.27-8 9.6-8" stroke="var(--av-mark-path-2,#2563eb)" stroke-width="2.6" stroke-linecap="round"/><circle cx="18" cy="16" r="3.1" fill="var(--av-mark-path-1,#2856b5)"/><circle cx="18" cy="16" r="1.1" fill="var(--av-blue,#262724)"/></g>',
     add: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
     star: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9z"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2 2m8.8 8.8 2 2m0-12.8-2 2m-10.8 10.8-2 2"/>',
@@ -134,7 +135,7 @@
             </div>
           </nav>
         </aside>
-        <main id="avMain" class="av-main"></main>
+        <main id="avMain" class="av-main" tabindex="-1"></main>
         <div class="av-inspector-resizer" data-action="resize-panel" role="separator" aria-label="检查器宽度" aria-orientation="vertical" tabindex="0"></div>
         <aside id="avInspector" class="av-inspector" hidden></aside>
       </div>
@@ -177,6 +178,7 @@
         $('.av-titlebar').inert = false;
         state.view = state.beforeEditor || (state.active ? 'home' : 'dashboard');
         render();
+        $('#avMain').focus({preventScroll:true});
         if(state.active) loadRunState(state.generation);
         return true;
       },
@@ -456,7 +458,8 @@
     if (favorite) { e.preventDefault(); e.stopPropagation?.(); toggleProjectFavorite(favorite.dataset.projectFavorite); return; }
     const project = e.target.closest('button[data-project]');
     if (project) { activateProject(project.dataset.project,project.dataset.destination); return; }
-    if (e.target.closest('#avInspector')) return;
+    // The inspector can replace its tab buttons before this click bubbles here.
+    if (e.composedPath().includes($('#avInspector'))) return;
     const tab = e.target.closest('button[data-tab]');
     if (tab) {
       togglePanel(false);
@@ -1255,7 +1258,7 @@
       togglePanel(false);
       state.inlineInspector?.dispose();state.inlineInspector=null;
     }
-    $('#avTitleProject').textContent=state.view==='home'?state.active?.name||'项目':'项目工作台';
+    $('#avTitleProject').textContent=state.view==='home'?state.active?.name||'项目':({settings:'设置',new:'新建项目',profile:'个人资料',usage:'用量统计',preflight:'启动检查'})[state.view]||'项目工作台';
     $('.av-home-nav').setAttribute('aria-current',state.view==='dashboard'?'page':'false');
     if (state.view === 'new') renderNew();
     else if (state.view === 'settings') renderSettings();
@@ -1289,12 +1292,12 @@
     const hiddenCount=Math.max(0,list.length-visibleCount);
     const row=project=>{
       const key=projectPathKey(project.path),pinned=state.favorites.has(key),activeProject=state.view==='home'&&pathsEqual(state.active?.path,project.path),statusKey=projectStatusKey(project.status),templateLabel=project.paperTemplate||project.template;
-      return `<div class="av-project-row"><button class="av-project ${activeProject?'active':''}" data-project="${escapeHtml(project.path)}" aria-current="${activeProject?'page':'false'}"><span class="av-project-main"><span class="av-project-name">${escapeHtml(project.name)}</span><span class="av-project-meta"><span class="av-project-status" data-status="${statusKey}"><i aria-hidden="true"></i>${desktop?escapeHtml(projectStatusLabel(project.status)):'浏览器草稿'}</span><span class="av-project-template">${escapeHtml(templateLabel||'项目')}</span></span></span></button><button class="av-project-favorite ${pinned?'active':''}" data-project-favorite="${escapeHtml(project.path)}" aria-label="${pinned?'取消收藏':'收藏'} ${escapeHtml(project.name)}" aria-pressed="${pinned}" title="${pinned?'取消收藏':'收藏项目'}">${icon('star',15)}</button></div>`;
+      return `<div class="av-project-row"><button class="av-project ${activeProject?'active':''}" data-project="${escapeHtml(project.path)}" aria-current="${activeProject?'page':'false'}"><span class="av-project-main"><span class="av-project-name" title="${escapeHtml(project.name)}">${escapeHtml(project.name)}</span><span class="av-project-meta"><span class="av-project-status" data-status="${statusKey}"><i aria-hidden="true"></i>${desktop?escapeHtml(projectStatusLabel(project.status)):'浏览器草稿'}</span><span class="av-project-template">${escapeHtml(templateLabel||'项目')}</span></span></span></button><button class="av-project-favorite ${pinned?'active':''}" data-project-favorite="${escapeHtml(project.path)}" aria-label="${pinned?'取消收藏':'收藏'} ${escapeHtml(project.name)}" aria-pressed="${pinned}" title="${pinned?'取消收藏':'收藏项目'}">${icon('star',15)}</button></div>`;
     };
-    const heading=`<div class="av-project-heading"><span>项目</span><span class="av-project-count">${list.length}</span></div>`;
+    const heading=state.query?`<div class="av-project-heading"><span>搜索结果</span><span class="av-project-count">${list.length}</span></div>`:'';
     const sections=`${favoriteVisible.length?`<section class="av-project-section" aria-labelledby="avFavoritesLabel"><h2 id="avFavoritesLabel" class="av-project-section-label">已收藏 <span>${favorite.length}</span></h2>${favoriteVisible.map(row).join('')}</section>`:''}${recentVisible.length?`<section class="av-project-section" aria-labelledby="avRecentLabel"><h2 id="avRecentLabel" class="av-project-section-label">最近项目 <span>${recent.length}</span></h2>${recentVisible.map(row).join('')}</section>`:''}`;
     const toggle=hiddenCount?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="false">显示其余 ${hiddenCount} 个项目 <span aria-hidden="true">⌄</span></button>`:state.projectsExpanded&&!state.query&&list.length>5?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="true">收起项目列表 <span aria-hidden="true">⌃</span></button>`:'';
-    host.innerHTML=`${heading}${list.length?sections+(state.query?'':toggle):`<p class="av-empty-small">${state.query?'没有符合条件的项目':'新建一个项目，开始研究。'}</p>`}`;
+    host.innerHTML=`${heading}${list.length?sections+(state.query?'':toggle):`<p class="av-empty-small">${state.query?'没有符合条件的项目':'最近打开的项目会显示在这里'}</p>`}`;
   }
 
   function renderPreflight(){
@@ -1335,16 +1338,19 @@
       ${filter('filter','项目状态',[['','全部状态'],...['ready','running','materials','team','failed','stopped','cancelled','finished'].map(s=>[s,projectStatusLabel(s==='team'?'waiting_user':s==='materials'?'waiting_material':s)])])}
       ${filter('order','时间排序',[['recent','最近访问'],['updated','最近更新'],['old','最早访问']])}</div></div>
       <div class="av-list">${rows.length?`<div class="av-list-row av-list-header"><span>项目名称</span><span>类型</span><span>状态</span><span>${state.order==='updated'?'更新时间':'访问时间'}</span></div>`+rows.map(p=>`<div class="av-list-row">
-        <button class="av-text-btn" data-project="${escapeHtml(p.path)}" ${p.removed?'disabled':''}>${icon('folder',17)}<b>${escapeHtml(p.name)}</b></button>
+        <button class="av-text-btn" data-project="${escapeHtml(p.path)}" ${p.removed?'disabled':''}>${icon('folder',17)}<b title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</b></button>
         <span>${projectTypeOf(p)==='survey'?'市场调查':'数学建模'}</span>${status(p)}<time>${dateText(state.order==='updated'?p.updatedAt:p.accessed)}</time>
         <button class="av-text-btn" data-manage="${escapeHtml(p.path)}" aria-label="管理 ${escapeHtml(p.name)}">${p.removed?'恢复':'管理'}</button></div>`).join(''):'<p class="av-note">这里没有匹配的项目。可以更换筛选条件，或用 Ctrl+K 搜索名称。</p>'}</div>`;
-    const proceed=(p,dest,label)=>`<button class="av-text-btn" data-project="${escapeHtml(p.path)}" data-destination="${dest}">${label}</button>`;
+    const proceed=(p,dest,label,mark)=>`<button class="av-text-btn" data-project="${escapeHtml(p.path)}" data-destination="${dest}">${mark?icon(mark,16):''}${label}</button>`;
     const resume=last?`<section class="av-continue">
-       <div><span class="av-caption">${rank.has(projectPathKey(last.path))?'继续上次工作':'最近项目'}</span><h2>${escapeHtml(last.name)}</h2>
-        <div class="av-row">${status(last)}<span>${escapeHtml(last.paperTemplate||last.template)}</span><span>${escapeHtml(last.phase||'')}</span></div></div>
+       <div><span class="av-caption">${rank.has(projectPathKey(last.path))?'继续上次工作':'最近项目'}</span><h2 title="${escapeHtml(last.name)}">${escapeHtml(last.name)}</h2>
+        <div class="av-row">${status(last)}<span>${escapeHtml(last.paperTemplate||last.template)}</span></div>
+        ${last.phase?`<p>${escapeHtml(last.phase)}</p>`:''}</div>
        <button class="av-primary" data-project="${escapeHtml(last.path)}">打开项目 ${icon('arrow',16)}</button>
-       <footer class="av-row">${proceed(last,'materials','题目与资料')}${proceed(last,'overview','运行记录')}${proceed(last,'results',escapeHtml(last.output||'检查成果'))}
-       <button class="av-text-btn" data-action="go-editor" data-path="${escapeHtml(last.path)}">${escapeHtml(last.paper||'编辑论文')}</button></footer>
+      <footer class="av-row">${proceed(last,'materials','题目与资料','folder')}${proceed(last,'overview','运行记录','usage')}${proceed(last,'results','检查成果','chart')}
+        <button class="av-text-btn" data-action="go-editor" data-path="${escapeHtml(last.path)}">${icon('file',16)}编辑论文</button></footer>
+      ${last.output?`<button class="av-text-btn av-latest" data-project="${escapeHtml(last.path)}" data-destination="results"><small>项目成果</small>${escapeHtml(last.output)}</button>`:''}
+      ${last.paper?`<button class="av-text-btn av-latest" data-action="go-editor" data-path="${escapeHtml(last.path)}"><small>项目论文</small>${escapeHtml(last.paper)}</button>`:''}
       </section>`:'';
     const todo=recent.filter(p=>['materials','team','failed','running'].includes(projectStatusKey(p.status))).slice(0,4);
     const welcome=`<section class="av-intro"><h2>选择项目类型</h2>
@@ -1352,11 +1358,11 @@
     const empty=`<div class="av-first-steps"><h2>从赛题到论文</h2>${[['准备项目','先保存题面，随时补充附件。'],['检查并求解','桌面端配置模型，检查运行环境。'],['核对成果','查看数据、图表和代码，验证结论。'],['编辑论文','整理章节，在桌面端编译导出。']].map(([title,hint],i)=>`<div><span>${i+1}</span><section><b>${title}</b><p>${hint}</p></section></div>`).join('')}</div>`;
     main.innerHTML=`<div class="av-page av-dashboard"><div class="av-bound">
       <header class="av-page-head"><div><h1>项目工作台</h1><p>${desktop?'管理本机项目，继续求解和论文写作。':'在浏览器中建立草稿、查看数据和编辑论文。连接模型、求解与导出需要桌面版。'}</p></div>
-      ${desktop?'<button class="av-ghost" data-action="reload-projects">刷新项目</button>':'<a class="av-ghost" href="https://github.com/daoqigua/Averis/releases/latest" target="_blank" rel="noopener">下载桌面版 ↗</a>'}</header>
+      ${desktop?`<button class="av-text-btn" data-action="reload-projects">${icon('refresh',16)} 刷新项目</button>`:'<a class="av-text-btn" href="https://github.com/daoqigua/Averis/releases/latest" target="_blank" rel="noopener">下载桌面版 ↗</a>'}</header>
       ${state.loading?'<p role="status">正在读取项目…</p>':state.listError?`<p role="alert">${escapeHtml(state.listError)} <button class="av-ghost" data-action="reload-projects">重试</button></p>`:`
       ${draft?`<div class="av-draft-strip"><span>未完成的草稿 · ${escapeHtml(d.title||'尚未命名')}</span><button class="av-text-btn" data-action="new">继续填写 ${icon('arrow',15)}</button></div>`:''}
       <div class="av-dash-top">${resume||welcome}
-        ${last?`<aside class="av-todo"><h2>待处理与运行中</h2>${todo.length?todo.map(p=>proceed(p,'overview',escapeHtml(p.name)+' · '+projectStatusLabel(p.status))).join(''):'<p>没有待补充、待确认或正在运行的任务。</p>'}
+        ${last?`<aside class="av-todo"><h2>待处理与运行中</h2>${todo.length?todo.map(p=>proceed(p,'overview',`<span title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>${status(p)}`)).join(''):'<p>暂时没有需要跟进的任务。</p>'}
           ${!state.connection?.hasKey&&desktop?'<button class="av-text-btn" data-action="connection-settings">配置模型服务</button>':''}</aside>`:empty}
       </div>
       ${state.projects.length?table:`<section class="av-starters"><h2>常用工具</h2><div>
@@ -1371,12 +1377,12 @@
     if(!project)return;
     const dialog=$('#avDialog');
     dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">管理项目</h2>
-      <label>本机显示名称<input name="alias" required maxlength="100" value="${escapeHtml(project.name)}"></label>
-      <p>${desktop?escapeHtml(path):'草稿保存在此浏览器'}<br>改名、归档和移出只影响本机列表，原始文件和目录保持不变。</p>
-      <footer><button class="av-primary" value="save">保存名称</button>
-      <button class="av-ghost" value="archive">${project.removed||project.archived?'恢复到项目':'归档'}</button>
-      ${project.removed?'':'<button class="av-text-btn av-danger" value="remove">移出列表</button>'}
-      <button value="cancel" formnovalidate class="av-ghost">取消</button></footer></form>`;
+    <label class="av-field">本机显示名称<input name="alias" required maxlength="100" value="${escapeHtml(project.name)}"></label>
+    <p>${desktop?escapeHtml(path):'草稿保存在此浏览器'}<br>改名、归档和移出只影响本机列表，原始文件和目录保持不变。</p>
+    <footer><button class="av-primary" value="save">保存名称</button>
+    ${project.removed?'':'<button class="av-text-btn av-danger" value="remove">移出列表</button>'}
+    <button class="av-ghost" value="archive">${project.removed||project.archived?'恢复到项目':'归档'}</button>
+    <button value="cancel" formnovalidate class="av-ghost">取消</button></footer></form>`;
     dialog.querySelector('form').onsubmit=e=>{
       const action=e.submitter?.value;
       if(!action||action==='cancel')return;
@@ -1392,7 +1398,18 @@
   }
   function renderProfile() {
     const profile=localProfile();
-    $('#avMain').innerHTML=`<div class="av-page av-profile-page"><header class="av-page-head"><div><span class="av-kicker">本机资料</span><h1>个人资料</h1><p>管理此设备上的显示名称；这里不是服务商账户。</p></div><button class="av-icon" data-action="cancel-profile" aria-label="返回">${icon('close')}</button></header><section class="av-profile-hero"><button type="button" class="av-profile-avatar" data-action="pick-profile-avatar" aria-label="更换本机头像" title="更换本机头像">${profileMark(30)}<span class="av-profile-spark">${icon('spark',12)}</span></button><div class="av-profile-summary"><span class="av-profile-eyebrow">AVERIS · LOCAL PROFILE</span><h2>${escapeHtml(profile.name||'尚未设置显示名称')}</h2><p>本机显示资料 · 不会同步到云端</p><button type="button" class="av-profile-link" data-action="pick-profile-avatar">更换头像</button>${profile.avatar?'<button type="button" class="av-profile-link" data-action="remove-profile-avatar">移除头像</button>':''}</div></section><section class="av-profile-card"><div class="av-profile-card-heading"><span class="av-profile-icon">${icon('profile',18)}</span><div><h2>显示名称</h2><p>仅保存在这台电脑，不会发送给模型。</p></div></div><label class="av-profile-field"><span>名称</span><input id="avDisplayName" maxlength="40" autocomplete="nickname" value="${escapeHtml(profile.name)}" placeholder="输入一个显示名称"></label><div class="av-profile-actions"><span>最多 40 个字符</span><div><button class="av-s-secondary" data-action="cancel-profile">返回</button><button class="av-primary" data-action="save-profile">保存资料</button></div></div><input type="file" id="avProfileAvatarInput" accept="image/png,image/jpeg,image/webp" hidden></section><section class="av-profile-separate"><div><span class="av-profile-icon">${icon('usage',18)}</span><div><h2>用量统计单独查看</h2><p>本机记录的任务与 Token 使用情况，与个人资料分开呈现。</p></div></div><button class="av-ghost" data-action="usage">查看用量统计 ${icon('open',14)}</button></section><p class="av-profile-privacy">Averis 不提供云端个人账户。模型 API 密钥保存在系统安全存储中；服务商配额与账单需在服务商处查看。</p></div>`;
+    $('#avMain').innerHTML=`<div class="av-page av-profile-page">
+      <header class="av-page-head"><div><h1>个人资料</h1><p>头像和名称仅保存在本机，不会发送给模型。</p></div><button class="av-icon" data-action="cancel-profile" aria-label="返回">${icon('close')}</button></header>
+      <section class="av-profile-hero"><button type="button" class="av-profile-avatar" data-action="pick-profile-avatar" aria-label="更换本机头像" title="更换本机头像">${profileMark(30)}</button>
+        <div class="av-profile-summary"><h2>${escapeHtml(profile.name||'尚未设置显示名称')}</h2><button type="button" class="av-profile-link" data-action="pick-profile-avatar">更换头像</button>${profile.avatar?'<button type="button" class="av-profile-link" data-action="remove-profile-avatar">移除头像</button>':''}</div>
+        <input type="file" id="avProfileAvatarInput" accept="image/png,image/jpeg,image/webp" hidden>
+      </section>
+      <section class="av-profile-card"><label class="av-profile-field"><span>显示名称</span><input id="avDisplayName" maxlength="40" autocomplete="nickname" value="${escapeHtml(profile.name)}" placeholder="输入一个显示名称"></label>
+        <div class="av-profile-actions"><span>最多 40 个字符</span><div><button class="av-ghost" data-action="cancel-profile">返回</button><button class="av-primary" data-action="save-profile">保存资料</button></div></div>
+      </section>
+      <section class="av-profile-separate"><div><span class="av-profile-icon">${icon('usage',18)}</span><div><h2>用量统计</h2><p>查看本机记录的任务与 Token 用量。</p></div></div>
+        <button class="av-text-btn" data-action="usage">查看用量统计 ${icon('arrow',14)}</button></section>
+      <p class="av-profile-privacy">模型 API 密钥由桌面版保存在系统安全存储中。配额和账单请到服务商处查看。</p></div>`;
   }
   function saveProfile() {
     const input=$('#avDisplayName'), value=String(input?.value||'').trim().slice(0,40);
@@ -1427,22 +1444,27 @@
     notice('已移除本机头像。','success');renderProfile();
   }
   function renderUsage() {
-    $('#avMain').innerHTML=`<div class="av-page av-usage-page"><header class="av-page-head"><div><span class="av-kicker">本机记录</span><h1>用量统计</h1><p>任务与 Token 使用情况来自本机记录，不代表服务商剩余额度。</p></div><div class="av-usage-head-actions"><button class="av-ghost av-usage-refresh" data-action="refresh-usage">${icon('refresh',15)} 刷新</button><button class="av-icon" data-action="cancel-profile" aria-label="返回工作区" title="返回工作区">${icon('close')}</button></div></header><div id="avUsageContent" class="av-usage-content" aria-live="polite"></div></div>`;
+    const refresh=typeof api.getUsageStats==='function'
+      ? `<button class="av-ghost av-usage-refresh" data-action="refresh-usage">${icon('refresh',15)} 刷新</button>` : '';
+    $('#avMain').innerHTML=`<div class="av-page av-usage-page"><header class="av-page-head"><div><h1>用量统计</h1><p>任务与 Token 使用情况来自本机记录，不代表服务商剩余额度。</p></div><div class="av-usage-head-actions">${refresh}<button class="av-icon" data-action="cancel-profile" aria-label="返回工作区" title="返回工作区">${icon('close')}</button></div></header><div id="avUsageContent" class="av-usage-content" aria-live="polite"></div></div>`;
     renderUsageContent();
   }
   function renderUsageContent() {
     const host=$('#avUsageContent');if(!host)return;
     const data=state.usage;
+    const refresh=$('.av-usage-refresh');
+    if(refresh)refresh.disabled=!data||data.status==='loading';
     if(!data||data.status==='loading') { host.innerHTML=`<div class="av-usage-state"><span class="av-usage-loader" aria-hidden="true"></span><p>正在读取本机用量记录…</p></div>`;return; }
-    if(data.status!=='ready') { host.innerHTML=`<section class="av-usage-state av-usage-empty"><span class="av-usage-empty-icon">${icon('usage',24)}</span><h2>${escapeHtml(data.title||'本机用量暂不可用')}</h2><p>${escapeHtml(data.message||'无法读取记录；不会用演示数字替代真实用量。')}</p><button class="av-ghost" data-action="refresh-usage">${icon('refresh',15)} 重试</button></section>`;return; }
+    if(data.status!=='ready') { host.innerHTML=`<section class="av-usage-state av-usage-empty"><span class="av-usage-empty-icon">${icon('usage',24)}</span><h2>${escapeHtml(data.title)}</h2><p>${escapeHtml(data.message)}</p></section>`;return; }
     const totals=data.totals, week=data.week, days=Object.keys(data.daily).filter(day=>data.daily[day].input+data.daily[day].output+data.daily[day].tasks>0).length;
     const terminal=data.tasks.filter(task=>['completed','failed','interrupted','cancelled'].includes(task.statusKey)), done=terminal.filter(task=>task.statusKey==='completed').length;
     const completion=terminal.length?Math.round(done/terminal.length*100)+'%':'—';
     const cards=[
-      ['spark','累计任务',String(totals.tasks),'近 7 天新增 '+week.tasks+' 个'],
-      ['usage','累计 Token',formatUsageTokens(totals.input+totals.output),'输入 '+formatUsageTokens(totals.input)+' · 输出 '+formatUsageTokens(totals.output)],
-      ['chart','近 7 天 Token',formatUsageTokens(week.input+week.output),'输入 '+formatUsageTokens(week.input)+' · 输出 '+formatUsageTokens(week.output)],
-      ['check','任务完成率',completion,terminal.length?'最近 '+terminal.length+' 条已结束任务':'暂无已结束任务']
+      ['累计任务',String(totals.tasks),'近 7 天新增 '+week.tasks+' 个'],
+      ['累计 Token',formatUsageTokens(totals.input+totals.output),'输入 '+formatUsageTokens(totals.input)+' · 输出 '+formatUsageTokens(totals.output)],
+      ['近 7 天 Token',formatUsageTokens(week.input+week.output),'输入 '+formatUsageTokens(week.input)+' · 输出 '+formatUsageTokens(week.output)],
+      ['任务完成率',completion,terminal.length?`已完成 ${done} / 已结束 ${terminal.length}`:'暂无已结束任务',
+        terminal.length?`<meter aria-label="已结束任务中的完成比例" min="0" max="${terminal.length}" value="${done}">${completion}</meter>`:'']
     ];
     const max=Math.max(1,...week.rows.map(row=>row.input+row.output));
     const bars=week.rows.map((row,index)=>{
@@ -1450,13 +1472,13 @@
       const day=row.date.slice(5).replace('-','/');
       return `<div class="av-usage-column" style="--bar-order:${index}" title="${day} · 输入 ${formatUsageTokens(row.input)} · 输出 ${formatUsageTokens(row.output)}"><div class="av-usage-bar-area"><div class="av-usage-stack" style="height:${height}%"><i class="av-usage-input" style="height:${inPart}%"></i><i class="av-usage-output" style="height:${outPart}%"></i></div></div><span>${day}</span></div>`;
     }).join('');
-    host.innerHTML=`<div class="av-usage-metrics">${cards.map(([ico,label,value,sub])=>`<article class="av-usage-metric"><span class="av-usage-metric-icon">${icon(ico,18)}</span><span class="av-usage-metric-label">${label}</span><strong>${value}</strong><small>${sub}</small></article>`).join('')}</div><section class="av-usage-chart-card"><header><div><span class="av-profile-eyebrow">ACTIVITY</span><h2>近 7 天用量</h2><p>${days} 天有本机记录</p></div><div class="av-usage-legend"><span><i class="av-usage-input"></i>输入</span><span><i class="av-usage-output"></i>输出</span></div></header><div class="av-usage-chart">${bars}</div></section><p class="av-usage-footnote">仅汇总 Averis 本机记录的输入 / 输出 Token 与任务状态；不代表模型服务商配额、余额或账单。</p>`;
+    host.innerHTML=`<div class="av-usage-metrics">${cards.map(([label,value,sub,meter=''])=>`<article class="av-usage-metric"><span class="av-usage-metric-label">${label}</span><strong>${value}</strong><small>${sub}</small>${meter}</article>`).join('')}</div><section class="av-usage-chart-card"><header><div><h2>近 7 天用量</h2><p>${days} 天有本机记录</p></div><div class="av-usage-legend"><span><i class="av-usage-input"></i>输入</span><span><i class="av-usage-output"></i>输出</span></div></header><div class="av-usage-chart">${bars}</div></section><p class="av-usage-footnote">仅汇总 Averis 本机记录的输入 / 输出 Token 与任务状态；不代表模型服务商配额、余额或账单。</p>`;
   }
   async function loadUsageStats() {
     const generation=++state.usageGeneration;
     state.usage={status:'loading'};renderUsageContent();
     const finish=value=>{if(generation!==state.usageGeneration||state.view!=='usage')return;state.usage=value;renderUsageContent();};
-    if(typeof api.getUsageStats!=='function') { finish({status:'unavailable',title:'桌面端才可读取用量',message:'当前预览没有本机模型调用记录；为避免误导，不显示演示数据。'});return; }
+    if(typeof api.getUsageStats!=='function') { finish({status:'unavailable',title:'请在桌面版查看用量',message:'在运行任务的电脑上打开 Averis 桌面版，选择左下角的“用量统计”。'});return; }
     try {
       const result=await api.getUsageStats();
       if(!result||result.success!==true) throw Error(result?.error||'读取用量失败');
@@ -1485,7 +1507,10 @@
       <label><span>队伍号</span><input name="team" maxlength="24" value="${escapeHtml(math.team)}" placeholder="选填"></label>
       <label class="av-config-wide"><span>求解模型 ID</span><input list="avModels" name="model" value="${escapeHtml(math.model)}" placeholder="跟随当前模型连接"><datalist id="avModels">${choiceList(modelOptions.map(x=>[x,x]))}</datalist></label>
       <label class="av-config-wide"><span>输出目录</span><div class="av-inline-field"><input name="outDir" value="${escapeHtml(math.outDir)}" placeholder="使用默认工作目录">${api.openFolderDialog?'<button type="button" class="av-ghost" data-action="pick-output-dir">选择…</button>':''}</div></label>
-    </div><div class="av-switches"><label><input type="checkbox" name="envCheck" ${math.envCheck?'checked':''}>求解环境自检</label><label><input type="checkbox" name="autoOpen" ${math.autoOpen?'checked':''}>完成后打开输出目录</label></div>`;
+    </div><div class="av-switches">
+      <label><span>求解环境自检<small>启动前检查本机运行环境</small></span><input role="switch" type="checkbox" name="envCheck" ${math.envCheck?'checked':''}></label>
+      <label><span>自动打开输出目录<small>任务完成后查看生成的文件</small></span><input role="switch" type="checkbox" name="autoOpen" ${math.autoOpen?'checked':''}></label>
+    </div>`;
   }
 
   function sourceFields(source) {
@@ -1501,7 +1526,7 @@
     dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">求解配置 · ${escapeHtml(project.name)}</h2>
       ${math?configFields(draftMathConfig(project)):'<p>市场调查使用正大杯模板，按团队确认阶段推进。</p>'}
       ${sourceFields(state.source)}
-      <p role="alert"></p><footer><button value="save" class="av-primary">保存项目参数</button><button value="cancel" class="av-ghost">取消</button></footer></form>`;
+    <p role="alert"></p><footer><button value="save" class="av-primary">保存项目参数</button><button value="cancel" class="av-ghost" formnovalidate>取消</button></footer></form>`;
     const form=dialog.querySelector('form');
     const pick=form.querySelector('[data-action="pick-output-dir"]');
     if(pick)pick.onclick=async()=>{
@@ -1610,6 +1635,7 @@
     if(force!==false&&['materials','results','versions'].includes(state.tab)) {state.tab='overview';renderHome();}
     state.panel=typeof force==='boolean'?force:!state.panel;
     const host=$('#avInspector'); host.hidden=!state.panel;
+    $('.av-results-open')?.setAttribute('aria-expanded',String(state.panel));
     if(state.panel) {
       if(innerWidth>1280)resizePanel(Number(localStorage.getItem('averis.ui.panelWidth'))||410);
       renderPanel();
@@ -1678,6 +1704,7 @@
     editor.classList.add('av-editor-surface', 'active');
     editor.hidden = false;
     editor.setAttribute('aria-hidden', 'false');
+    $('#avTitleProject').textContent=state.active?.name||'论文编辑';
     $('.av-body').inert = true;
     $('.av-titlebar').inert = true;
   }
@@ -1722,12 +1749,12 @@
     const nav=tabs.map(([value,label])=>`<button data-tab="${value}" class="${state.tab===value?'active':''}" aria-current="${state.tab===value?'page':'false'}">${label}</button>`).join('');
     state.inlineInspector?.dispose();state.inlineInspector=null;
     main.dataset.path=state.active.path;main.dataset.viewTab=state.tab;
-    main.innerHTML=`<header class="av-chat-head"><div><h1>${escapeHtml(state.active.name)}</h1>
+    main.innerHTML=`<header class="av-chat-head"><div><h1 title="${escapeHtml(state.active.name)}">${escapeHtml(state.active.name)}</h1>
       <span class="av-status ${status.cls}" role="status"><i></i>${status.label}</span></div>
       <div class="av-project-actions">
         ${desktop?`<button class="av-ghost" data-action="open-folder">${icon('folder',16)}工作目录</button>`:''}
         <button class="av-ghost" data-action="editor" ${state.busy?'disabled':''}>${icon('file',16)}论文编辑</button>
-        <button class="av-ghost av-results-open" data-action="panel" title="切换文件检查器 Ctrl+J">${icon('panel',16)}检查器</button>
+        <button class="av-ghost av-results-open" data-action="panel" aria-controls="avInspector" aria-expanded="${state.panel}" title="切换文件检查器 Ctrl+J">${icon('panel',16)}检查器</button>
       </div></header>
       <nav class="av-tabs av-project-tabs" aria-label="项目页面">${nav}</nav>
       ${state.readError?`<div role="alert" class="av-draft-strip">读取失败 · ${escapeHtml(state.readError)} <button class="av-ghost" data-action="reload-project">重试</button></div>`:''}

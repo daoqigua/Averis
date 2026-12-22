@@ -36,19 +36,19 @@
     function render() {
       const c = current || {}, id = c.apiProvider || 'custom';
       const choices = providers.some(p => p.id === id) ? providers : [...providers, provider(id)];
-      host.innerHTML = `<header class="av-s-head"><div><span class="av-s-kicker">模型服务与 API</span><h2>模型连接</h2><p>${ctx.desktop?'先测试，再保存。密钥交给桌面端安全存储。':'浏览器仅预览配置，不会测试或保存密钥。请勿填写真实密钥。'}</p></div>${ctx.back ? '<button type="button" class="av-s-quiet" data-action="back">返回</button>' : ''}</header>
-        <div class="av-s-card"><div class="av-s-step"><span>01</span><div><strong>服务端点</strong><small>自定义模型服务或兼容 API</small></div></div>
+      host.innerHTML = `<header class="av-s-head"><div><h2>模型连接</h2><p>${ctx.desktop?'先测试，再保存。密钥交给桌面端安全存储。':'浏览器仅预览配置，不会测试或保存密钥。请勿填写真实密钥。'}</p></div>${ctx.back ? '<button type="button" class="av-s-close" data-action="back" aria-label="关闭设置" title="关闭设置">×</button>' : ''}</header>
+        <div class="av-s-card"><div class="av-s-step"><strong>服务端点</strong></div>
         <label class="av-s-label">服务商<select name="provider">${choices.map(p => `<option value="${esc(p.id)}" ${id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <div class="av-s-label"><label for="av-s-base-${catalogPanelId}">API Base URL</label><div class="av-s-inline"><select name="protocol" aria-label="端点协议"><option value="https:">HTTPS</option><option value="http:">HTTP（仅本机）</option></select><input id="av-s-base-${catalogPanelId}" name="base" type="url" autocomplete="url" placeholder="https://example.com/v1" value="${esc(c.apiBase || provider(id).base)}"></div><small>仅允许 HTTPS；HTTP 仅限本机回环地址。</small></div>
-        <div class="av-s-step"><span>02</span><div><strong>认证与模型</strong><small>填写服务商提供的模型标识。</small></div></div>
+        <div class="av-s-step"><strong>认证与模型</strong></div>
         <label class="av-s-label">API Key<span class="av-s-inline"><input name="key" type="password" autocomplete="new-password" placeholder="${c.hasKey ? '已保存密钥；留空仅限同一端点复用' : '粘贴 API Key'}"><button type="button" class="av-s-secondary" data-action="reveal-key" aria-label="显示密钥" aria-pressed="false">显示</button></span></label>
         <div class="av-s-model-field"><label class="av-s-label" for="av-s-model-${catalogPanelId}">模型 ID<input id="av-s-model-${catalogPanelId}" name="model" type="text" autocomplete="off" value="${esc(c.apiModel || '')}" placeholder="例如服务商控制台提供的模型 ID" maxlength="200"></label>
-        <div class="av-s-model-toolbar"><button type="button" class="av-s-secondary" data-action="models" ${typeof api.averisApiProbe !== 'function' ? 'disabled title="仅 Averis 桌面端可获取目录"' : ''}>获取模型目录</button><span class="av-s-model-count" data-model-count aria-live="polite">尚未获取</span><button type="button" class="av-s-secondary" data-action="toggle-models" aria-expanded="false" aria-controls="${catalogPanelId}" disabled>展开目录</button></div>
-        <small class="av-s-model-note">获取目录使用 GET /models，不会运行模型推理或发送测试提示词。${typeof api.averisApiProbe !== 'function' ? '浏览器预览不可拉取：缺少 Averis 桌面端安全 API 通道。' : '目录请求经 Averis 桌面端安全 API 通道发送。'}</small>
+        <div class="av-s-model-toolbar"><button type="button" class="av-s-secondary" data-action="models" ${typeof api.averisApiProbe !== 'function' ? 'disabled title="仅 Averis 桌面端可获取目录"' : ''}>获取模型目录</button><span class="av-s-model-count" data-model-count aria-live="polite">尚未获取</span><button type="button" class="av-s-quiet" data-action="toggle-models" aria-expanded="false" aria-controls="${catalogPanelId}" disabled>展开目录</button></div>
+        <small class="av-s-model-note">获取目录仅发送 GET /models 请求，不调用模型。</small>
         <div class="av-s-model-panel" data-model-panel id="${catalogPanelId}" hidden><label class="av-s-model-search">搜索模型<input name="modelSearch" type="search" autocomplete="off" placeholder="按模型 ID 筛选" disabled></label><div class="av-s-model-list" data-model-list role="list" aria-label="可用模型"></div></div></div>
         <label class="av-s-label">接口格式<select name="format">${[['auto','自动识别'],['openai','OpenAI Chat Completions'],['responses','OpenAI Responses'],['anthropic','Anthropic Messages']].map(x => `<option value="${x[0]}" ${(c.apiFormat || provider(id).format) === x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select></label>
-        <div class="av-s-actions"><div class="av-s-test" data-result role="status">${!api.averisWorkbench ? '连接管理仅在 Averis 桌面端可用；此预览不会发送请求。' : c.hasKey ? '已找到安全保存的连接。修改配置后需重新测试。' : '填写端点、模型与密钥后，先实测连接再保存。'}</div><div class="av-s-action-buttons"><button type="button" class="av-s-secondary" data-action="test" ${typeof api.averisApiProbe !== 'function' ? 'disabled title="仅 Averis 桌面端可测试连接"' : ''}>测试连接</button><button type="button" class="av-s-secondary" data-action="cache" title="向当前服务商连续发送两次相同测试提示词，读取缓存用量" ${typeof api.averisApiProbe !== 'function' ? 'disabled' : ''}>测缓存命中</button><button type="button" class="av-s-primary" data-action="save" disabled>测试通过后保存</button></div></div></div>
-        <p class="av-s-foot">${ctx.desktop?'测试会向所选端点发送请求。切换到其他来源时必须重新填写密钥。':'在桌面端打开设置，测试通过后即可保存连接。'}</p>`;
+        <div class="av-s-actions"><div class="av-s-test" data-result role="status">${!api.averisWorkbench ? '请在桌面版测试并保存连接。' : c.hasKey ? '已找到安全保存的连接。修改配置后需重新测试。' : '填写端点、模型与密钥后，先实测连接再保存。'}</div><div class="av-s-action-buttons"><button type="button" class="av-s-secondary" data-action="test" ${typeof api.averisApiProbe !== 'function' ? 'disabled title="仅 Averis 桌面端可测试连接"' : ''}>测试连接</button><button type="button" class="av-s-quiet" data-action="cache" title="向当前服务商连续发送两次相同测试提示词，读取缓存用量" ${typeof api.averisApiProbe !== 'function' ? 'disabled' : ''}>测缓存命中</button><button type="button" class="av-s-primary" data-action="save" disabled>测试通过后保存</button></div></div></div>
+        ${ctx.desktop ? '<p class="av-s-foot">测试会向所选端点发送请求。更换服务来源后需重新填写密钥。</p>' : ''}`;
       const base = host.querySelector('[name="base"]');
       host.querySelector('[name="provider"]').value = id;
       host.querySelector('[name="format"]').value = c.apiFormat || provider(id).format;
@@ -260,9 +260,9 @@
       ctx.onAppearanceChange?.(value, false);
     }
     function close() { if (ctx.back) ctx.back(); }
-    const head = (title, description) => `<header class="av-s-head"><div><span class="av-s-kicker">工作区偏好</span><h2>${title}</h2><p>${description}</p></div>${ctx.back ? '<button type="button" class="av-s-close" data-setting="close" aria-label="关闭设置" title="关闭设置">×</button>' : ''}</header>`;
+    const head = (title, description) => `<header class="av-s-head"><div><h2>${title}</h2><p>${description}</p></div>${ctx.back ? '<button type="button" class="av-s-close" data-setting="close" aria-label="关闭设置" title="关闭设置">×</button>' : ''}</header>`;
     function group(name, options, value) {
-      const label = name === 'mode' ? '主题' : name === 'contrast' ? '对比度' : '材质';
+      const label = name === 'mode' ? '主题' : '材质';
       return `<div class="av-s-segment" role="group" aria-label="${label}">${options.map(([id,label]) => `<button type="button" data-pref="${name}" data-value="${id}" aria-pressed="${id === value}">${label}</button>`).join('')}</div>`;
     }
     function palette(mode, title) {
@@ -270,11 +270,32 @@
       return `<section class="av-s-section"><div class="av-s-section-title"><h3>${title}</h3><span>独立配色</span></div><div class="av-s-rows"><label class="av-s-row"><span>主题预设</span><select data-preset="${mode}" aria-label="${title}预设"><option value="custom" ${p.preset === 'custom' ? 'selected' : ''}>自定义</option>${appearance.PRESETS[mode].map(v => `<option value="${v.id}" ${v.id === p.preset ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label>${[['background','背景颜色'],['foreground','文字颜色'],['accent','强调颜色']].map(([key,label]) => `<label class="av-s-row"><span>${label}</span><span class="av-s-color"><input type="color" data-color="${mode}" data-key="${key}" value="${p[key]}" aria-label="${title}${label}"><code data-color-value="${mode}-${key}">${p[key].toUpperCase()}</code></span></label>`).join('')}<details class="av-s-code"><summary>代码预览 <span aria-hidden="true">›</span></summary><pre><code data-code="${mode}"></code></pre></details></div><div class="av-s-sample" data-sample="${mode}" aria-label="${title}效果预览"><div class="av-s-sample-top"><span class="av-s-sample-dot"></span><strong>Averis</strong><span>研究工作区</span></div><h4>让研究过程清晰。</h4><p>从问题与材料出发，让思路、证据与成果逐步汇合。</p><div class="av-s-sample-bottom"><span>阅读预览 · Aa 研究 0123</span><span class="av-s-sample-action">查看成果 →</span></div></div><p class="av-s-ratio" data-ratio="${mode}"></p></section>`;
     }
     function renderAppearance() {
-      content.innerHTML = `${head('外观','选择主题与文字样式，为专注工作留出清晰、舒适的空间。')}<section class="av-s-section"><div class="av-s-section-title"><h3>显示</h3></div><div class="av-s-rows"><div class="av-s-row"><span>主题<small>默认浅色；也可跟随系统切换</small></span>${group('mode',[['system','系统'],['light','浅色'],['dark','深色']],draft.mode)}</div><div class="av-s-row"><span>材质<small>可在系统偏好降低透明度时自动切换为纯色</small></span>${group('material',appearance.MATERIALS.map(id => [id, appearance.MATERIAL_LABELS[id]]),draft.material)}</div><div class="av-s-row"><span>对比度<small>增强模式加深分隔线与辅助文字</small></span>${group('contrast',[['default','默认'],['strong','增强']],draft.contrast)}</div><label class="av-s-row"><span>界面字体</span><select name="appearanceFont" aria-label="界面字体">${appearance.FONTS.map(f => `<option value="${f.id}" ${f.id === draft.font ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></label><label class="av-s-row"><span>字体大小</span><select name="appearanceSize" aria-label="字体大小">${appearance.SIZES.map(s => `<option value="${s}" ${s === draft.size ? 'selected' : ''}>${s} px${s === 15 ? ' · 推荐' : ''}</option>`).join('')}</select></label></div><p class="av-s-foot">字体优先使用本机已安装字族；缺失时自动回退，不会在线下载。</p></section>${palette('light','浅色主题')}${palette('dark','深色主题')}<div class="av-s-warning" data-appearance-warning role="status" hidden></div><footer class="av-s-appearance-actions"><span data-appearance-status role="status"></span><div><button type="button" class="av-s-secondary" data-setting="reset">恢复默认</button><button type="button" class="av-s-secondary" data-setting="cancel">撤销修改</button><button type="button" class="av-s-primary" data-setting="save">保存外观</button></div></footer>`;
+      content.innerHTML = `${head('外观','调整主题、字体和对比度。预览满意后保存到本机。')}
+        <section class="av-s-section"><div class="av-s-section-title"><h3>显示</h3></div>
+          <div class="av-s-rows">
+            <div class="av-s-row"><span>主题<small>选择“系统”时跟随设备切换</small></span>${group('mode',[['system','系统'],['light','浅色'],['dark','深色']],draft.mode)}</div>
+            <div class="av-s-row"><span>材质<small>系统要求降低透明度时使用纯色</small></span>${group('material',appearance.MATERIALS.map(id => [id, appearance.MATERIAL_LABELS[id]]),draft.material)}</div>
+            <label class="av-s-row"><span>增强对比度<small>加深分隔线和辅助文字</small></span><input type="checkbox" name="appearanceContrast" role="switch"></label>
+          </div>
+        </section>
+        <section class="av-s-section"><div class="av-s-section-title"><h3>文字</h3></div>
+          <div class="av-s-rows">
+            <label class="av-s-row"><span>界面字体<small>仅使用本机字体，缺失时回退到系统默认</small></span><select name="appearanceFont" aria-label="界面字体">${appearance.FONTS.map(f => `<option value="${f.id}" ${f.id === draft.font ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select></label>
+            <label class="av-s-row"><span>字体大小</span><select name="appearanceSize" aria-label="字体大小">${appearance.SIZES.map(s => `<option value="${s}" ${s === draft.size ? 'selected' : ''}>${s} px${s === 15 ? ' · 推荐' : ''}</option>`).join('')}</select></label>
+          </div>
+        </section>
+        ${palette('light','浅色主题')}${palette('dark','深色主题')}
+        <div class="av-s-warning" data-appearance-warning role="status" hidden></div>
+        <footer class="av-s-appearance-actions"><span data-appearance-status role="status"></span><div>
+          <button type="button" class="av-s-quiet" data-setting="reset">恢复默认</button>
+          <button type="button" class="av-s-secondary" data-setting="cancel">撤销修改</button>
+          <button type="button" class="av-s-primary" data-setting="save">保存外观</button>
+        </div></footer>`;
       syncAppearance();
     }
     function syncAppearance(message) {
       if (section !== 'appearance' || disposed) return;
+      content.querySelector('[name="appearanceContrast"]').checked = draft.contrast === 'strong';
       for (const b of content.querySelectorAll('[data-pref]')) b.setAttribute('aria-pressed', String(draft[b.dataset.pref] === b.dataset.value));
       for (const mode of ['light','dark']) {
         const p = draft[mode];
@@ -369,6 +390,7 @@
       const t = e.target;
       if (t.name === 'appearanceFont') draft.font = t.value;
       else if (t.name === 'appearanceSize') draft.size = Number(t.value);
+      else if (t.name === 'appearanceContrast') draft.contrast = t.checked ? 'strong' : 'default';
       else if (t.dataset.preset) {
         const mode = t.dataset.preset, p = appearance.PRESETS[mode].find(v => v.id === t.value);
         if (p) draft[mode] = {preset:p.id,background:p.background,foreground:p.foreground,accent:p.accent};
