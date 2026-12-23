@@ -710,6 +710,8 @@ async function design({p,act,click,desktop}) {
   await p.evaluate(()=>{electronAPI.readFileContent=qa.read;qa.failRead();});
   await p.waitForSelector('[data-preview] [role=alert]');await sample('preview error');
   await click('[data-act=retry-preview]');await p.waitForSelector('[data-preview] pre');
+  await click('.av-i-file[data-file$=".csv"]');await p.locator('.av-table td').first().focus();
+  await sample('selected cell');await click('.av-i-file');
   await p.fill('[data-filter]','找不到的文件');await p.fill('[data-filter]','交通量');
   assert.equal(await p.locator('[data-act=clear-filter]').count(),0);
   await p.fill('[data-filter]','找不到的文件');await click('[data-act=clear-filter]');
@@ -815,9 +817,103 @@ async function design({p,act,click,desktop}) {
   console.log(desktop?'Electron':'Chrome','motion, focus and contrast OK',count,'samples, minimum',min);
 }
 
+async function collections({p,click,act,desktop}){
+  const settle=()=>p.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
+  await p.addInitScript(fixture,true);
+  await p.goto(url);await p.waitForSelector('.av-continue');
+  await p.evaluate(()=>{
+    const extra=Array.from({length:12},(_,i)=>'项目数据列 '+i);
+    const csv=['日期','X',...extra,'Y'].join(',')+'\n'+Array.from({length:60},(_,i)=>[i,i+1,...extra.map(()=>12345),i+2].join(',')).join('\n');
+    for(let i=0;i<18;i++){
+      qa.tasks.push({title:'测试项目 '+i,path:'D:/QA/test-'+i,created:true});
+      const name='数据'+i+'.csv',relative='数据/'+name;
+      qa.snap['D:/QA/traffic'].files.push({name,relative,size:csv.length});
+      qa.contents[relative]=csv;
+    }
+    electronAPI.averisListRevisions=async()=>({success:true,revisions:['a','b'].map(id=>({id,createdAt:1}))});
+    electronAPI.averisRevisionDiff=async(path,id)=>({success:true,changes:{added:[id+'.csv']}});
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{qa.copied=value;}}});
+  });
+  await act('reload-projects');await act('toggle-project-list');
+  const toggle=p.locator('.av-project-list-toggle'),extra=p.locator('.av-project-extra');
+  assert(await toggle.evaluate(el=>el===document.activeElement));
+  await toggle.evaluate(el=>{el.click();el.click();el.click();});await settle();
+  assert(await extra.evaluate(el=>el.inert&&el.offsetHeight===0));
+  await toggle.press('Enter');await settle();
+  assert(await extra.evaluate(el=>!el.inert&&el.offsetHeight>0));
+  await p.waitForFunction(()=>document.querySelector('.av-project-extra button').getBoundingClientRect().bottom<=document.querySelector('.av-project-list-toggle').getBoundingClientRect().top);
+  await p.emulateMedia({reducedMotion:'reduce'});await toggle.press('Enter');
+  assert(await extra.evaluate(el=>el.offsetHeight===0&&!el.getAnimations().length));
+  await p.emulateMedia({reducedMotion:'no-preference'});
+  assert(await p.locator('.av-list-row:not(.av-list-header)').first().evaluate(row=>{
+    const r=row.children[2].getBoundingClientRect();
+    return !!document.elementFromPoint(r.left+3,r.top+3).closest('[data-project]');
+  }));
+  await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
+  await click('.av-history summary');await settle();await click('.av-stages button:nth-of-type(2)');
+  assert(await p.isVisible('.av-history[open]'));
+  assert(await p.locator('#avLogRows').evaluate(el=>{
+    const send=sequence=>qa.event({type:'agent-block',payload:{projectPath:'D:/QA/traffic',block_type:'tool_result',message:'记录 '+sequence,sequence}});
+    for(let i=1;i<=24;i++)send(i);
+    el.scrollTop=150;
+    const position=()=>el.querySelector('[data-event="20"]').getBoundingClientRect().top;
+    const before=position();send(25);
+    return el.scrollTop>150&&Math.abs(position()-before)<1;
+  }));
+  const materials=()=>click('.av-project-tabs [data-tab=materials]');
+  await materials();await settle();
+  const files=p.locator('.av-i-file'),top=()=>p.locator('.av-i-files').evaluate(el=>el.scrollTop);
+  await files.nth(15).scrollIntoViewIfNeeded();const y=await top();assert(y>0);
+  await files.nth(15).click();await p.waitForSelector('.av-table td');
+  assert.equal(await top(),y);
+  assert(await files.nth(15).evaluate(el=>el===document.activeElement&&el.ariaCurrent==='true'));
+  await p.selectOption('[data-chart]','bar');await files.nth(15).click();
+  assert.equal(await p.inputValue('[data-chart]'),'bar');
+  await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter');
+  assert.equal(await files.nth(16).getAttribute('aria-current'),'true');
+  await p.locator('.av-table td').first().focus();await p.keyboard.press('Control+End');
+  assert.equal(await p.innerText('.av-table td:focus'),'61');
+  assert(await p.locator('.av-table').evaluate(el=>el.scrollLeft>0&&el.scrollTop>0&&el.querySelector('th').offsetHeight<42));
+  await p.keyboard.press('Control+Home');await p.keyboard.press('ArrowRight');
+  assert(await p.locator('.av-table').evaluate(el=>{
+    const th=el.querySelector('th.current');
+    return th.textContent==='X'&&el.querySelectorAll('td[tabindex="0"]').length===1&&
+      el.querySelector('td[aria-current=true]').getBoundingClientRect().top>=th.getBoundingClientRect().bottom-1;
+  }));
+  assert.equal(await p.evaluate(()=>qa.copied),undefined);await p.keyboard.press('Enter');
+  assert.equal(await p.evaluate(()=>qa.copied),'1');
+  const lastTop=await top();
+  await click('.av-project-tabs [data-tab=versions]');
+  const versions=p.locator('.av-i-revision summary');
+  await versions.first().click();await p.waitForSelector('.av-i-diff code');
+  await versions.last().click();await p.waitForSelector('.av-i-revision:last-child .av-i-diff code');
+  assert.equal(await p.innerText('.av-i-revision[open] code'),'b.csv');
+  await versions.last().press('Enter');assert.equal(await p.locator('.av-i-revision[open]').count(),0);
+  await materials();assert.equal(await top(),lastTop);
+  await act('library');await p.waitForSelector('#chartLibrary[open]');await settle();
+  const card=p.locator('.chart-tile').nth(1);
+  await card.hover();assert.equal(await card.getAttribute('aria-pressed'),'false');
+  await card.click();assert.equal(await card.getAttribute('aria-pressed'),'true');
+  assert(await p.locator('.chart-results').evaluate(el=>{
+    const pos=()=>['.chart-library-head','.chart-inspector'].map(s=>document.querySelector(s).getBoundingClientRect().top).join(',');
+    const before=pos();el.scrollTop=240;
+    return el.scrollTop>0&&pos()===before&&document.querySelectorAll('.chart-tile[aria-pressed=true]').length===1;
+  }));
+  await p.fill('#chartSearch','图');assert.equal(await p.locator('.chart-results').evaluate(el=>el.scrollTop),0);
+  await click('#chartClose');await act('settings');await click('[data-section=connection]');
+  await p.evaluate(()=>{electronAPI.averisApiProbe=async()=>({success:true,models:Array.from({length:24},(_,i)=>'model-'+i)});});
+  await p.selectOption('#avMain [name=provider]','deepseek');await p.fill('#avMain [name=key]','fixture-key');
+  await act('models');await p.waitForSelector('[data-model-id]');await settle();
+  const model=p.locator('[data-model-id="model-18"]');
+  await model.click();
+  assert(await model.evaluate(el=>el===document.activeElement&&el.ariaPressed==='true'&&el.closest('[data-model-list]').scrollTop>0));
+  await act('toggle-models');await settle();assert(!await model.isVisible());
+  console.log(desktop?'Electron':'Chrome','lists, logs, cells, revisions, cards, models OK');
+}
+
 (async()=>{
   for(const desktop of [false,true]){
-    if(process.argv.includes('--design')){await run(desktop,design);continue;}
+    if(process.argv.includes('--design')){await run(desktop,collections);await run(desktop,design);continue;}
     await run(desktop,chatSafety);
     await run(desktop,recovery);
     if(process.argv.includes('--recovery'))continue;

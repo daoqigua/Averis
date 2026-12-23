@@ -58,9 +58,9 @@
       <label>拟合值 <select data-fit><option value="">无</option>${options(nums,-1)}</select></label></div>
       <div class="av-plot"></div><div class="av-row"><label>缩放 <input type="range" min="100" max="400" step="25" value="100" data-zoom></label>${button('export','导出 SVG')}<output></output></div>
       <p data-metrics></p>`:''}
-      <div class="av-table"><table><thead><tr>${head.map(k=>`<th>${esc(k)}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(row=>`<tr>${row.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-      <small>点击单元格复制原值。${canPlot?'选择拟合值列可与 Y 列逐行比较。':''}</small>`;
+      <div class="av-table"><table aria-label="${esc(name)}"><thead><tr>${head.map(k=>`<th scope="col" title="${esc(k)}">${esc(k)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((row,i)=>`<tr>${row.map((v,j)=>`<td tabindex="${i||j?-1:0}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <small>方向键移动，点击或按 Enter 复制原值。${canPlot?'选择拟合值列可与 Y 列逐行比较。':''}</small>`;
     const get=s=>host.querySelector(s);
     function compare() {
       if(baseline?.path!==path)return;
@@ -73,10 +73,11 @@
         if(!previous.length)return [];
         const mean=arr=>arr.reduce((sum,v)=>sum+v/arr.length,0);
         const a=mean(previous), b=mean(values);
-        return [`<tr><td>${esc(head[i])}</td><td>${format(a)}</td><td>${format(b)}</td><td>${format(b-a)}</td></tr>`];
+        return [`<tr><td tabindex="-1">${esc(head[i])}</td><td tabindex="-1">${format(a)}</td><td tabindex="-1">${format(b)}</td><td tabindex="-1">${format(b-a)}</td></tr>`];
       });
       box.innerHTML=`<p>对照 · ${esc(baseline.name)}（${baseline.at}） ${button('clear','清除')}</p>
-        ${lines.length?`<div class="av-table"><table><thead><tr><th>同名列</th><th>对照均值</th><th>当前均值</th><th>差值</th></tr></thead><tbody>${lines.join('')}</tbody></table></div><small>排除空值，比较前请核对样本和单位。</small>`:'没有可比较的同名数值列。'}`;
+        ${lines.length?`<div class="av-table"><table aria-label="模型对照"><thead><tr><th>同名列</th><th>对照均值</th><th>当前均值</th><th>差值</th></tr></thead><tbody>${lines.join('')}</tbody></table></div><small>排除空值，比较前请核对样本和单位。</small>`:'没有可比较的同名数值列。'}`;
+      if(lines.length)box.querySelector('td').tabIndex=0;
     }
     function plot() {
       const kind=get('[data-chart]').value, x=+get('[data-x]').value, y=+get('[data-y]').value;
@@ -133,7 +134,35 @@
       host.onpointerover=e=>{const title=e.target.querySelector('title');if(title&&e.target.matches('circle,rect'))get('output').textContent=title.textContent;};
     }
     compare();
+    // One tab stop per table. Moving the focus never writes to the clipboard.
+    host.addEventListener('focusin',e=>{
+      const cell=e.target;if(!cell.matches('td'))return;
+      const table=cell.closest('table'),previous=table.querySelector('td[tabindex="0"]');
+      previous.tabIndex=-1;previous.removeAttribute('aria-current');
+      table.tHead.querySelector('.current')?.classList.remove('current');
+      cell.tabIndex=0;cell.setAttribute('aria-current','true');
+      table.tHead.rows[0].cells[cell.cellIndex].classList.add('current');
+    });
+    host.onkeydown=e=>{
+      const cell=e.target;
+      if(!cell.matches('td')||e.altKey||e.shiftKey||e.isComposing)return;
+      const row=cell.parentElement, i=cell.cellIndex, all=e.ctrlKey||e.metaKey;
+      if((all&&e.key.toLowerCase()==='c'&&window.getSelection().isCollapsed)||(!all&&['Enter',' '].includes(e.key))){
+        e.preventDefault();if(!e.repeat)cell.click();return;
+      }
+      if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+      e.preventDefault();
+      const target={ArrowLeft:cell.previousElementSibling,ArrowRight:cell.nextElementSibling,
+        ArrowUp:row.previousElementSibling?.cells[i],ArrowDown:row.nextElementSibling?.cells[i],
+        Home:(all?row.parentElement.firstElementChild:row).firstElementChild,
+        End:(all?row.parentElement.lastElementChild:row).lastElementChild}[e.key];
+      if(target){
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'nearest',inline:'nearest'});
+      }
+    };
     host.onclick=async e=>{
+      if(e.target.matches('td')&&e.detail&&!window.getSelection().isCollapsed)return;
       const action=e.target.dataset.resultAction;
       if(action==='pin'){baseline={...data,path,name,at:new Date().toLocaleTimeString()};compare();say('已保留此表，打开另一份数据即可比较同名列。');}
       if(action==='clear'){baseline=null;get('[data-compare]').replaceChildren();}

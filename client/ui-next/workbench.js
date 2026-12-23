@@ -515,7 +515,10 @@
     const target=event?.target?.closest?.('[data-action]');
     if (action!=='sidebar' && action!=='toggle-project-list' && document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
     if (action==='dashboard') { state.view='dashboard'; render(); }
-    if (action==='sort-projects') {state.shelf=target.dataset.shelf;renderDashboard();}
+    if (action==='sort-projects') {
+      state.shelf=target.dataset.shelf;renderDashboard();
+      $('.av-shelves [aria-pressed=true]')?.focus({preventScroll:true});
+    }
     if (action==='clear-project-filters') {
       state.query=state.filter=state.typeFilter=$('#avSearch').value='';
       renderProjects();renderDashboard();$('#avSearch').focus({preventScroll:true});
@@ -541,7 +544,19 @@
       $('#avInput')?.focus({preventScroll:true});
     }
     if (action === 'sidebar') toggleSidebar();
-    if (action === 'toggle-project-list') { state.projectsExpanded = !state.projectsExpanded; renderProjects(); }
+    if (action === 'toggle-project-list') {
+      state.projectsExpanded=!state.projectsExpanded;
+      target.setAttribute('aria-expanded',String(state.projectsExpanded));
+      target.firstElementChild.textContent=state.projectsExpanded?'收起项目列表':target.dataset.more;
+      const groups=$('#avProjects').querySelectorAll('.av-project-extra');
+      for(const extra of groups)extra.inert=!state.projectsExpanded;
+      if(state.projectsExpanded){
+        const first=groups[0],transition=first.getAnimations().find(a=>a.transitionProperty==='opacity');
+        const reveal=()=>first.querySelector('button').scrollIntoView({block:'nearest',behavior:transition?'smooth':'instant'});
+        if(transition)transition.finished.then(reveal,()=>{});
+        else reveal();
+      }
+    }
     if (action === 'suggest-prompt') {
       const button = event?.target?.closest?.('[data-prompt]');
       const input = $('#avInput') || $('[name="material"]');
@@ -907,7 +922,7 @@
         if(state.tab==='overview'||state.tab==='conversation'||status)renderHome();
         if(status&&state.panel)renderPanel();
       }
-      else renderLog();
+      else renderLog(logAnchor());
     }
     if (type==='done'||['finished','completed','failed','stopped','cancelled','waiting_material','waiting_user'].includes(status)) loadRunState();
   }
@@ -1377,25 +1392,33 @@
     const sort=(a,b)=>(rank.get(projectPathKey(a.path))??9999)-(rank.get(projectPathKey(b.path))??9999)||a.name.localeCompare(b.name);
     const favorite=list.filter(project=>state.favorites.has(projectPathKey(project.path))).sort(sort);
     const recent=list.filter(project=>!state.favorites.has(projectPathKey(project.path))).sort(sort);
-    const collapsed=!state.projectsExpanded&&!state.query;
-    let favoriteVisible=collapsed?favorite.slice(0,3):favorite.slice();
-    let recentVisible=collapsed?recent.slice(0,5):recent.slice();
+    const focus=host.contains(document.activeElement)?document.activeElement.dataset:null;
     const active=state.active&&!state.query?list.find(project=>pathsEqual(project.path,state.active.path)):null;
-    if(active){
-      if(state.favorites.has(projectPathKey(active.path))&&!favoriteVisible.some(project=>pathsEqual(project.path,active.path))) favoriteVisible=[active,...favoriteVisible].slice(0,3);
-      if(!state.favorites.has(projectPathKey(active.path))&&!recentVisible.some(project=>pathsEqual(project.path,active.path))) recentVisible=[active,...recentVisible].slice(0,5);
-    }
-    const visibleCount=favoriteVisible.length+recentVisible.length;
-    const hiddenCount=Math.max(0,list.length-visibleCount);
+    const hiddenCount=Math.max(0,favorite.length-3)+Math.max(0,recent.length-5);
     const row=project=>{
       const key=projectPathKey(project.path),pinned=state.favorites.has(key),activeProject=state.view==='home'&&pathsEqual(state.active?.path,project.path),statusKey=projectStatusKey(project.status),templateLabel=project.paperTemplate||project.template;
       return `<div class="av-project-row"><button class="av-project ${activeProject?'active':''}" data-project="${escapeHtml(project.path)}" aria-current="${activeProject?'page':'false'}"><span class="av-project-main"><span class="av-project-name" title="${escapeHtml(project.name)}">${escapeHtml(project.name)}</span><span class="av-project-meta"><span class="av-project-status" data-status="${statusKey}"><i aria-hidden="true"></i>${desktop?escapeHtml(projectStatusLabel(project.status)):'浏览器草稿'}</span><span class="av-project-template">${escapeHtml(templateLabel||'项目')}</span></span></span></button><button class="av-project-favorite ${pinned?'active':''}" data-project-favorite="${escapeHtml(project.path)}" aria-label="${pinned?'取消收藏':'收藏'} ${escapeHtml(project.name)}" aria-pressed="${pinned}" title="${pinned?'取消收藏':'收藏项目'}">${icon('star',15)}</button></div>`;
     };
     const heading=state.query?`<div class="av-project-heading"><span>搜索结果</span><span class="av-project-count">${list.length}</span></div>`:'';
-    const sections=`${favoriteVisible.length?`<section class="av-project-section" aria-labelledby="avFavoritesLabel"><h2 id="avFavoritesLabel" class="av-project-section-label">已收藏 <span>${favorite.length}</span></h2>${favoriteVisible.map(row).join('')}</section>`:''}${recentVisible.length?`<section class="av-project-section" aria-labelledby="avRecentLabel"><h2 id="avRecentLabel" class="av-project-section-label">最近项目 <span>${recent.length}</span></h2>${recentVisible.map(row).join('')}</section>`:''}`;
-    const toggle=hiddenCount?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="false">显示其余 ${hiddenCount} 个项目 <span aria-hidden="true">⌄</span></button>`:state.projectsExpanded&&!state.query&&list.length>5?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="true">收起项目列表 <span aria-hidden="true">⌃</span></button>`:'';
+    const section=(items,limit,id,title)=>{
+      if(!items.length)return '';
+      if(state.query)limit=items.length;
+      const current=items.indexOf(active);
+      if(current>=limit)items.unshift(...items.splice(current,1));
+      const extra=items.length>limit?`<div class="av-project-extra" ${state.projectsExpanded?'':'inert'}><div>${items.slice(limit).map(row).join('')}</div></div>`:'';
+      return `<section class="av-project-section" aria-labelledby="${id}"><h2 id="${id}" class="av-project-section-label">${title} <span>${items.length}</span></h2>${items.slice(0,limit).map(row).join('')}${extra}</section>`;
+    };
+    const sections=section(favorite,3,'avFavoritesLabel','已收藏')+section(recent,5,'avRecentLabel','最近项目');
+    const more=`显示其余 ${hiddenCount} 个项目`;
+    const toggle=hiddenCount?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" data-more="${more}" aria-expanded="${state.projectsExpanded}"><b>${state.projectsExpanded?'收起项目列表':more}</b>${icon('next',14)}</button>`:'';
     host.innerHTML=heading+(list.length?sections+(state.query?'':toggle):state.query?'<p class="av-empty-small">没有符合条件的项目</p>':
       `<section class="av-project-section"><h2 class="av-project-section-label">最近项目</h2><p class="av-empty-small">${state.loading?'正在读取…':state.listError?'未能读取项目':'尚未打开项目'}</p></section>`);
+    if(focus){
+      const button=focus.action?host.querySelector('.av-project-list-toggle'):Array.from(host.querySelectorAll('button')).find(b=>
+        focus.project?b.dataset.project===focus.project:b.dataset.projectFavorite===focus.projectFavorite);
+      button?.focus({preventScroll:true});
+      button?.scrollIntoView({block:'nearest'});
+    }
   }
 
   function renderPreflight(){
@@ -1419,6 +1442,7 @@
   }
   function renderDashboard() {
     const main=$('#avMain');
+    const top=$('.av-dashboard')?.scrollTop||0;
     const rank=new Map(state.recentProjects.map((path,i)=>[path,i]));
     const recent=state.projects.filter(p=>!p.removed&&!p.archived).sort((a,b)=>(rank.get(projectPathKey(a.path))??999)-(rank.get(projectPathKey(b.path))??999));
     const last=recent[0], d=state.draft, draft=d.title||d.files.length||d.material||d.goal;
@@ -1439,7 +1463,7 @@
       ${filter('filter','项目状态',[['','全部状态'],...['ready','running','materials','team','failed','stopped','cancelled','finished'].map(s=>[s,projectStatusLabel(s==='team'?'waiting_user':s==='materials'?'waiting_material':s)])])}
       ${filter('order','时间排序',[['recent','最近访问'],['updated','最近更新'],['old','最早访问']])}</div></div>
       <div class="av-list">${rows.length?`<div class="av-list-row av-list-header"><span>项目名称</span><span>类型</span><span>状态</span><span>${state.order==='updated'?'更新时间':'访问时间'}</span></div>`+rows.map(p=>`<div class="av-list-row">
-        <button class="av-text-btn" data-project="${escapeHtml(p.path)}" ${p.removed?'disabled':''}>${icon('folder',17)}<b title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</b></button>
+        <button class="av-text-btn" data-project="${escapeHtml(p.path)}" aria-current="${pathsEqual(p.path,state.active?.path)}" ${p.removed?'disabled':''}>${icon('folder',17)}<b title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</b></button>
         <span>${projectTypeOf(p)==='survey'?'市场调查':'数学建模'}</span>${status(p)}<time>${dateText(state.order==='updated'?p.updatedAt:p.accessed)}</time>
         <button class="av-text-btn" data-manage="${escapeHtml(p.path)}" aria-label="管理 ${escapeHtml(p.name)}">${p.removed?'恢复':'管理'}</button></div>`).join(''):noRows}</div>`;
     const proceed=(p,dest,label,mark)=>`<button class="av-text-btn" data-project="${escapeHtml(p.path)}" data-destination="${dest}">${mark?icon(mark,16):''}${label}</button>`;
@@ -1482,6 +1506,7 @@
       ${desktop?'':`<footer class="av-browser-note">${icon('desktop',18)}<span>草稿保存在当前浏览器。模型求解、论文编译与导出需使用桌面版。</span>
         <a class="av-text-btn" href="https://github.com/daoqigua/Averis/releases/latest" target="_blank" rel="noopener">下载桌面版 ${icon('arrow',15)}</a></footer>`}
     </div></div>`;
+    if(top)$('.av-dashboard').scrollTop=top;
   }
 
   function showDialog(dialog) {
@@ -1903,6 +1928,8 @@
     const step=same && state.stage && stages?.querySelector('[aria-pressed=true]')?.dataset.stage!==state.stage ? motion.tabRect(stages) : null;
     const scroll=same?main.querySelector('.av-content,.av-tab-content')?.scrollTop:0;
     const logsOpen=same?$('#avLogs')?.open:true;
+    const historyOpen=same&&$('.av-history')?.open;
+    const anchor=same&&logAnchor();
     const focused=same?document.activeElement?.id:'';
     const status=statusInfo(), stage=state.events.filter(e=>e.type==='phase'||e.type==='stage').at(-1);
     const tabs=[['overview','求解工作台'],['materials','题目与资料'],['conversation','对话'],['results','成果分析'],['versions','版本']];
@@ -1927,7 +1954,11 @@
     const steps=$('.av-stages');
     if(steps){steps.scrollLeft=stepScroll;motion.tabs(step,steps);}
     if(!files)renderWaitBanner();
-    if($('#avLogs')) {$('#avLogs').open=logsOpen!==false;renderLog();}
+    if($('#avLogs')) {
+      $('#avLogs').open=logsOpen!==false;
+      $('.av-history').open=!!historyOpen;
+      renderLog(anchor);
+    }
     const nextContent=main.querySelector('.av-content,.av-tab-content');
     if(nextContent)nextContent.scrollTop=scroll||0;
     const nextInput=$('#avInput');
@@ -1995,7 +2026,15 @@
     try{await navigator.clipboard.writeText(value);notice('已复制。','success');}
     catch(_){notice('无法访问剪贴板，请选择文字后手动复制。','warning');}
   }
-  function renderLog() {
+  // Keep the first visible event stationary when newer entries arrive above it.
+  function logAnchor() {
+    const host=$('#avLogRows');
+    if(!host?.scrollTop)return;
+    const top=host.getBoundingClientRect().top;
+    const row=Array.from(host.children).find(item=>item.getBoundingClientRect().bottom>top);
+    if(row)return {id:row.dataset.event,offset:row.getBoundingClientRect().top-top,scroll:host.scrollTop};
+  }
+  function renderLog(anchor) {
     const host=$('#avLogRows');if(!host)return;
     const labels={error:'错误',state:'状态',phase:'阶段',stage:'阶段',done:'结束','agent-block':'工具'};
     const rows=state.events.flatMap(e=>{
@@ -2008,9 +2047,12 @@
       if(state.logFilter&&state.logFilter!==type&&state.logFilter!==label)return [];
       const detail='#'+(e.sequence??'—')+' '+label+' '+text;
       if(!detail.toLowerCase().includes(state.logQuery.toLowerCase()))return [];
-      return [`<li class="${type==='error'?'av-error':''}"><time>${escapeHtml(e.sequence?'#'+e.sequence:'—')} · ${dateText(e.at||p.at)}</time><b>${escapeHtml(label)}</b><span>${escapeHtml(text)}</span></li>`];
+      return [`<li data-event="${escapeHtml(e.sequence??e.at)}" class="${type==='error'?'av-error':''}"><time>${escapeHtml(e.sequence?'#'+e.sequence:'—')} · ${dateText(e.at||p.at)}</time><b>${escapeHtml(label)}</b><span>${escapeHtml(text)}</span></li>`];
     });
     host.innerHTML=rows.reverse().join('')||`<li>${state.logQuery||state.logFilter?'没有匹配的记录。':'暂无执行记录。收到阶段、状态或工具事件后将在这里显示。'}</li>`;
+    const row=anchor&&Array.from(host.children).find(item=>item.dataset.event===anchor.id);
+    if(row)host.scrollTop+=row.getBoundingClientRect().top-host.getBoundingClientRect().top-anchor.offset;
+    else host.scrollTop=anchor?.scroll||0;
   }
   function renderTab() {
     const project=state.active,run=state.run||{}, survey=projectTypeOf(project)==='survey';

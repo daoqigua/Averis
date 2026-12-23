@@ -183,7 +183,11 @@
       if (disposed) return;
       host.querySelector('[name="model"]').value = id;
       markEdited(); invalidate('已选择模型：' + id + '；请重新测试连接并保存后用于下一项任务。');
-      renderCatalog();
+      for(const button of host.querySelectorAll('[data-model-id]')){
+        const selected=button.dataset.modelId===id;
+        button.setAttribute('aria-pressed',String(selected));
+        button.querySelector('.av-s-model-check').textContent=selected?'✓':'';
+      }
     }
     async function test(mode) {
       if (disposed || testing || saving) return;

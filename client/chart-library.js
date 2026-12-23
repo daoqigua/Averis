@@ -261,15 +261,21 @@
     if (!hits.includes(selected)) selected = hits[0] || null;
     const groups = references.length ? [...categories, ...Object.values(sourceKinds)] : categories;
     filters.replaceChildren(...groups.map(value => button(`${value}  ${value === '全部' ? all.length : all.filter(item => item.group === value).length}`, value === category, () => {
-      category = value; visibleLimit = 24; render(); filters.querySelector('[aria-pressed="true"]').focus();
+      category = value; visibleLimit = 24; render(); grid.parentElement.scrollTop = 0;
+      filters.querySelector('[aria-pressed="true"]').focus();
     })));
     byId('chartCount').textContent = `${hits.length} 条结果${hits.length > visibleLimit ? `，显示前 ${visibleLimit} 条` : ''}`;
     byId('chartMore').hidden = hits.length <= visibleLimit;
     grid.replaceChildren(...hits.slice(0,visibleLimit).map(item => {
       const tile = button('', item === selected, e => {
+        const changed = item !== selected;
         selected = item;
         for (const el of grid.children) el.setAttribute('aria-pressed', String(el === e.currentTarget));
         updateSelection();
+        if (changed) {
+          inspector.scrollTop = 0;
+          window.AverisMotion?.enter(byId('chartPreview'), 'translateY(4px)', 155);
+        }
         if (matchMedia('(max-width: 580px)').matches) inspector.scrollIntoView({block:'nearest'});
       });
       tile.className = 'chart-tile';
@@ -306,7 +312,7 @@
   byId('btnChartLibrary').addEventListener('click', open);
   byId('chartClose').addEventListener('click', () => {dialog.close();if(window.AverisNextWorkbench)window.AverisNextWorkbench.closeLibrary?.();else window.AverisApp?.view('workbench');});
   dialog.addEventListener('close', releasePreview);
-  search.addEventListener('input', () => { visibleLimit = 24; render(); });
+  search.addEventListener('input', () => { visibleLimit = 24; render(); grid.parentElement.scrollTop = 0; });
   byId('chartMore').addEventListener('click', () => {
     const oldLimit = visibleLimit; visibleLimit += 24; render(); grid.children[oldLimit]?.focus();
   });

@@ -40,9 +40,28 @@
 
 主样式见 [visual-tokens.css](../../client/ui-next/visual-tokens.css)，偏好加载和主题校验沿用 [appearance.js](../../client/ui-next/appearance.js)。首次使用为实色浅色主题。完整匹配旧版纯白默认预设时应用新配色，保留自定义颜色与深色主题。
 
-### 加载、空状态和操作反馈
+### 列表、表格与卡片 · r17
 
-[观看 17 秒实屏演示](compare.html?v=16#motion) · [本轮基线 6c4403c](https://github.com/daoqigua/Averis/tree/6c4403c) · [上轮表单演示](https://github.com/daoqigua/Averis/blob/6c4403c/docs/ux/motion.mp4)
+[观看约 26 秒操作演示](compare.html?v=17#motion) · [四组同视口对比](compare.html?v=17#table) · [基线 8d40c4e](https://github.com/daoqigua/Averis/tree/8d40c4e)
+
+先用 20 个项目、21 份文件和两条版本记录检查连续操作。截图、演示和以下数字来自隔离测试。演示用 Chrome 按时间采样实际界面动效，叠加指针提示。表格使用测试 CSV，版本由测试接口提供，图表库展示自带示例。视频以 60 帧/秒编码，未测设备实时帧率。
+
+|优先级与场景|原有障碍|处理与复测|
+|---|---|---|
+|P1 · [多文件](lists/before-files.png)|点击第 16 行后整个检查器重建，列表从 602 px 回到 0，焦点丢失。|[原位选择](lists/after-files.png)后仍为 602 px。上下键移动焦点，Enter 打开。重复点选保留图表类型。切到版本再回来，主工作区保留文件和列表位置。|
+|P1 · [连续读数](lists/before-table.png)|只标出鼠标所在格。15 列时五位数断行，回到首行时被增高的表头盖住。|[当前单元格、行和列标题](lists/after-table.png)同步标记。表头固定，宽表左右滚动，悬停可看完整列名。每张表只占一个 Tab 停靠点。方向键逐格移动，Home / End 到行首尾，按住 Ctrl 可到表首尾。点击、Enter、空格或 Ctrl+C 复制原值，方向键不写剪贴板。|
+|P1 · 日志与历史|收到新记录时阅读位置改变。切换建模步骤后运行历史收起。|滚到中段后插入第 25 条测试事件，原有可见记录纵向偏移小于 1 px。停在顶部时继续显示最新记录。切换步骤保留历史展开状态。|
+|P1 · [版本](lists/before-versions.png)|版本按钮与差异分开，连续切换难以核对恢复对象。|[在版本下方展开](lists/after-versions.png)，新增、修改和删除分列，窄窗换行。一次展开一个版本，忽略过期响应，恢复仍需确认。|
+|P1 · [资源库](lists/before-library.png)|整窗滚动会移走筛选和预览。|[选中项带勾](lists/after-library.png)，悬停只改变边缘和阴影。宽度从 821 px、高度从 500 px 起，分类、卡片和详情分区滚动。更换筛选时结果回到开头。小于等于 580 px 时单列显示。|
+|P2 · 侧栏与模型目录|重建控件后键盘焦点丢失。展开的新项目可能在视口外。|侧栏保留展开按钮，收起部分退出键盘访问顺序。展开时让首个新增项目可见。选择第 19 个测试模型后，勾选、焦点和目录位置一致。|
+
+悬停使用 145 ms 颜色过渡，卡片勾选与阴影为 175 ms，项目组收放为 240 ms。文件和图表预览复用 Anime.js，切换时从下方 4 px 进入，持续 155 ms。滚动仍由浏览器控制，支持滚动状态查询时只在有更多内容的方向显示边缘提示。减少动态效果和高性能模式保留选中标记。桌面版本快照功能仍依赖桌面接口。
+
+另用 Chrome 直接打开网页版，拖入 17 份临时 CSV，保存草稿后选择第 16 份。文件列表保持在 466 px。59 行、15 列表格按 Ctrl+End 后纵向滚动 1,751 px，横向滚动 576 px。按 Ctrl+Home 再向右，第一行仍在表头下方。隔离项目另测模型对照表、旧文件读取晚于新文件返回，以及 390、680、960、1,024、1,366 和 1,920 px 六个窗口宽度。开启减少动态效果并把字号比例调为 1.29，表格首行未被遮挡，页面本身无横向溢出。
+
+### 加载、空状态和操作反馈 · r16
+
+[观看 17 秒实屏演示](https://github.com/daoqigua/Averis/blob/8d40c4e/docs/ux/motion.mp4) · [本轮基线 6c4403c](https://github.com/daoqigua/Averis/tree/6c4403c) · [上轮表单演示](https://github.com/daoqigua/Averis/blob/6c4403c/docs/ux/motion.mp4)
 
 在隔离项目中延迟目录和预览读取，模拟本机写入不可用，观察相同输入在成功、失败、重试和取消时的变化。演示里的文件与图表来自测试项目。加载指示只反映当前请求是否仍在等待。
 
@@ -92,7 +111,7 @@ Chrome 在 360 至 1920 px 的十种视口检查配置弹窗和模板菜单，�
 |主强调色|#2055C8|#8AB4F8|
 |成功 / 警告 / 错误|#086649 / #805000 / #AD2636|#74D6AA / #F3BF72 / #FF989D|
 
-默认正文与画布的对比度分别为 15.59∶1 和 16.98∶1。按 [WCAG 2.2 正文对比度](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) 的相对亮度公式检查，比较时不做四舍五入。通过浏览器实际计算样式，沿祖先层合成背景和透明度，检查首次打开、已有项目、新建、外观、连接、求解、参数、检查器、资料、对话、成果、版本、编辑器、资源库、空搜索、表单写入失败、连续提示和预览错误共 18 个场景。纯白、暖纸、石墨、午夜四个预设各检查一次。Chrome 4,348 个、Electron 4,344 个渲染文本样本中，最低为 4.678∶1。计入重复出现的导航、控件和占位文字。统计范围为静止状态的可见非禁用 HTML 文字，排除 SVG、隐藏内容、系统下拉项和不可交互的背景。未测所有自定义颜色、透明材质背后的图像或动画中间帧。
+默认正文与画布的对比度分别为 15.59∶1 和 16.98∶1。按 [WCAG 2.2 正文对比度](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) 的相对亮度公式检查，比较时不做四舍五入。通过浏览器实际计算样式，沿祖先层合成背景和透明度，检查首次打开、已有项目、新建、外观、连接、求解、参数、检查器、资料、对话、成果、版本、编辑器、资源库、空搜索、表单写入失败、连续提示、预览错误和表格选中共 19 个场景。纯白、暖纸、石墨、午夜四个预设各检查一次。Chrome 4,636 个、Electron 4,632 个渲染文本样本中，最低为 4.678∶1。计入重复出现的导航、控件和占位文字。统计范围为静止状态的可见非禁用 HTML 文字，排除 SVG、隐藏内容、系统下拉项和不可交互的背景。未测所有自定义颜色、透明材质背后的图像或动画中间帧。
 
 回归中发现过拟合图层变量遮蔽列索引、检查器退出动画被取消后旧节点滞留、948 px 视口切换设置时瞬时溢出 10 px。均已修复并增加断言。运行历史展开后等待记录行可见，再校验真实的测试运行编号。预览视频取自隔离项目的 Chrome 实际渲染帧，按动画时间采样并留出阅读停顿。图表使用明示的本地测试 CSV。
 
@@ -187,7 +206,7 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 |界面与入口|Chrome 以 1024 × 680、1366 × 768、1920 × 1080 检查首页、新建、模型、外观、个人、用量的页面横向溢出。逐组解码截图，检查前后切换、站点入口及资源库 Esc 返回|通过，未覆盖所有系统缩放率与辅助技术|
 |静态检查|客户端 13 个 JS 文件和回归脚本逐个执行 `node --check`，执行 `git diff --check`，检查文档及页面本地引用|通过|
 
-使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照和 20 张补充截图。
+使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的长列表、日志插入、宽表键盘操作、版本折叠、图表与模型切换、动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照、4 组本轮对照和 20 张补充截图。
 
 新增走查中，首次表单断言选中了隐藏的旧控件。现将断言限制在当前工作区。隐藏 Electron 测试窗口曾有一次在返回首页后等待点击结束超时。保留鼠标返回测试，补充 Esc 测试和首页可见性检查，测试壳的桌面操作超时改为 10 秒。Chrome 和隐藏 Electron 均在 948 × 937 下检查 18 px 字号、高对比、长项目名、Ctrl+B 和 Ctrl+K。Chrome 另查 360–1920 px 的九种视口，主容器无横向溢出。窄屏和大字号允许内容纵向滚动。
 
@@ -216,7 +235,7 @@ node tests/workbench.cjs --documents
 
 ## 文件清单
 
-相对基线的所有改动见下表，截图采用同名配对。未改变 `client/bridge.js`、`client/ui/state.js`、`client/ui-next/preflight.js`、`client/chart-library.js`、求解内核、模型调用字段或项目文件路径。
+相对基线的所有改动见下表，截图采用同名配对。未改变 `client/bridge.js`、`client/ui/state.js`、`client/ui-next/preflight.js`、求解内核、模型调用字段或项目文件路径。
 
 |文件|职责|
 |---|---|
@@ -224,6 +243,7 @@ node tests/workbench.cjs --documents
 |[client/index.html](../../client/index.html)|加载分析模块，更新资源版本、论文工具和状态控件|
 |[motion.js](../../client/ui-next/motion.js)、[Anime.js WAAPI](../../client/vendor/anime.waapi.min.js)、[MIT 许可](../../client/vendor/anime.LICENSE.md)|页面与选择反馈。以 `export {waapi} from 'animejs/waapi'` 为入口，esbuild 0.25.12 使用 `--bundle --minify --format=iife --global-name=AverisAnime --target=chrome110` 打包，并附版权标识。|
 |[client/app.js](../../client/app.js)|复用的论文编辑服务、浏览器草稿、错误跳转、自动保存、返回和配置保护|
+|[client/chart-library.js](../../client/chart-library.js)|图表切换时更新预览、筛选后的滚动位置|
 |[client/ui/workbench.js](../../client/ui/workbench.js)|新版挂载后跳过旧工作台初始化，避免第二套选中项目、定时器、草稿和历史写入|
 |[client/ui-next/workbench.js](../../client/ui-next/workbench.js)|路由、项目、预检、运行事件、对话保护、工作区和键盘|
 |[client/ui-next/inspector.js](../../client/ui-next/inspector.js)|资料、成果、预览、确认、版本与文件操作|
@@ -236,7 +256,7 @@ node tests/workbench.cjs --documents
 
 ### 截图清单
 
-最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。本轮在 [feedback](feedback/) 单独补充 3 张修改前与 5 张修改后的状态截图，常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
+最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。[feedback](feedback/) 包含 3 张修改前与 5 张修改后的状态截图。[lists](lists/) 补充 4 组 r16 与 r17 的同视口截图。常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
 
 |页面|基线|上一版|改造后|
 |---|---|---|---|
