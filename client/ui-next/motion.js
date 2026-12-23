@@ -6,14 +6,16 @@
   const enabled = () => engine && !reduced.matches && document.body.dataset.material !== 'performance';
 
   // Animate the incoming element only. Navigation, focus and disposal never wait for a frame.
-  function enter(node, from = 'translateY(8px)', duration = 185) {
+  function enter(node, from = 'translateY(8px)', duration = 185, fade = true) {
     if (!node || !enabled()) return;
     running.get(node)?.complete();
     const animation = engine.animate(node, {
       transform: [from, 'none'], duration, ease: 'out(3)',
+      ...(fade && {opacity:{from:.68,to:1,duration:125}}),
       onComplete(done) {
         if (running.get(node) !== done) return;
         node.style.removeProperty('transform');
+        if (fade) node.style.removeProperty('opacity');
         running.delete(node);
       }
     });
@@ -36,8 +38,9 @@
     const dx = previous.left - rect.left;
     const dy = previous.top - rect.top;
     if (!rect.width || !previous.width || (!dx && !dy)) return;
-    enter(line, `translate(${dx}px,${dy}px) scaleX(${previous.width / rect.width})`, 215);
-    if (dx) enter(content, `translateX(${-Math.sign(dx) * 10}px)`);
+    enter(line, `translate(${dx}px,${dy}px) scaleX(${previous.width / rect.width})`, 215, false);
+    if (dx) enter(content, `translateX(${-Math.sign(dx) * 9}px)`);
+    else if (dy) enter(content, `translateY(${-Math.sign(dy) * 6}px)`);
   }
   reduced.addEventListener('change', () => {
     if (reduced.matches) for (const animation of running.values()) animation.complete();

@@ -17,7 +17,6 @@
 .av-settings-ui p { margin:0; color:var(--av-muted); }
 .av-settings-ui .av-s-head p { font-size:calc(14px * var(--av-font-scale,1)); line-height:1.7; }
 .av-settings-ui button { min-height:40px; padding:8px 14px; border-radius:12px; font:inherit; font-weight:550; cursor:pointer; -webkit-tap-highlight-color:transparent; transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,color .16s ease,transform .12s ease; }
-.av-settings-ui button:active:not(:disabled) { transform:scale(.985); }
 .av-settings-ui .av-s-close { min-height:40px; height:40px; width:40px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--av-muted); font-size:24px; line-height:1; flex:none; }
 .av-settings-ui .av-s-close:hover { background:var(--av-surface-2); color:var(--av-text); }
 .av-settings-ui .av-s-section { margin-bottom:28px; }
@@ -119,4 +118,4 @@
   .av-settings-ui .av-settings-connection .av-s-action-buttons { width:100%; }
 }
 @media (max-width:680px) { .av-settings-ui .av-s-field-grid { grid-template-columns:1fr; } .av-settings-ui .av-s-model-toolbar { align-items:flex-start; } .av-settings-ui .av-settings-connection .av-s-action-buttons { flex-wrap:wrap; } }
-@media (prefers-reduced-motion:reduce) { .av-settings-ui * { transition:none !important; } .av-settings-ui button:active:not(:disabled) { transform:none; } }
+@media (prefers-reduced-motion:reduce) { .av-settings-ui * { transition:none !important; } }

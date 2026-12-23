@@ -603,7 +603,21 @@ async function design({p,act,click,desktop}) {
   }
   const settle=()=>p.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
   await p.setViewportSize({width:948,height:937});
-  await act('settings');await settle();
+  const gear=p.locator('[data-action=settings] svg').first();
+  const scale=()=>gear.evaluate(el=>Number(getComputedStyle(el).scale));
+  await gear.hover();await settle();assert(await scale()>1);
+  await p.mouse.down();await settle();assert(await scale()<1);
+  await p.mouse.up();await settle();
+  const directions=await p.evaluate(()=>{
+    const main=document.querySelector('#avMain');
+    return ['dashboard','settings'].map(action=>{
+      document.querySelector('[data-action='+action+']').click();
+      return main.getAnimations().flatMap(a=>a.effect.getKeyframes()[0].transform||[]);
+    });
+  });
+  assert.deepEqual(directions,[['translateX(-14px)'],['translateX(14px)']]);
+  await settle();
+  assert(await p.locator('#avMain').evaluate(el=>!el.style.opacity&&!el.style.transform));
   const moved=await p.evaluate(()=>{
     const hasMotion=sel=>document.querySelector(sel).getAnimations().some(a=>a.effect.getTiming().duration===215);
     const nav=section=>document.querySelector('[data-section="'+section+'"]').click();
@@ -639,9 +653,38 @@ async function design({p,act,click,desktop}) {
     await click('.av-project-tabs [data-tab='+tab+']');await sample(tab);
   }
   await click('.av-project-tabs [data-tab=overview]');
+  assert.equal(await p.locator('#avMain').evaluate(el=>el.getAnimations().length),0);
   await p.emulateMedia({reducedMotion:'no-preference'});
   await p.fill('#avInput','任务说明');
   await click('.av-stages button:nth-of-type(2)');
+  await p.setViewportSize({width:1024,height:720});await settle();
+  const rail=await p.evaluate(()=>{
+    const toggle=document.querySelector('[data-action=sidebar]'),side=document.querySelector('#avSidebar');
+    const measure=()=>[toggle.getBoundingClientRect().left,document.querySelector('.av-task').getBoundingClientRect().top,side.getBoundingClientRect().right];
+    const frames=[measure()];
+    toggle.click();
+    const slide=side.getAnimations().find(a=>a.transitionProperty==='margin-left');
+    for(const ms of [40,100,180]){slide.currentTime=ms;frames.push(measure());}
+    toggle.click();frames.push(measure());
+    return frames;
+  });
+  assert(rail.every(([x,y])=>x===rail[0][0] && y===rail[0][1]));
+  assert(rail[0][2]>rail[1][2] && rail[1][2]>rail[2][2] && rail[2][2]>rail[3][2]);
+  assert(Math.abs(rail[4][2]-rail[3][2])<1);
+  await settle();
+  await p.keyboard.press('Control+b');await settle();assert(!await p.isVisible('#avSidebar'));
+  await p.keyboard.press('Control+k');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'avSearch');
+  await p.keyboard.press('Control+b');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.action),'sidebar');
+  await p.setViewportSize({width:640,height:720});await settle();
+  await p.keyboard.press('Control+k');await settle();
+  assert.equal(await p.getAttribute('[data-action=sidebar]','aria-expanded'),'true');
+  assert(await p.evaluate(()=>document.elementFromPoint(560,150).matches('.av-body')));
+  await p.mouse.click(560,150);await settle();assert(!await p.isVisible('#avSidebar'));
+  await p.setViewportSize({width:1366,height:768});await settle();
+  assert(!await p.isVisible('#avSidebar'));
+  await act('sidebar');await settle();
   await p.keyboard.press('Control+j');await settle();
   await click('#avInspector [data-tab=materials]');
   await click('#avInspector [data-act=close]');

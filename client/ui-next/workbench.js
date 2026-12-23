@@ -1,4 +1,4 @@
-﻿/* Averis 5.0 desktop workbench. The classic renderer remains mounted for safe fallback. */
+/* Averis 5.0 desktop workbench. The classic renderer remains mounted for safe fallback. */
 (function (window, document) {
   'use strict';
   const FLAG = 'averis.ui.vnext';
@@ -7,6 +7,7 @@
 
   const api = window.electronAPI || {};
   const motion = window.AverisMotion;
+  const narrow = matchMedia('(max-width:860px)');
   let root;
   const $ = (selector, scope) => (scope || root || document).querySelector(selector);
   const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -112,7 +113,7 @@
         <div class="av-title-left">
           <div class="av-mast">
             <button class="av-brand" data-action="dashboard" title="返回项目首页">${icon('mark',30)}Averis</button>
-            <button class="av-icon" data-action="sidebar" aria-label="切换侧栏" title="切换侧栏 Ctrl+B">${icon('panel',17)}</button>
+            <button class="av-icon" data-action="sidebar" aria-controls="avSidebar" aria-label="切换侧栏">${icon('panel',17)}</button>
           </div>
           <span id="avTitleProject" class="av-title-project">项目工作台</span>
           <button id="avBackground" class="av-text-btn" hidden></button>
@@ -127,23 +128,25 @@
         </div>
       </header>
       <div class="av-body">
-        <aside class="av-sidebar">
-          <div class="av-side-head">
-            <button class="av-primary av-new" data-action="new">${icon('add',16)} 新建项目</button>
-            <button class="av-home-nav" data-action="dashboard">${icon('grid',17)} 项目工作台</button>
-          </div>
-          <label class="av-search">${icon('search',15)}<input id="avSearch" placeholder="搜索项目" aria-label="搜索项目"><kbd>Ctrl K</kbd></label>
-          <div id="avProjects" class="av-projects"></div>
-          <nav class="av-side-foot" aria-label="工作区功能">
-            <div class="av-side-group">
-              <span class="av-side-group-label">研究工具</span>
-              <button data-action="library">${icon('library',17)}资源库</button>
-              <button data-action="editor">${icon('file',17)}论文编辑</button>
-              <button data-action="usage">${icon('usage',17)}用量统计</button>
+        <div class="av-desk">
+          <aside class="av-sidebar" id="avSidebar">
+            <div class="av-side-head">
+              <button class="av-primary av-new" data-action="new">${icon('add',16)} 新建项目</button>
+              <button class="av-home-nav" data-action="dashboard">${icon('grid',17)} 项目工作台</button>
             </div>
-          </nav>
-        </aside>
-        <main id="avMain" class="av-main" tabindex="-1"></main>
+            <label class="av-search">${icon('search',15)}<input id="avSearch" placeholder="搜索项目" aria-label="搜索项目"><kbd>Ctrl K</kbd></label>
+            <div id="avProjects" class="av-projects"></div>
+            <nav class="av-side-foot" aria-label="工作区功能">
+              <div class="av-side-group">
+                <span class="av-side-group-label">研究工具</span>
+                <button data-action="library">${icon('library',17)}资源库</button>
+                <button data-action="editor">${icon('file',17)}论文编辑</button>
+                <button data-action="usage">${icon('usage',17)}用量统计</button>
+              </div>
+            </nav>
+          </aside>
+          <main id="avMain" class="av-main" tabindex="-1"></main>
+        </div>
         <div class="av-inspector-resizer" data-action="resize-panel" role="separator" aria-label="检查器宽度" aria-orientation="vertical" tabindex="0"></div>
         <aside id="avInspector" class="av-inspector" hidden></aside>
       </div>
@@ -330,8 +333,10 @@
   }
 
   function bind() {
+    syncSidebar();
+    narrow.addEventListener('change', syncSidebar);
     root.addEventListener('click', e => {
-      if (window.innerWidth <= 860 && document.body.classList.contains('av-mobile-sidebar-open') && !e.target.closest('.av-sidebar') && !e.target.closest('[data-action="sidebar"]')) document.body.classList.remove('av-mobile-sidebar-open');
+      if (document.body.classList.contains('av-mobile-sidebar-open') && !e.target.closest('.av-sidebar,[data-action="sidebar"]')) toggleSidebar(false);
     }, true);
     root.addEventListener('click', onClick);
     root.addEventListener('input', e => {
@@ -426,16 +431,19 @@
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault(); document.body.classList.remove('av-sidebar-off');
-        if (window.innerWidth<=860) document.body.classList.add('av-mobile-sidebar-open');
-        $('#avSearch').focus(); $('#avSearch').select();
+        e.preventDefault(); toggleSidebar(true);
+        $('#avSearch').focus({preventScroll:true}); $('#avSearch').select();
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && state.view==='home') { e.preventDefault(); togglePanel(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && state.view==='home') {
+        e.preventDefault();
+        if (narrow.matches) toggleSidebar(false);
+        togglePanel();
+      }
       const composing = e.isComposing || e.keyCode === 229 || e.which === 229;
       if (e.key === 'Enter' && e.target.id === 'avInput' && !composing && !e.shiftKey && (state.tab==='conversation'||e.ctrlKey||e.metaKey)) { e.preventDefault(); sendMessage(); }
       if (e.key === 'Escape') {
-        if (state.panel) togglePanel(false);
-        else if (document.body.classList.contains('av-mobile-sidebar-open')) document.body.classList.remove('av-mobile-sidebar-open');
+        if (document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
+        else if (state.panel) togglePanel(false);
         else if (state.view==='settings') $('[data-setting="close"],[data-action="back"]')?.click();
         else if (state.view==='new' && !state.working) handleAction('cancel-new');
       }
@@ -471,17 +479,20 @@
     if (e.composedPath().includes($('#avInspector'))) return;
     const tab = e.target.closest('button[data-tab]');
     if (tab) {
+      if (tab.dataset.tab===state.tab && !state.panel) return;
+      const focused = document.activeElement===tab;
       togglePanel(false);
       state.tab = tab.dataset.tab;
       state.view = 'home';
       render();
+      if (focused) $('.av-project-tabs [aria-current=page]')?.focus({preventScroll:true});
       return;
     }
   }
 
   function handleAction(action, event) {
     const target=event?.target?.closest?.('[data-action]');
-    if (window.innerWidth<=860 && action!=='sidebar') document.body.classList.remove('av-mobile-sidebar-open');
+    if (action!=='sidebar' && action!=='toggle-project-list' && document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
     if (action==='dashboard') { state.view='dashboard'; render(); }
     if (action==='sort-projects') {state.shelf=target.dataset.shelf;renderDashboard();}
     if (action==='reload-projects') {state.loading=true;render();loadProjects();}
@@ -495,9 +506,11 @@
       const changed=target.getAttribute('aria-pressed')!=='true';
       state.stage=target.dataset.stage;
       if(state.tab!=='overview')state.tab='overview';
-      renderHome();
-      if(changed)motion.enter($('.av-task .av-instruction'), 'translateY(6px)', 155);
-      $('#avInput')?.focus();
+      if(changed){
+        renderHome();
+        motion.enter($('.av-task .av-instruction'), 'translateY(5px)', 155);
+      }
+      $('#avInput')?.focus({preventScroll:true});
     }
     if (action === 'sidebar') toggleSidebar();
     if (action === 'toggle-project-list') { state.projectsExpanded = !state.projectsExpanded; renderProjects(); }
@@ -590,9 +603,22 @@
     if (action === 'cancel-new') { state.view=state.beforeNew || 'dashboard';render(); }
   }
 
-  function toggleSidebar() {
-    if (window.innerWidth <= 860) document.body.classList.toggle('av-mobile-sidebar-open');
-    else document.body.classList.toggle('av-sidebar-off');
+  function syncSidebar() {
+    const classes=document.body.classList;
+    if (!narrow.matches) classes.remove('av-mobile-sidebar-open');
+    const open=narrow.matches ? classes.contains('av-mobile-sidebar-open') : !classes.contains('av-sidebar-off');
+    const toggle=$('[data-action="sidebar"]'), sidebar=$('#avSidebar');
+    toggle.setAttribute('aria-expanded',String(open));
+    toggle.title=(open?'收起':'展开')+'侧栏 Ctrl+B';
+    if (!open && sidebar.contains(document.activeElement)) toggle.focus({preventScroll:true});
+    sidebar.inert=!open;
+    $('#avMain').inert=$('#avInspector').inert=narrow.matches && open;
+  }
+
+  function toggleSidebar(open = $('#avSidebar').inert) {
+    if (narrow.matches) document.body.classList.toggle('av-mobile-sidebar-open',open);
+    else document.body.classList.toggle('av-sidebar-off',!open);
+    syncSidebar();
   }
 
   function detachLegacyOverlays() {
@@ -627,7 +653,7 @@
 
   function activateProject(path,tab='overview') {
     if (state.working) return;
-    document.body.classList.remove('av-mobile-sidebar-open');
+    if (document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
     if (state.active && pathsEqual(path,state.active.path) && !state.preflight) {
       state.tab=tab; state.view='home'; togglePanel(false); render(); loadRunState(); return;
     }
@@ -1264,6 +1290,7 @@
   function render() {
     if (!root) return;
     const main=$('#avMain'), previous=main.dataset.view;
+    const switched=state.view==='home' && previous==='home' && main.dataset.path!==state.active?.path;
     main.dataset.view=state.view;
     if (state.view !== 'settings' && state.settingsDispose) { state.settingsDispose(); state.settingsDispose=null; }
     if(state.view!=='home') {
@@ -1280,7 +1307,11 @@
     else if (state.view==='dashboard'||!state.active) renderDashboard();
     else renderHome();
     renderProjects();
-    if(previous && previous!==state.view)motion.enter(main, state.view==='dashboard'?'translateY(-8px)':undefined);
+    if(switched) motion.enter(main, 'translateY(7px)');
+    else if(previous && previous!==state.view){
+      const back=state.view==='dashboard' || (state.view==='home' && previous!=='dashboard');
+      motion.enter(main, back?'translateX(-14px)':'translateX(14px)', 230);
+    }
   }
   function renderProjects() {
     const host=$('#avProjects');if(!host)return;
