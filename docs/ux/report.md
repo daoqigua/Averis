@@ -40,9 +40,31 @@
 
 主样式见 [visual-tokens.css](../../client/ui-next/visual-tokens.css)，偏好加载和主题校验沿用 [appearance.js](../../client/ui-next/appearance.js)。首次使用为实色浅色主题。完整匹配旧版纯白默认预设时应用新配色，保留自定义颜色与深色主题。
 
+### 拖入资料、预览和分栏 · r19
+
+[观看 32.5 秒操作演示](compare.html?v=19#motion) · [四组同视口对比](compare.html?v=19#drag)
+
+改前在 [feba7a3](https://github.com/daoqigua/Averis/tree/feba7a3) 的 Chrome 1366 × 768 窗口复现。新建项目由 `workbench.js` 暂存文件，项目资料由 `inspector.js` 发起关联或导入，二者共用工作台的拖放监听。论文编辑器由工作台接管原 `#view-editor`，仍由 `app.js` 处理编译和导出。
+
+|优先级|r18 问题与影响|调整方案|
+|---|---|---|
+|P0|拖文字也点亮文件区，两个投放区接近普通悬停。禁用时仍可能显示可投放，容易误判文件用途。|只响应文件，提示目标和可读的数量，离开、取消或失焦即清除。保持题目和附件的原有导入路径。|
+|P0|在资料页开检查器会回到求解工作台。筛选“路口”并选第 4 项，收放后过滤词为空、选中数变成 0。|保留底层页面，分项目、页签和面板记住选择、筛选及滚动位置。|
+|P1|检查器拖宽 96 px，16 次移动触发 16 次存储写入。失焦、触控取消无回滚。资料左右栏和论文预览宽度固定。|三处分隔条共用指针捕获、按帧绘制、松手提交、键盘调整和复位。窄屏保留单栏或浮层。|
+|P1|切文件时预览工具栏随加载状态重建，读完可能丢焦点。图片缩小后文字难读，坏图没有恢复入口。|工具栏与内容分开更新，解码后呈现图片，提供适应窗口、原图和明确的失败恢复。|
+
+**复测结果**
+
+- [文件投放](panels/after-drag.png)在松手前显示接收区域和多文件数量。拖入文本、拖出区域、经过子元素或落在禁用区均不触发导入。新建项目先进入待导入列表，桌面项目沿用原有导入接口。网页仍只在本次会话读取本地文件。
+- [图片预览](panels/after-preview.png)先解码，点击细节在原图和适应窗口之间切换。插入延迟读取的文本，先切到图片再让文本返回，图片保持选中。损坏图片显示重试入口。加载时只替换内容，保留同一文件的操作按钮。切换文件、缩放分别用 Anime.js 过渡 145 和 175 ms，减少动态效果和高性能模式直接呈现。
+- [分栏](panels/after-split.png)支持文件列表、检查器和论文预览。指针捕获后每帧至多绘制一次，松手后保存。Chrome 相同的 96 px 拖动中，本机宽度写入从 16 次减少到 1 次。Esc、失焦或触控取消回到起点。方向键移动 16 px，按住 Shift 改为 4 px，Home / End 到边界，Enter 或双击复位。收窄窗口只限制当前显示宽度，不覆盖偏好。
+- [检查器](panels/after-inspector.png)收放不再切走当前项目页。重新打开后保留搜索词、文件和阅读位置。主区与侧栏相互独立。论文预览收起再展开后保持栏宽和编辑内容，窄屏预览可用 Esc 返回工具栏。
+
+专项脚本 `node tests/workbench.cjs --panels` 在 Chrome 和隐藏 Electron 中通过。初测 Electron 150% 缩放时，图片加载后可用宽度改变，54 px 拖动与初始宽度之差为 51 px。给滚动条预留空间并等待图片布局稳定后，两端增量均为 54 px。另在 Chrome 检查 360 至 1366 px 的多种窗口宽度。以上使用浏览器 File、DataTransfer 及模拟桌面接口，未覆盖从系统资源管理器拖拽到正式安装包。视频依据隔离页面动效时间采样并叠加指针，演示表格和图片均为测试输入。
+
 ### 页签、工具栏、右键菜单与悬浮提示 · r18
 
-[观看约 26 秒操作演示](compare.html?v=18#motion) · [四组对比](compare.html?v=18#projectMenu) · [基线 5e4c5da](https://github.com/daoqigua/Averis/tree/5e4c5da)
+[观看约 26 秒操作演示](https://github.com/daoqigua/Averis/blob/feba7a3/docs/ux/motion.mp4) · [四组对比](compare.html?v=18#projectMenu) · [基线 5e4c5da](https://github.com/daoqigua/Averis/tree/5e4c5da)
 
 Chrome 隔离项目演示从右键打开项目资料、预览文件、切换项目和检查器页签，到打开论文、查看大纲和工具提示。按界面动效时间采样，叠加指针，视频编码为 60 帧/秒。文件、数据和论文来自测试夹具。网页截图不含操作系统绘制的菜单或标题提示。
 
@@ -227,7 +249,7 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 |界面与入口|Chrome 以 1024 × 680、1366 × 768、1920 × 1080 检查首页、新建、模型、外观、个人、用量的页面横向溢出。逐组解码截图，检查前后切换、站点入口及资源库 Esc 返回|通过，未覆盖所有系统缩放率与辅助技术|
 |静态检查|客户端 14 个 JS 文件和回归脚本逐个执行 `node --check`，执行 `git diff --check`，检查文档及页面本地引用|通过|
 
-使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的页签焦点、菜单命令、工具提示、论文工具栏、长列表、日志插入、宽表键盘操作、版本折叠、图表与模型切换、动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照、8 组两版对照和 22 张补充截图。
+使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的页签焦点、菜单命令、工具提示、论文工具栏、长列表、日志插入、宽表键盘操作、版本折叠、图表与模型切换、动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照、12 组两版对照和 22 张补充截图。
 
 新增走查中，首次表单断言选中了隐藏的旧控件。现将断言限制在当前工作区。隐藏 Electron 测试窗口曾有一次在返回首页后等待点击结束超时。保留鼠标返回测试，补充 Esc 测试和首页可见性检查，测试壳的桌面操作超时改为 10 秒。Chrome 和隐藏 Electron 均在 948 × 937 下检查 18 px 字号、高对比、长项目名、Ctrl+B 和 Ctrl+K。Chrome 另查 360–1920 px 的九种视口，主容器无横向溢出。窄屏和大字号允许内容纵向滚动。
 
@@ -240,6 +262,7 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 ```powershell
 npm install --prefix node_modules/averis-qa --no-save --no-package-lock playwright-core@1.57.0 electron@39.2.7
 node tests/workbench.cjs --design
+node tests/workbench.cjs --panels
 node tests/workbench.cjs
 ```
 
@@ -262,7 +285,7 @@ node tests/workbench.cjs --documents
 |---|---|
 |[README.md](../../README.md)、[index.html](../../index.html)|浏览器和桌面端范围、入口、工作台截图和使用路径|
 |[client/index.html](../../client/index.html)|加载分析模块，更新资源版本、论文工具和状态控件|
-|[client/ui-next/controls.js](../../client/ui-next/controls.js) 新增|工具栏和页签键盘操作、提示定位、右键菜单及焦点返回|
+|[client/ui-next/controls.js](../../client/ui-next/controls.js) 新增|分栏宽度和拖动取消、工具栏和页签键盘操作、提示定位、右键菜单及焦点返回|
 |[motion.js](../../client/ui-next/motion.js)、[Anime.js WAAPI](../../client/vendor/anime.waapi.min.js)、[MIT 许可](../../client/vendor/anime.LICENSE.md)|页面与选择反馈。以 `export {waapi} from 'animejs/waapi'` 为入口，esbuild 0.25.12 使用 `--bundle --minify --format=iife --global-name=AverisAnime --target=chrome110` 打包，并附版权标识。|
 |[client/app.js](../../client/app.js)|复用的论文编辑服务、浏览器草稿、错误跳转、自动保存、返回和配置保护|
 |[client/chart-library.js](../../client/chart-library.js)|图表切换时更新预览、筛选后的滚动位置|
@@ -278,7 +301,7 @@ node tests/workbench.cjs --documents
 
 ### 截图清单
 
-最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。[feedback](feedback/) 包含 3 张修改前与 5 张修改后的状态截图。[lists](lists/) 补充 4 组 r16 与 r17 的同视口截图。[controls](controls/) 补充 4 组 r17 与 r18 的对比、表格菜单和深色菜单。常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
+最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。[feedback](feedback/) 包含 3 张修改前与 5 张修改后的状态截图。[lists](lists/) 补充 4 组 r16 与 r17 的同视口截图。[controls](controls/) 补充 4 组 r17 与 r18 的对比、表格菜单和深色菜单。[panels](panels/) 补充 4 组 r18 与 r19 的投放、预览、分栏和检查器对照。常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
 
 |页面|基线|上一版|改造后|
 |---|---|---|---|

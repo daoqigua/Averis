@@ -1418,7 +1418,11 @@
     while (box.children.length > 400) box.removeChild(box.firstChild);
     box.scrollTop = box.scrollHeight;
   }
-  function edLogOpen(open) { $('#edLog').hidden = !open; $('#edConsoleToggle').style.transform = open ? 'rotate(180deg)' : ''; }
+  function edLogOpen(open) {
+    $('#edLog').hidden = !open;
+    $('#edConsoleToggle').setAttribute('aria-expanded', String(open));
+    $('#edConsoleToggle').style.transform = open ? 'rotate(180deg)' : '';
+  }
   function edPathLabel() {
     $('#editorPath').innerHTML = edActive ? esc(edActive.rel) + (edDirty ? ' <span class="dirty-dot">●</span>' : '') : '—';
   }
@@ -2069,9 +2073,22 @@
     } else {
       window.addEventListener('beforeunload', function (e) { if (edDirty) { e.preventDefault(); e.returnValue = ''; } });
     }
-    // 窄屏（≤820px）预览列变浮层：工具栏常驻入口，保证 Word/下载任何宽度可达
+    // 窄屏使用浮层，宽屏单独记住是否收起，不重建 PDF。
     var pvT = $('#edPreviewToggle');
-    if (pvT) pvT.addEventListener('click', function () { $('#view-editor').classList.toggle('preview-open'); });
+    var compact = matchMedia('(max-width:860px)');
+    function syncPreview() {
+      var classes = $('#view-editor').classList;
+      if (!compact.matches) classes.remove('preview-open');
+      pvT.setAttribute('aria-expanded', String(compact.matches ? classes.contains('preview-open') : !classes.contains('preview-folded')));
+    }
+    pvT.addEventListener('click', function () {
+      $('#view-editor').classList.toggle(compact.matches ? 'preview-open' : 'preview-folded');
+      syncPreview();
+      if (compact.matches && $('#view-editor').classList.contains('preview-open')) $('#edPreviewClose').focus();
+    });
+    $('#edPreviewClose').addEventListener('click', function () { pvT.click(); pvT.focus(); });
+    compact.addEventListener('change', syncPreview);
+    syncPreview();
     $$('.ed-tb-btn[title]').forEach(function (b) { b.setAttribute('aria-label', b.title); });
   }
 
@@ -3072,7 +3089,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (!$('#edFull').hidden) { e.preventDefault(); edCloseFull(); return; }
-    if ($('#view-editor').classList.contains('preview-open')) { e.preventDefault(); $('#view-editor').classList.remove('preview-open'); return; }
+    if ($('#view-editor').classList.contains('preview-open')) { e.preventDefault(); $('#edPreviewClose').click(); return; }
     if ($('#cfgDrawer').classList.contains('open')) closeCfg();
   });
   $('#cfgDrawer').setAttribute('inert', '');

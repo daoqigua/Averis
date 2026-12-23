@@ -160,7 +160,6 @@
           </aside>
           <main id="avMain" class="av-main" tabindex="-1"></main>
         </div>
-        <div class="av-inspector-resizer" data-action="resize-panel" role="separator" aria-label="检查器宽度" aria-orientation="vertical" tabindex="0"></div>
         <aside id="avInspector" class="av-inspector" hidden></aside>
       </div>
       <dialog class="av-dialog" id="avDialog" aria-labelledby="avDialogTitle"></dialog>
@@ -193,7 +192,8 @@
         if (!state.mounted || !root) return false;
         const editor = document.getElementById('view-editor');
         if (editor) {
-          editor.classList.remove('active', 'preview-open');
+          if(editor.classList.contains('preview-open'))document.getElementById('edPreviewToggle').click();
+          editor.classList.remove('active');
           editor.hidden = true;
           editor.setAttribute?.('aria-hidden', 'true');
         }
@@ -349,6 +349,8 @@
   function bind() {
     syncSidebar();
     window.AverisControls.bind(icon,contextActions);
+    window.AverisControls.split($('#avInspector'),'panelWidth','检查器',()=>410,340,w=>Math.min(700,w*.46));
+    window.AverisControls.split(document.getElementById('edPreviewCol'),'paperWidth','论文预览',()=>340,240,w=>Math.min(w*.52,w-610));
     narrow.addEventListener('change', syncSidebar);
     root.addEventListener('click', e => {
       if (document.body.classList.contains('av-mobile-sidebar-open') && !e.target.closest('.av-sidebar,[data-action="sidebar"]')) toggleSidebar(false);
@@ -435,26 +437,48 @@
       if (e.target.name === 'autoOpen') { state.draft.autoOpen = e.target.checked; saveLocalDraft(); }
       if (e.target.name === 'initialMode') { state.draft.initialMode = e.target.value === 'discussion' ? 'discussion' : 'solve'; saveLocalDraft(); }
     });
-    for(const type of ['dragover','drop'])root.addEventListener(type,e=>{
-      if(e.dataTransfer?.types.includes('Files'))e.preventDefault();
-    });
-    root.addEventListener('dragover', e => { if (e.target.closest('[data-dropzone]')) { e.preventDefault(); e.target.closest('[data-dropzone]').classList.add('dragover'); } });
-    root.addEventListener('dragleave', e => { const zone=e.target.closest('[data-dropzone]'); if(zone&&!zone.contains(e.relatedTarget)) zone.classList.remove('dragover'); });
-    root.addEventListener('drop', e => {
-      const zone = e.target.closest('[data-dropzone]');
-      if (!zone) return;
-      e.preventDefault(); zone.classList.remove('dragover');
-      const files = Array.from(e.dataTransfer.files);
+    let over;
+    function clearDrop() {
+      if(!over)return;
+      delete over.dataset.release;
+      over=null;
+    }
+    function fileDrag(e) {
+      const transfer=e.dataTransfer;
+      if(!transfer?.types.includes('Files'))return;
+      e.preventDefault();
+      const zone=e.target.closest?.('[data-dropzone]:enabled');
+      if(!zone||!root.contains(zone)||zone.closest('[inert]')||state.working||state.attachBusy||state.filePickerBusy){
+        transfer.dropEffect='none';clearDrop();return;
+      }
+      transfer.dropEffect='copy';
+      if(e.type!=='drop'){
+        if(over===zone)return;
+        clearDrop();over=zone;
+        const count=Array.from(transfer.items).filter(item=>item.kind==='file').length;
+        const survey=state.view==='new'&&state.draft.projectType==='survey';
+        const label=zone.dataset.dropzone==='problem'?(survey?'材料':'题目'):(survey?'数据':'附件');
+        zone.dataset.release='松开添加'+label+(count>1?' × '+count:'');
+        return;
+      }
+      clearDrop();
+      if(Array.from(transfer.items).some(item=>item.webkitGetAsEntry?.()?.isDirectory))
+        return notice('请打开文件夹，再选择其中的文件拖入。','warning');
+      const files = Array.from(transfer.files);
+      if(!files.length)return notice('未读取到文件，请点击添加后重新选择。','warning');
       const kind = zone.dataset.dropzone;
       if (state.view === 'new') addFiles(files,state.generation,kind);
       else if (state.view === 'home') attachToActiveProject(kind,files);
+    }
+    for(const type of ['dragenter','dragover','drop'])document.addEventListener(type,fileDrag);
+    document.addEventListener('dragleave',e=>{
+      if(over?.contains(e.target)&&!over.contains(e.relatedTarget))clearDrop();
     });
+    window.addEventListener('dragend',clearDrop);
+    window.addEventListener('blur',clearDrop);
     document.addEventListener('keydown', e => {
       if (e.defaultPrevented || $('.av-body').inert || e.target.closest('dialog,option') ||
           (e.target!==document.body && !root.contains(e.target))) return;
-      if (e.target.matches('.av-inspector-resizer') && ['ArrowLeft','ArrowRight'].includes(e.key)) {
-        e.preventDefault(); resizePanel($('#avInspector').offsetWidth+(e.key==='ArrowLeft'?24:-24));
-      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault(); toggleSidebar(true);
@@ -468,27 +492,13 @@
       const composing = e.isComposing || e.keyCode === 229 || e.which === 229;
       if (e.key === 'Enter' && e.target.id === 'avInput' && !composing && !e.shiftKey && (state.tab==='conversation'||e.ctrlKey||e.metaKey)) { e.preventDefault(); sendMessage(); }
       if (e.key === 'Escape') {
-        if (document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
+        if (over) clearDrop();
+        else if (document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
         else if (state.panel) togglePanel(false);
         else if (state.view==='settings') $('[data-setting="close"],[data-action="back"]')?.click();
         else if (state.view==='new' && !state.working) handleAction('cancel-new');
       }
     });
-    root.addEventListener('pointerdown', e => {
-      if (!e.target.closest('.av-inspector-resizer')) return;
-      e.preventDefault();
-      const panel = $('#avInspector'); const start = e.clientX; const width = panel.getBoundingClientRect().width;
-      const move = ev => resizePanel(width + start - ev.clientX);
-      const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up, { once:true });
-    });
-  }
-
-  function resizePanel(width) {
-    const size = Math.min(700, Math.round(innerWidth*.46), Math.max(340, width));
-    $('#avInspector').style.setProperty('--panel-width', size+'px');
-    $('.av-inspector-resizer').setAttribute('aria-valuenow',size);
-    localStorage.setItem('averis.ui.panelWidth',String(size));
   }
 
   function onClick(e) {
@@ -1046,8 +1056,11 @@
 
   function addFiles(list,generation=state.generation,kind=''){
     if(generation!==state.generation||state.view!=='new'||state.working||!list.length)return;
-    state.draft.files.push(...selectedFiles(list,kind,state.draft.files));
+    const added=selectedFiles(list,kind,state.draft.files);
+    if(!added.length)return;
+    state.draft.files.push(...added);
     saveLocalDraft();renderNew();
+    motion.enter(root.querySelectorAll('.av-queued')[state.draft.files.length-added.length],'translateY(-4px)',160);
   }
 
   function previewFiles(path,files) {
@@ -1748,7 +1761,7 @@
 
   function dropButtons(survey,action) {
     return [['problem',survey?'调查材料':'题目文件'],['data',survey?'问卷与数据':'数据与附件']].map(([kind,label])=>
-      `<button class="av-drop" data-dropzone="${kind}" data-kind="${kind}" data-action="${action}">${icon('upload',16)} 添加${label} <small>或拖入此处</small></button>`).join('');
+      `<button class="av-drop" data-dropzone="${kind}" data-kind="${kind}" data-action="${action}">${icon('upload',16)}<span>添加${label} <small>或拖入此处</small></span></button>`).join('');
   }
   function statusInfo() {
     const r=state.run||{};
@@ -1786,13 +1799,11 @@
 
   function togglePanel(force) {
     if(force!==false&&state.view!=='home')return;
-    if(force!==false&&['materials','results','versions'].includes(state.tab)) {state.tab='overview';renderHome();}
     state.panel=typeof force==='boolean'?force:!state.panel;
-    const host=$('#avInspector'), restore=host.contains(document.activeElement);
+    const host=$('#avInspector'), restore=host.contains(document.activeElement)||document.activeElement.matches('.av-inspector-resizer');
     host.hidden=!state.panel;
     $('.av-results-open')?.setAttribute('aria-expanded',String(state.panel));
     if(state.panel) {
-      if(innerWidth>1280)resizePanel(Number(localStorage.getItem('averis.ui.panelWidth'))||410);
       renderPanel();
     } else if(state.inspectorHandle?.dispose){
       state.inspectorHandle.dispose();state.inspectorHandle=null;
@@ -1824,10 +1835,10 @@
 
   function mountFiles(host,inline) {
     const project=state.active,tab=inline?state.tab:state.inspectorTab;
-    const key=project.path+'|'+tab;
+    const key=project.path+(inline?'|main':'|panel');
     if(!state.fileViews.has(key))state.fileViews.set(key,{});
     return window.AverisInspector.mount(host,{
-      view:inline?state.fileViews.get(key):{},changeTab:value=>{state.inspectorTab=value;},
+      panels:state.fileViews.get(key),changeTab:value=>{state.inspectorTab=value;},
       api:fileApi,desktop,inline,project,snapshot:state.snapshot,tab,busy:state.busy,
       close:()=>togglePanel(false),refresh:()=>loadRunState(),
       reference:relative=>{
@@ -1836,7 +1847,11 @@
         input.value=(input.value?input.value+'\n\n':'')+'请检查项目文件：'+relative+'\n';
         input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
       },
-      renameFile,update:(patch,form)=>updateMeta(project,patch,form),stateMessage,loading:state.awaitingRunSnapshot,readError:state.readError,
+      renameFile,update:(patch,form)=>{
+        if(!updateMeta(project,patch,form))return false;
+        (inline?state.inspectorHandle:state.inlineInspector)?.refresh(state.snapshot);
+        return true;
+      },stateMessage,loading:state.awaitingRunSnapshot,readError:state.readError,
       confirmed:()=>{state.teamReviewCleared=true;},notice,esc:escapeHtml,icon
     });
   }

@@ -47,7 +47,7 @@
     }
     function hint(target,keyboard) {
       if(source||owner?.contains(target)||tip.contains(target)){clearTimeout(leave);return;}
-      const button=target.closest('button[title],.av-preview-label[title]');
+      const button=target.closest('button[title],.av-preview-label[title],.av-split[title]');
       if(!button?.title||!button.closest('#avShell,#view-editor,#chartLibrary'))return;
       hideTip();
       owner=button;button.dataset.avHint=button.title;button.removeAttribute('title');
@@ -155,5 +155,94 @@
       if(activate)target.click();
     },true);
   }
-  window.AverisControls={bind};
+  // Keep the preferred width across temporary constraints (window, sidebar or inspector).
+  function split(pane,key,label,initial,min,limit,left=false) {
+    const parent=pane.parentElement, bar=document.createElement('div');
+    bar.className='av-split'+(key==='panelWidth'?' av-inspector-resizer':'');
+    bar.tabIndex=0;
+    bar.title='拖动或用方向键调整宽度，双击复位';
+    bar.setAttribute('role','separator');
+    bar.setAttribute('aria-orientation','vertical');
+    bar.setAttribute('aria-label',label+'宽度');
+    bar.setAttribute('aria-controls',pane.id);
+    bar.setAttribute('aria-valuemin',min);
+    pane.insertAdjacentElement(left?'afterend':'beforebegin',bar);
+    const storage='averis.ui.'+key, direction=left?1:-1;
+    let preferred=0,width,max,cancel,available;
+    try {preferred=Number(localStorage.getItem(storage));} catch {}
+    function draw(value) {
+      const size=Math.max(min,Math.min(max,Math.round(value)));
+      if(width===size)return;
+      width=size;
+      pane.style.setProperty('--panel-width',size+'px');
+      bar.setAttribute('aria-valuenow',size);
+      bar.setAttribute('aria-valuetext',size+' 像素');
+    }
+    function fit() {
+      available=parent.clientWidth;
+      max=Math.max(min,Math.round(limit(available)));
+      bar.setAttribute('aria-valuemax',max);
+      draw(preferred||initial(available));
+    }
+    function commit() {
+      preferred=width;
+      try {localStorage.setItem(storage,String(width));} catch {}
+    }
+    function reset() {
+      preferred=0;
+      try {localStorage.removeItem(storage);} catch {}
+      fit();
+    }
+    bar.ondblclick=reset;
+    bar.onkeydown=e=>{
+      if(cancel||e.altKey||e.metaKey||e.ctrlKey)return;
+      const step=(e.shiftKey?4:16)*direction;
+      const next={ArrowLeft:width-step,ArrowRight:width+step,Home:min,End:max}[e.key];
+      if(next===undefined&&e.key!=='Enter')return;
+      e.preventDefault();
+      if(e.key==='Enter')reset();
+      else {draw(next);commit();}
+    };
+    bar.onpointerdown=e=>{
+      if(e.button!==0||!e.isPrimary||cancel)return;
+      e.preventDefault();
+      bar.focus({preventScroll:true});
+      bar.setPointerCapture(e.pointerId);
+      const start=width,drag=new AbortController(),options={signal:drag.signal};
+      let frame=0,target=start;
+      bar.classList.add('dragging');
+      document.body.classList.add('av-resizing');
+      function finish(save) {
+        cancelAnimationFrame(frame);
+        drag.abort();cancel=null;
+        if(bar.hasPointerCapture(e.pointerId))bar.releasePointerCapture(e.pointerId);
+        bar.classList.remove('dragging');
+        document.body.classList.remove('av-resizing');
+        draw(save?target:start);
+        if(save&&width!==start)commit();
+      }
+      cancel=()=>finish(false);
+      window.addEventListener('pointermove',ev=>{
+        if(ev.pointerId!==e.pointerId)return;
+        target=start+(ev.clientX-e.clientX)*direction;
+        if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw(target);});
+      },options);
+      window.addEventListener('pointerup',ev=>{
+        if(ev.pointerId===e.pointerId){target=start+(ev.clientX-e.clientX)*direction;finish(true);}
+      },options);
+      for(const type of ['lostpointercapture','pointercancel'])bar.addEventListener(type,ev=>{
+        if(ev.pointerId===e.pointerId)cancel();
+      },options);
+      window.addEventListener('blur',cancel,options);
+      window.addEventListener('keydown',ev=>{
+        if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();cancel();}
+      },{...options,capture:true});
+    };
+    const observer=new ResizeObserver(()=>{
+      if(parent.clientWidth!==available){cancel?.();fit();}
+    });
+    fit();observer.observe(parent);
+    return ()=>{cancel?.();observer.disconnect();};
+  }
+  window.AverisControls={bind,split};
 })();

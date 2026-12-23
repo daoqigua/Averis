@@ -987,8 +987,104 @@ async function collections({p,click,act,desktop}){
   console.log(desktop?'Electron':'Chrome','lists, logs, cells, revisions, cards, models OK');
 }
 
+async function panels({p,click,act,desktop}){
+  await p.addInitScript(fixture,true);
+  await p.goto(url);await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
+  await p.evaluate(dataUrl=>{
+    const read=electronAPI.readFileContent,set=Storage.prototype.setItem;
+    qa.writes=[];
+    Storage.prototype.setItem=function(key,value){
+      if(key.endsWith('Width'))qa.writes.push([key,value]);
+      return set.call(this,key,value);
+    };
+    electronAPI.readFileContent=path=>path.endsWith('.png')?{success:true,dataUrl:qa.broken?'data:image/png;base64,AAAA':dataUrl}
+      :path.endsWith('slow.txt')?new Promise(resolve=>{qa.done=()=>resolve({success:true,text:'old'});}):read(path);
+  },'data:image/png;base64,'+fs.readFileSync('assets/editor.png').toString('base64'));
+  await click('.av-project-tabs [data-tab=materials]');
+  const settle=()=>p.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
+  const files='#avFilesMain ',panel='#avInspector ',bar='.av-inspector-resizer',split=files+'.av-split';
+  const size=async sel=>Number(await p.getAttribute(sel,'aria-valuenow'));
+  async function drag(sel,dx,end='release'){
+    const b=await p.locator(sel).boundingBox(),x=b.x+b.width/2,y=b.y+Math.min(b.height/2,110);
+    await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x+dx,y,{steps:12});
+    if(end==='Escape')await p.keyboard.press(end);
+    if(end==='blur')await p.evaluate(()=>window.dispatchEvent(new Event('blur')));
+    await p.mouse.up();
+    assert.equal(await p.locator('.av-resizing,.av-split.dragging').count(),0);
+  }
+  await p.evaluate(()=>{
+    const target=document.querySelector('[data-dropzone=data]'),problem=document.querySelector('[data-dropzone=problem]');
+    const dataTransfer=new DataTransfer();
+    const fire=(el,type,relatedTarget=null)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,relatedTarget}));
+    dataTransfer.setData('text/plain','a');
+    qa.text=fire(target,'dragover')&&!target.dataset.release;
+    for(const name of ['plot.png','slow.txt'])dataTransfer.items.add(new File(['fixture'],name));
+    fire(problem,'dragenter');fire(target,'dragover');fire(target,'dragleave',target.querySelector('svg'));
+    qa.hint=[problem.hasAttribute('data-release'),target.dataset.release];
+    const blocked=!fire(document.body,'drop')&&!target.dataset.release;
+    target.disabled=true;fire(target,'dragover');fire(target,'drop');
+    qa.blocked=blocked&&!target.dataset.release&&!qa.calls.includes('projectAttach');
+    target.disabled=false;fire(target,'drop');
+  });
+  assert.deepEqual(await p.evaluate(()=>[qa.text,qa.hint,qa.blocked]),[true,[false,'松开添加附件 × 2'],true]);
+  await p.waitForSelector('[data-file$="plot.png"]');
+  assert.equal(await p.evaluate(()=>qa.calls.filter(action=>action==='projectAttach').length),1);
+  await click('[data-file$="slow.txt"]');await p.waitForSelector('[data-preview] [aria-busy=true]');
+  await click('[data-file$="plot.png"]');await p.evaluate(()=>qa.done());
+  await p.waitForSelector('.av-image-view img');await click('[data-act=zoom-image]');await settle();
+  assert(await p.locator('.av-image-view').evaluate(el=>el.scrollLeft>0&&el.scrollTop>0&&el.querySelector('img').width===1805));
+  await click('.av-image-view img');await settle();
+  assert.equal(await p.getAttribute('[data-act=zoom-image]','aria-pressed'),'false');
+  await click('[data-file$=".md"]');await p.evaluate(()=>qa.broken=true);
+  await click('[data-file$="plot.png"]');await p.waitForSelector('[data-preview] [role=alert]');
+  await p.evaluate(()=>qa.broken=false);await click('[data-act=retry-preview]');await p.waitForSelector('.av-image-view img');await settle();
+  const initial=await size(split);
+  await drag(split,54);assert.equal(await size(split),initial+54);
+  assert.deepEqual(await p.evaluate(()=>qa.writes),[['averis.ui.fileWidth',String(initial+54)]]);
+  await drag(split,-35,'blur');assert.equal(await size(split),initial+54);
+  await p.locator(split).press('Shift+ArrowRight');assert.equal(await size(split),initial+58);
+  await p.keyboard.press('Home');assert.equal(await size(split),234);
+  await p.keyboard.press('End');assert.equal(await size(split),Number(await p.getAttribute(split,'aria-valuemax')));
+  await p.keyboard.press('Enter');assert.equal(await size(split),initial);
+  await act('panel');await settle();
+  assert.equal(await p.innerText('.av-project-tabs .active'),'题目与资料');
+  await drag(bar,-96);assert.equal(await size(bar),506);
+  await drag(bar,72,'Escape');assert.equal(await size(bar),506);
+  assert.deepEqual(await p.evaluate(()=>qa.writes.filter(([key])=>key.endsWith('panelWidth'))),[['averis.ui.panelWidth','506']]);
+  await click(panel+'[data-tab=materials]');await p.fill(panel+'[data-filter]','plot');
+  await click(panel+'[data-file]');await click(panel+'[data-act=zoom-image]');await settle();
+  await p.locator(panel+'.av-image-view').evaluate(el=>el.scrollTo(106,88));
+  await click(panel+'[data-act=close]');await p.keyboard.press('Control+j');await settle();
+  await p.waitForSelector(panel+'.av-image-view.original');
+  assert.equal(await p.inputValue(panel+'[data-filter]'),'plot');
+  assert.deepEqual(await p.locator(panel+'.av-image-view').evaluate(el=>[el.scrollLeft,el.scrollTop]),[106,88]);
+  assert.equal(await p.getAttribute(files+'[data-act=zoom-image]','aria-pressed'),'false');
+  await p.locator(bar).dblclick();assert.equal(await size(bar),410);
+  await p.keyboard.press('Escape');await settle();assert(!await p.isVisible('#avInspector'));
+  await act('editor');await p.waitForSelector('#editorText');await settle();
+  const paper='#view-editor .av-split';
+  await drag(paper,-64);assert.equal(await size(paper),404);
+  const source=await p.inputValue('#editorText');
+  await click('#edPreviewToggle');await settle();assert(!await p.isVisible('#edPreviewCol'));
+  await click('#edPreviewToggle');await settle();assert.equal(await size(paper),404);
+  await click('#edConsoleToggle');assert.equal(await p.getAttribute('#edConsoleToggle','aria-expanded'),'true');
+  assert.equal(await p.inputValue('#editorText'),source);
+  if(!desktop){
+    await p.setViewportSize({width:570,height:700});
+    assert(!await p.isVisible(paper));await click('#edPreviewToggle');await settle();
+    assert(await p.isVisible('#edPreviewClose'));await p.keyboard.press('Escape');await settle();
+    assert(!await p.isVisible('#edPreviewCol'));assert.equal(await p.evaluate(()=>document.activeElement.id),'edPreviewToggle');
+    await click('#edBackToProject');await p.waitForSelector(files+'[data-preview] img');
+    assert(!await p.isVisible(split));
+    await p.setViewportSize({width:1366,height:768});await p.waitForSelector(split);
+    assert.equal(await size(split),initial);
+  }
+  console.log(desktop?'Electron':'Chrome','file drops, preview races, image recovery, three splitters and restored panels OK');
+}
+
 (async()=>{
   for(const desktop of [false,true]){
+    if(process.argv.includes('--panels')){await run(desktop,panels);continue;}
     if(process.argv.includes('--design')){await run(desktop,navigation);await run(desktop,collections);await run(desktop,design);continue;}
     await run(desktop,chatSafety);
     await run(desktop,recovery);

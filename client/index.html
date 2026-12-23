@@ -5,13 +5,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Averis · 数学建模工作台</title>
-<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r18">
-<link rel="stylesheet" href="styles.css?v=5.1.0-r18">
-<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r18">
-  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r18">
-<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r18">
-<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r18">
-<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r18">
+<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r19">
+<link rel="stylesheet" href="styles.css?v=5.1.0-r19">
+<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r19">
+  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r19">
+<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r19">
+<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r19">
+<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r19">
 </head>
 <body>
 <div class="app-shell">
@@ -314,7 +314,7 @@
               <button class="ed-tb-btn save" id="btnEditorSave" type="button" data-ico="save" title="保存 Ctrl+S"><span>保存</span></button>
               <button class="ed-tb-btn stop" hidden id="edStop" type="button" data-ico="stop" title="终止编译：内核未暴露中止接口，本期不可用" disabled></button>
               <button class="ed-tb-btn compile" id="edCompile" type="button" data-ico="play" title="编译 Ctrl+B（本机 TinyTeX）"><span>编译 PDF</span></button>
-              <button class="ed-tb-btn ed-narrow-preview" id="edPreviewToggle" type="button" data-ico="file" title="预览 / Word / 下载" aria-label="打开预览面板"></button>
+              <button class="ed-tb-btn ed-narrow-preview" id="edPreviewToggle" type="button" data-ico="file" title="预览 / Word / 下载" aria-controls="edPreviewCol"></button>
             </div>
             <div class="ed-body">
               <div class="ed-empty" id="edEmpty">
@@ -351,17 +351,18 @@
                 <span class="ed-console-title">编译输出</span>
                 <span class="ed-console-path" id="editorPath">—</span>
                 <span class="ed-pill ready" id="edStatus" role="status">就绪</span>
-                <button class="ed-tb-btn" id="edConsoleToggle" type="button" data-ico="chev" title="展开 / 收起编译输出"></button>
+                <button class="ed-tb-btn" id="edConsoleToggle" type="button" data-ico="chev" title="展开 / 收起编译输出" aria-controls="edLog" aria-expanded="false"></button>
               </div>
             </div>
           </section>
-          <aside class="ed-preview-col">
+          <aside class="ed-preview-col" id="edPreviewCol">
             <div class="ed-preview-card">
               <div class="ed-preview-head" role="toolbar" aria-label="预览与导出">
                 <button class="ed-word-btn" id="btnEditorExport" type="button" title="导出 Word（pandoc 管线，输出到项目 导出/论文.docx）"><span class="w-badge">W</span>Word</button>
                 <button class="ed-tb-btn" id="edPdfRefresh" type="button" data-ico="refresh" title="刷新预览"></button>
                 <button class="ed-tb-btn" id="edPdfFull" type="button" data-ico="expand" title="全屏预览"></button>
                 <button class="ed-tb-btn" id="edPdfDownload" type="button" data-ico="download" title="下载 PDF 到系统下载目录"></button>
+                <button class="ed-tb-btn ed-narrow-preview" id="edPreviewClose" type="button" title="收起预览 Esc">×</button>
               </div>
               <div class="ed-preview-pane" id="editorPreview">
                 <div class="preview-empty">编译后 PDF 将在此显示</div>
@@ -625,19 +626,19 @@
   <button type="submit" class="primary-btn">创建项目</button>
 </form></dialog>
 
-<script src="ui/state.js?v=5.1.0-r18"></script>
-<script src="ui/workbench.js?v=5.1.0-r18"></script>
-<script src="bridge.js?v=5.1.0-r18"></script>
-<script src="app.js?v=5.1.0-r18"></script>
-<script src="chart-library.js?v=5.1.0-r18" defer></script>
-<script src="ui-next/results.js?v=5.1.0-r18"></script>
-<script src="ui-next/inspector.js?v=5.1.0-r18"></script>
-<script src="ui-next/appearance.js?v=5.1.0-r18"></script>
-<script src="vendor/anime.waapi.min.js?v=5.1.0-r18"></script>
-<script src="ui-next/motion.js?v=5.1.0-r18"></script>
-<script src="ui-next/controls.js?v=5.1.0-r18"></script>
-<script src="ui-next/settings.js?v=5.1.0-r18"></script>
-<script src="ui-next/preflight.js?v=5.1.0-r18"></script>
-<script src="ui-next/workbench.js?v=5.1.0-r18"></script>
+<script src="ui/state.js?v=5.1.0-r19"></script>
+<script src="ui/workbench.js?v=5.1.0-r19"></script>
+<script src="bridge.js?v=5.1.0-r19"></script>
+<script src="app.js?v=5.1.0-r19"></script>
+<script src="chart-library.js?v=5.1.0-r19" defer></script>
+<script src="ui-next/results.js?v=5.1.0-r19"></script>
+<script src="ui-next/inspector.js?v=5.1.0-r19"></script>
+<script src="ui-next/appearance.js?v=5.1.0-r19"></script>
+<script src="vendor/anime.waapi.min.js?v=5.1.0-r19"></script>
+<script src="ui-next/motion.js?v=5.1.0-r19"></script>
+<script src="ui-next/controls.js?v=5.1.0-r19"></script>
+<script src="ui-next/settings.js?v=5.1.0-r19"></script>
+<script src="ui-next/preflight.js?v=5.1.0-r19"></script>
+<script src="ui-next/workbench.js?v=5.1.0-r19"></script>
 </body>
 </html>
