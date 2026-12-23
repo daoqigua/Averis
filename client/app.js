@@ -2011,15 +2011,19 @@
       if (!e.target.closest('#edNewPop') && !e.target.closest('#btnEdNew')) $('#edNewPop').hidden = true;
     });
     $('#edTabFiles').addEventListener('click', function () {
+      var previous = window.AverisMotion?.tabRect(this.parentElement);
       this.classList.add('active'); this.setAttribute('aria-selected', 'true');
       $('#edTabOutline').classList.remove('active'); $('#edTabOutline').setAttribute('aria-selected', 'false');
       $('#fileTree').hidden = false; $('#edOutline').hidden = true; $('#edSideTitle').textContent = '文件';
+      window.AverisMotion?.tabs(previous, this.parentElement, $('#fileTree'));
     });
     $('#edTabOutline').addEventListener('click', function () {
+      var previous = window.AverisMotion?.tabRect(this.parentElement);
       this.classList.add('active'); this.setAttribute('aria-selected', 'true');
       $('#edTabFiles').classList.remove('active'); $('#edTabFiles').setAttribute('aria-selected', 'false');
       $('#fileTree').hidden = true; $('#edOutline').hidden = false; $('#edSideTitle').textContent = '大纲';
       edOutline();
+      window.AverisMotion?.tabs(previous, this.parentElement, $('#edOutline'));
     });
     $('#edPdfRefresh').addEventListener('click', function () {
       if (!edPdf) { toast(edLive ? '先编译生成 PDF，再刷新预览' : '浏览器演示模式无 PDF 可刷新', { icon: 'info' }); return; }

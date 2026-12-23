@@ -31,7 +31,8 @@
   function mount(host, ctx) {
     if (!host || !ctx) return () => {};
     let disposed=false, epoch=0, revisions=[], versionsLoading=false, versionsError='';
-    const view=ctx.view||{};
+    let view=ctx.view||{};
+    const panels={[ctx.tab]:view};
     let {selected='',filter='',group=''}=view;
     const project=ctx.project, fileInfo=rel=>project.fileInfo?.[rel]||{};
     const stages = [['scope','确定调研范围'],['design','设计调研方案'],['collection','收集调研数据'],['analysis','分析调研数据'],['report','撰写调研报告'],['delivery','成果交付']];
@@ -58,10 +59,13 @@
       if(list)view.top=list.scrollTop;
       if(brief)view.briefOpen=brief.open;
     }
-    function render(previous) {
+    function render(previous,switching=false) {
       if (disposed) return;
-      if(view.tab===ctx.tab&&view.filter===filter&&view.group===group)rememberFiles();
-      else view.top=0;
+      const tabFocused=host.querySelector('.av-i-tabs')?.contains(document.activeElement);
+      if(!switching){
+        if(view.filter===filter&&view.group===group)rememberFiles();
+        else view.top=0;
+      }
       epoch++;
       const files=visibleFiles(), input=ctx.tab==='materials', run=ctx.busy||ctx.snapshot?.run?.status==='running';
       const survey=ctx.desktop && project.template==='正大杯';
@@ -71,7 +75,7 @@
       const approvals = ctx.snapshot?.approvals || [];
       const pending = survey ? stages.filter(([id]) => !approvals.some(a => a.stage === id && a.valid)) : [];
       const nextStage = pending[0], confirmed = stages.length - pending.length;
-      Object.assign(view,{tab:ctx.tab,selected,filter,group});
+      Object.assign(view,{selected,filter,group});
       const fileList=files.length?`<div class="av-i-files">${files.map(f=>{
         const info=fileInfo(f.relative);
         return `<button type="button" class="av-i-file ${selected===f.relative?'selected':''}" aria-current="${selected===f.relative}" data-file="${esc(f.relative)}">
@@ -102,8 +106,8 @@
         ${!input?'<button class="av-i-btn" data-act="download">成果 ZIP</button>':''}
         <button class="av-i-btn" data-act="backup">完整备份</button>`:'';
       host.innerHTML=`<header class="av-i-head"><div><h2>${title}</h2><p title="${esc(project.path)}">${esc(ctx.desktop?project.path:'浏览器预览 · 文件仅本次有效')}</p></div>
-        <div class="av-i-actions">${tools}${ctx.inline?'':'<button class="av-i-icon" data-act="close" aria-label="关闭检查器">×</button>'}</div></header>
-        ${ctx.inline?'':`<nav class="av-i-tabs">${[['results','成果'],['materials','资料'],['versions','版本']].map(([key,label])=>`<button data-tab="${key}" aria-current="${ctx.tab===key?'page':'false'}" class="${ctx.tab===key?'active':''}">${label}</button>`).join('')}</nav>`}
+        <div class="av-i-actions" role="toolbar" aria-label="文件工具">${tools}${ctx.inline?'':'<button class="av-i-icon" data-act="close" aria-label="关闭检查器" title="关闭检查器 Esc">×</button>'}</div></header>
+        ${ctx.inline?'':`<div class="av-i-tabs" id="avInspectorTabs" role="tablist" aria-label="检查器">${[['results','成果'],['materials','资料'],['versions','版本']].map(([key,label])=>`<button data-tab="${key}" aria-current="${ctx.tab===key?'page':'false'}" class="${ctx.tab===key?'active':''}">${label}</button>`).join('')}</div>`}
         <section class="av-i-content">${ctx.tab==='versions'?(ctx.desktop?renderVersions(run):ctx.stateMessage('desktop','请在桌面版查看版本','可比较文件快照和恢复历史版本。')):`
         ${uploads}${approvalUI}
         ${input&&project.brief?`<details class="av-brief" ${view.briefOpen?'open':''}><summary>查看已保存的题面与目标</summary><pre>${esc(project.brief)}</pre></details>`:''}
@@ -117,6 +121,7 @@
       const list=host.querySelector('.av-i-files');
       if(list)list.scrollTop=view.top||0;
       if (!ctx.inline) root.AverisMotion.tabs(previous,host.querySelector('.av-i-tabs'),host.querySelector('.av-i-content'));
+      if(tabFocused)host.querySelector('.av-i-tabs .active').focus({preventScroll:true});
       if (selected && ctx.tab !== 'versions') loadPreview(selected, ++epoch);
     }
     function renderVersions(run) {
@@ -293,9 +298,13 @@
     async function onClick(e) {
       const tab=e.target.closest('button[data-tab]');
       if(tab){
+        if(tab.dataset.tab===ctx.tab)return;
+        rememberFiles();
         const previous=root.AverisMotion.tabRect(tab.parentElement);
-        ctx.tab=tab.dataset.tab;ctx.changeTab?.(ctx.tab);selected='';group='';filter='';chosen.clear();
-        render(previous);
+        ctx.tab=tab.dataset.tab;ctx.changeTab?.(ctx.tab);chosen.clear();
+        view=panels[ctx.tab]||={};
+        ({selected='',filter='',group=''}=view);
+        render(previous,true);
         if(ctx.tab==='versions'&&ctx.desktop&&!ctx.busy&&!revisions.length)listVersions();
         return;
       }

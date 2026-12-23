@@ -29,12 +29,12 @@
   @media(max-width:960px) { main { grid-template-columns:1fr } }
 </style>
 <header><h1><img src="../../client/ui-next/mark-v2-convergence.svg?v=12" alt="">Averis · 界面对比</h1>
-  <a href="../../client/index.html?v=5.1.0-r17">打开浏览器工作台 ↗</a></header>
+  <a href="../../client/index.html?v=5.1.0-r18">打开浏览器工作台 ↗</a></header>
 <p>Chrome 同一视口 1366 × 768。桌面功能使用隔离测试项目，未连接模型。点击截图查看原图。</p>
 <details id="motion">
-  <summary>查看列表、表格和图表卡片交互 · 26 秒</summary>
-  <video controls playsinline preload="none" poster="lists/after-table.png" src="motion.mp4?v=17" aria-label="在长列表中选择文件、用方向键核对数值、展开版本差异、滚动图表库"></video>
-  <p>在长列表中选文件，用方向键核对数值，展开版本差异，再滚动图表库。Chrome 隔离项目使用测试 CSV 和模拟版本记录，图表库展示内置示例。1280 × 720，60 帧/秒。<a href="motion.mp4?v=17">单独打开视频</a></p>
+  <summary>查看页签、工具栏、右键菜单与悬浮提示 · 26 秒</summary>
+  <video controls playsinline preload="none" poster="controls/after-projectMenu.png" src="motion.mp4?v=18" aria-label="右键打开项目资料和文件预览，切换项目与检查器页签，使用论文工具栏"></video>
+  <p>从项目右键菜单进入资料，预览测试 CSV，切换检查器页签，再进入论文工作台查看大纲和工具提示。Chrome 隔离测试项目，1280 × 720，60 帧/秒。<a href="motion.mp4?v=18">单独打开视频</a></p>
 </details>
 <nav aria-label="截图选择">
   <label>页面 <select id="page"></select></label>
@@ -49,6 +49,7 @@
   <figure id="after"><figcaption>改造后 <small>5.1 · 中性灰阶与动效</small></figcaption><a><img alt=""></a></figure>
 </main>
 <aside><b>新增场景</b>
+  <a href="controls/cell.png">表格右键菜单</a><a href="controls/dark.png">深色菜单</a>
   <a href="feedback/final-loading.png">读取项目</a><a href="feedback/final-query.png">搜索无结果</a>
   <a href="feedback/final-readerror.png">重新读取</a><a href="feedback/final-saveerror.png">保留输入</a><a href="feedback/final-saved.png">重试成功</a>
   <a href="after/projects.png?v=13">已有项目</a><a href="after/survey.png?v=13">团队审核</a>
@@ -61,6 +62,12 @@
 </aside>
 <script>
   if(location.hash==='#motion')document.getElementById('motion').open=true;
+  const controls={
+    projectMenu:['项目右键菜单','右键项目可直接打开资料、查看成果、收藏或管理项目。改造前没有应用内菜单，网页截图不包含系统菜单。'],
+    fileMenu:['文件快捷操作','右键另一份资料，确认操作对象。复制相对路径不会改变正在阅读的文件。'],
+    tip:['悬浮提示','悬停检查器按钮，查看操作说明与快捷键。原生标题提示不在网页截图内。'],
+    toolbar:['论文工具栏','对比插入工具的分组和文字标签。悬停图片按钮可查看说明，编辑正文时按 Alt+F10 进入工具栏。']
+  };
   const lists={
     files:['长列表选中','滚动后打开第 16 个文件。对比选中行是否仍在原处，右边是否显示对应文件。'],
     table:['数据表格','对比鼠标悬停和键盘定位。新版同时标出当前行、列名和单元格，滚动时表头保持可见。'],
@@ -68,6 +75,7 @@
     cards:['图表卡片','鼠标停在第二张卡片，第一张仍处于选中状态。宽屏滚动中栏时，左侧分类和右侧预览留在原位。']
   };
   const pages={
+    ...controls,
     ...lists,
     solve:['求解工作台','对比项目打开后的默认视图。任务、阶段、配置、运行状态和日志在同一页，对话独立保留。'],
     home:['首次打开','并排选择数学建模或市场调查。首次打开时显示四步流程，有项目时显示最近工作。'],
@@ -88,20 +96,22 @@
   function update() {
     const [label,text]=pages[menu.value];
     document.querySelector('#description').textContent=text;
-    const recent=Object.hasOwn(lists,menu.value);
-    baseline.parentElement.hidden=recent;
-    document.querySelector('#before small').textContent=recent?'8d40c4e · r16':baseline.value==='previous'?'3178ae2 · 石墨色':'80701af · 最初版';
-    document.querySelector('#after small').textContent=recent?'5.1 · r17':'5.1 · 中性灰阶与动效';
+    const group=Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
+    baseline.parentElement.hidden=!!group;
+    const [before,after]=group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
+      [baseline.value==='previous'?'3178ae2 · 石墨色':'80701af · 最初版','5.1 · 中性灰阶与动效'];
+    document.querySelector('#before small').textContent=before;
+    document.querySelector('#after small').textContent=after;
     for(const figure of document.querySelectorAll('figure')){
       const img=figure.querySelector('img');
       img.alt=label+(figure.id==='before'?'改造前':'改造后');
       const folder=figure.id==='before'?baseline.value:'after';
-      img.src=figure.querySelector('a').href=recent?'lists/'+figure.id+'-'+(menu.value==='cards'?'library':menu.value)+'.png':folder+'/'+menu.value+'.png?v=15';
+      img.src=figure.querySelector('a').href=group?group+'/'+figure.id+'-'+(menu.value==='cards'?'library':menu.value)+'.png':folder+'/'+menu.value+'.png?v=15';
     }
   }
   function selectPage() {
     const key=location.hash.slice(1);
-    menu.value=Object.hasOwn(pages,key)?key:'table';
+    menu.value=Object.hasOwn(pages,key)?key:'projectMenu';
     update();
   }
   baseline.onchange=update;

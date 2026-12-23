@@ -13,6 +13,10 @@
   const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const pathsEqual = (a, b) => String(a || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const paths = {
+    copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/>',
+    edit: '<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>',
+    row: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 15h18M7 12h10"/>',
+    column: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M15 3v18M12 7v10"/>',
     success: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.6 2.6L16 9"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
     warning: '<path d="M10.4 4a1.85 1.85 0 0 1 3.2 0l8 14A1.9 1.9 0 0 1 20 21H4a1.9 1.9 0 0 1-1.6-3zM12 9v5m0 3v.2"/>',
@@ -127,7 +131,7 @@
           <span id="avTitleProject" class="av-title-project">项目工作台</span>
           <button id="avBackground" class="av-text-btn" hidden></button>
         </div>
-        <div class="av-title-right">
+        <div class="av-title-right" role="toolbar" aria-label="工作台工具">
           ${desktop?'':`<span class="av-preview-label" title="项目草稿保存在此浏览器，求解和编译需要桌面端">${icon('globe',16)} 浏览器预览</span>`}
           <button id="avModel" class="av-model av-model-button" data-action="connection-settings" title="选择模型或设置模型连接" aria-label="设置模型连接">${icon('model',16)}<span>设置模型</span></button>
           <span class="av-divider"></span>
@@ -344,6 +348,7 @@
 
   function bind() {
     syncSidebar();
+    window.AverisControls.bind(icon,contextActions);
     narrow.addEventListener('change', syncSidebar);
     root.addEventListener('click', e => {
       if (document.body.classList.contains('av-mobile-sidebar-open') && !e.target.closest('.av-sidebar,[data-action="sidebar"]')) toggleSidebar(false);
@@ -1442,6 +1447,7 @@
   }
   function renderDashboard() {
     const main=$('#avMain');
+    const previous=motion.tabRect($('.av-shelves'));
     const top=$('.av-dashboard')?.scrollTop||0;
     const rank=new Map(state.recentProjects.map((path,i)=>[path,i]));
     const recent=state.projects.filter(p=>!p.removed&&!p.archived).sort((a,b)=>(rank.get(projectPathKey(a.path))??999)-(rank.get(projectPathKey(b.path))??999));
@@ -1507,6 +1513,8 @@
         <a class="av-text-btn" href="https://github.com/daoqigua/Averis/releases/latest" target="_blank" rel="noopener">下载桌面版 ${icon('arrow',15)}</a></footer>`}
     </div></div>`;
     if(top)$('.av-dashboard').scrollTop=top;
+    const shelves=$('.av-shelves');
+    if(shelves)motion.tabs(previous,shelves);
   }
 
   function showDialog(dialog) {
@@ -1857,6 +1865,7 @@
     $('#avTitleProject').textContent=state.active?.name||'论文编辑';
     $('.av-body').inert = true;
     $('.av-titlebar').inert = true;
+    motion.tabs(null,editor.querySelector('.ed-side-tabs'),editor.querySelector('[role=tabpanel]:not([hidden])'));
     motion.enter(editor);
   }
   function openClassicEditor(event){
@@ -1923,13 +1932,14 @@
     const hadFocus=!!input&&document.activeElement===input;
     const same=main.dataset.path===state.active.path&&main.dataset.viewTab===state.tab;
     const oldNav=$('.av-project-tabs'), navScroll=oldNav?.scrollLeft||0;
+    const tabFocused=oldNav?.contains(document.activeElement);
     const previous=!same && main.dataset.path===state.active.path ? motion.tabRect(oldNav) : null;
     const stages=$('.av-stages'), stepScroll=stages?.scrollLeft||0;
     const step=same && state.stage && stages?.querySelector('[aria-pressed=true]')?.dataset.stage!==state.stage ? motion.tabRect(stages) : null;
-    const scroll=same?main.querySelector('.av-content,.av-tab-content')?.scrollTop:0;
-    const logsOpen=same?$('#avLogs')?.open:true;
-    const historyOpen=same&&$('.av-history')?.open;
-    const anchor=same&&logAnchor();
+    if(main.dataset.path!==state.active.path)state.overview=null;
+    else if($('#avLogs'))state.overview={scroll:$('.av-tab-content').scrollTop,logsOpen:$('#avLogs').open,historyOpen:$('.av-history').open,anchor:logAnchor()};
+    const {logsOpen,historyOpen,anchor}=state.overview||{};
+    const scroll=state.tab==='overview'?state.overview?.scroll:same?$('.av-content')?.scrollTop:0;
     const focused=same?document.activeElement?.id:'';
     const status=statusInfo(), stage=state.events.filter(e=>e.type==='phase'||e.type==='stage').at(-1);
     const tabs=[['overview','求解工作台'],['materials','题目与资料'],['conversation','对话'],['results','成果分析'],['versions','版本']];
@@ -1939,18 +1949,19 @@
     main.dataset.path=state.active.path;main.dataset.viewTab=state.tab;
     main.innerHTML=`<header class="av-chat-head"><div><h1 title="${escapeHtml(state.active.name)}">${escapeHtml(state.active.name)}</h1>
       <span class="av-status ${status.cls}" role="status">${state.awaitingRunSnapshot?'<span class="av-loading"></span>':'<i></i>'}${status.label}</span></div>
-      <div class="av-project-actions">
+      <div class="av-project-actions" role="toolbar" aria-label="项目工具">
         ${desktop?`<button class="av-ghost" data-action="open-folder">${icon('folder',16)}工作目录</button>`:''}
-        <button class="av-ghost" data-action="editor" ${state.busy?'disabled':''}>${icon('file',16)}论文编辑</button>
+        <button class="av-ghost" data-action="editor" title="${state.busy?'等待本轮任务结束后编辑论文':'打开论文编辑器'}" ${state.busy?'disabled':''}>${icon('file',16)}论文编辑</button>
         <button class="av-ghost av-results-open" data-action="panel" aria-controls="avInspector" aria-expanded="${state.panel}" title="切换文件检查器 Ctrl+J">${icon('panel',16)}检查器</button>
       </div></header>
-      <nav class="av-tabs av-project-tabs" aria-label="项目页面">${nav}</nav>
+      <div id="avProjectTabs" class="av-tabs av-project-tabs" role="tablist" aria-label="项目页面">${nav}</div>
       ${state.readError?`<div role="alert" class="av-draft-strip">读取失败 · ${escapeHtml(state.readError)} <button class="av-ghost" data-action="reload-project">重试</button></div>`:''}
       ${files?`<div id="avFilesMain"></div>`:state.tab==='conversation'?`<div class="av-content">${renderConversation(status,stage)}</div>${renderComposer()}`:`<div class="av-tab-content">${renderTab()}</div>`}`;
     if(files)state.inlineInspector=mountFiles($('#avFilesMain'),true);
     const navBar=$('.av-project-tabs');
     navBar.scrollLeft=navScroll;
     motion.tabs(previous,navBar,main.querySelector('.av-content,.av-tab-content,#avFilesMain'));
+    if(tabFocused)navBar.querySelector('.active').focus({preventScroll:true});
     const steps=$('.av-stages');
     if(steps){steps.scrollLeft=stepScroll;motion.tabs(step,steps);}
     if(!files)renderWaitBanner();
@@ -2022,6 +2033,50 @@
     const s=Math.floor((end-start)/1000);
     return Math.floor(s/60)+' 分 '+s%60+' 秒';
   }
+  function contextActions(node) {
+    if(state.working||!root.contains(node)||node.closest('dialog,[inert]'))return;
+    const row=node.closest('.av-project-row,.av-list-row,.av-continue');
+    const project=row?.querySelector('[data-project]:enabled');
+    if(project){
+      const path=project.dataset.project;
+      const favorite=state.favorites.has(projectPathKey(path));
+      return {anchor:project,title:state.projects.find(p=>pathsEqual(path,p.path))?.name,items:[
+        ['grid','打开项目',()=>activateProject(path)],
+        ['folder','题目与资料',()=>activateProject(path,'materials')],
+        ['chart','成果分析',()=>activateProject(path,'results')],
+        null,
+        ['star',favorite?'取消收藏':'收藏项目',()=>toggleProjectFavorite(path)],
+        ['settings','管理项目…',()=>manageProject(path)]
+      ]};
+    }
+    const file=node.closest('.av-i-file');
+    if(file){
+      const use=action=>()=>{
+        file.click();
+        if(action)file.closest('.av-file-space')?.querySelector(`[data-preview] [data-act="${action}"]`)?.click();
+      };
+      return {anchor:file,title:$('strong',file).textContent,items:[
+        ['file','预览文件',use()],
+        ['arrow','引用到对话',use('reference')],
+        ['copy','复制相对路径',()=>copyText(file.dataset.file)],
+        null,
+        ['edit','修改显示名…',use('rename')]
+      ]};
+    }
+    const cell=node.closest('.av-table td');
+    if(cell){
+      const table=cell.closest('table'),col=cell.cellIndex;
+      const line=row=>Array.from(row.cells,c=>c.textContent).join('\t');
+      return {anchor:cell,title:table.tHead.rows[0].cells[col].textContent+' · 第 '+cell.parentElement.rowIndex+' 行',items:[
+        ['copy','复制单元格',()=>copyText(cell.textContent)],
+        ['row','复制整行',()=>copyText(line(cell.parentElement))],
+        ['column','复制整列（含列名）',()=>copyText(Array.from(table.rows,row=>row.cells[col].textContent).join('\n'))],
+        null,
+        ['grid','复制表格',()=>copyText(Array.from(table.rows,line).join('\n'))]
+      ]};
+    }
+  }
+
   async function copyText(value) {
     try{await navigator.clipboard.writeText(value);notice('已复制。','success');}
     catch(_){notice('无法访问剪贴板，请选择文字后手动复制。','warning');}

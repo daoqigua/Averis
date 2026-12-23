@@ -805,8 +805,10 @@ async function design({p,act,click,desktop}) {
   assert(await p.evaluate(()=>document.activeElement.classList.contains('av-results-open')));
   await p.keyboard.press('Control+j');await settle();
   assert(await p.isVisible('#avInspector [data-tab=results]'));
+  await p.locator('#avInspector [data-act=close]').hover();await p.waitForSelector('#avHint');
   await p.keyboard.press('Escape');await settle();
   await p.waitForFunction(()=>!document.querySelector('#avInspector').firstChild);
+  assert.equal(await p.locator('#avHint').count(),0);
   assert.equal(await p.inputValue('#avInput'),'任务说明');
   await p.emulateMedia({reducedMotion:'reduce'});
   await act('editor');await p.waitForSelector('#editorText');await sample('editor');
@@ -815,6 +817,80 @@ async function design({p,act,click,desktop}) {
   await p.keyboard.press('Escape');assert.equal(await p.evaluate(()=>document.activeElement.id),'edSettingsBtn');
   await click('#edBackToProject');await act('library');await p.waitForSelector('#chartLibrary[open]');await sample('library');
   console.log(desktop?'Electron':'Chrome','motion, focus and contrast OK',count,'samples, minimum',min);
+}
+
+async function navigation({p,click,act,desktop}){
+  await p.addInitScript(fixture,true);
+  await p.goto(url);await p.waitForSelector('.av-continue');
+  await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{qa.copied=text;}}}));
+  const press=key=>p.keyboard.press(key),menu=p.locator('#avContextMenu'),tip=p.locator('#avHint');
+  const inside=el=>el.evaluate(e=>{
+    const r=e.getBoundingClientRect();
+    return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;
+  });
+  const active=async(sel,text)=>{
+    const tab=p.locator(sel+' [role=tab]:focus');
+    assert.equal(await tab.innerText(),text);
+    assert(await tab.evaluate(el=>el.ariaSelected==='true'&&!!document.getElementById(el.getAttribute('aria-controls'))));
+    assert.equal(await p.locator(sel+' [tabindex="0"]').count(),1);
+  };
+  const project=p.locator('.av-list [data-project]').first();
+  await project.click({button:'right'});assert(await inside(menu));
+  await press('End');assert.match(await p.innerText('[role=menuitem]:focus'),/管理项目/);
+  await press('Escape');assert(await project.evaluate(el=>el===document.activeElement));
+  await press('Shift+F10');await press('ArrowDown');await press('Enter');
+  await p.waitForSelector('.av-i-file');
+  const files=p.locator('.av-i-file');
+  await files.nth(1).click({button:'right'});
+  await click('[role=menuitem]:text("复制相对路径")');
+  assert.equal(await p.evaluate(()=>qa.copied),'数据/交通量.csv');
+  assert.equal(await files.first().getAttribute('aria-current'),'true');
+  await files.nth(1).click({button:'right'});await click('[role=menuitem]:text("预览文件")');
+  const cell=p.locator('.av-table td').last();
+  await cell.click({button:'right'});assert(await inside(menu));
+  await cell.evaluate(el=>{
+    const preview=el.closest('.av-i-preview');
+    preview.style.translate='0 -4px';
+    el.closest('.av-i-content').dispatchEvent(new Event('scroll'));
+    preview.style.removeProperty('translate');
+  });
+  await click('[role=menuitem]:text("复制整列")');
+  assert.equal(await p.evaluate(()=>qa.copied),'车流量\n14\n19');
+  await cell.focus();await press('Shift+F10');await press('ArrowDown');await press('Enter');
+  assert.equal(await p.evaluate(()=>qa.copied),'8\t19');
+  await press('Shift+F10');await menu.waitFor();
+  await p.locator('.av-i-content').evaluate(el=>{el.scrollTop=el.scrollTop?0:100;});
+  await menu.waitFor({state:'detached'});
+  await p.locator('.av-project-tabs .active').focus();
+  await press('End');await active('.av-project-tabs','版本');
+  await press('ArrowRight');await active('.av-project-tabs','求解工作台');
+  await click('.av-history summary');await click('.av-project-tabs [data-tab=materials]');
+  await press('Home');assert(await p.isVisible('.av-history[open]'));
+  await p.fill('#avInput','保留我的任务说明');
+  assert(await p.locator('#avInput').evaluate(el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))));
+  await act('panel');await click('.av-i-tabs [data-tab=materials]');await active('.av-i-tabs','资料');
+  await p.fill('#avInspector [data-filter]','交通');
+  await p.locator('.av-i-tabs .active').focus();await press('ArrowRight');await active('.av-i-tabs','版本');
+  await press('ArrowLeft');await active('.av-i-tabs','资料');
+  assert.equal(await p.inputValue('#avInspector [data-filter]'),'交通');
+  await press('Escape');assert.equal(await p.inputValue('#avInput'),'保留我的任务说明');
+  await p.locator('.av-results-open').hover();await tip.waitFor();
+  assert.equal(await tip.locator('kbd').innerText(),'Ctrl+J');assert(await inside(tip));
+  await press('Escape');assert.equal(await tip.count(),0);
+  await act('settings');await click('[data-section=connection]');await p.fill('#avMain [name=key]','local-fixture');
+  await p.locator('.av-s-nav [data-section=connection]').focus();
+  await press('ArrowRight');await active('.av-s-nav','API 配置');
+  await press('End');await active('.av-s-nav','诊断与日志');await press('Home');
+  assert.equal(await p.inputValue('#avMain [name=key]'),'local-fixture');
+  assert.equal(await p.getAttribute('#avMain [name=key]','type'),'password');
+  await press('Escape');await act('editor');await p.waitForSelector('#editorText');
+  await p.locator('#edTabFiles').focus();await press('ArrowRight');await active('.ed-side-tabs','大纲');
+  await p.locator('#editorText').focus();await press('Alt+F10');await press('End');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'edImage');
+  assert.equal(await p.locator('.ed-tb-scroll button[tabindex="0"]').count(),1);
+  await tip.waitFor();assert.match(await tip.innerText(),/图片/);
+  await press('Escape');assert.equal(await p.evaluate(()=>document.activeElement.id),'editorText');
+  console.log(desktop?'Electron':'Chrome','tab focus, toolbars, contextual commands and hints OK');
 }
 
 async function collections({p,click,act,desktop}){
@@ -913,7 +989,7 @@ async function collections({p,click,act,desktop}){
 
 (async()=>{
   for(const desktop of [false,true]){
-    if(process.argv.includes('--design')){await run(desktop,collections);await run(desktop,design);continue;}
+    if(process.argv.includes('--design')){await run(desktop,navigation);await run(desktop,collections);await run(desktop,design);continue;}
     await run(desktop,chatSafety);
     await run(desktop,recovery);
     if(process.argv.includes('--recovery'))continue;

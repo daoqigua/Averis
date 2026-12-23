@@ -250,13 +250,13 @@
     if (!host || !ctx) return () => {};
     const appearance = root.AverisAppearance;
     if (!appearance) return mountConnection(host, ctx);
-    let disposed = false, connectionDispose = null;
+    let disposed = false, connectionDispose = null, connectionPane = null;
     let saved = appearance.normalize(ctx.appearance || appearance.load());
     let draft = appearance.normalize(saved);
     const categories={connection:'模型服务',api:'API 配置',solve:'求解配置',storage:'文件与存储',paper:'论文与模板',appearance:'外观',advanced:'高级设置',diagnostics:'诊断与日志'};
     let section = ctx.section || 'connection';
     host.classList.add('av-settings-ui');
-    host.innerHTML=`<div class="av-s-layout"><nav class="av-s-nav" aria-label="设置分类">${Object.entries(categories).map(([key,label])=>`<button type="button" data-section="${key}">${label}</button>`).join('')}</nav><div class="av-s-scroll"><div class="av-s-content"></div></div></div>`;
+    host.innerHTML=`<div class="av-s-layout"><div class="av-s-nav" id="avSettingsTabs" role="tablist" aria-label="设置分类">${Object.entries(categories).map(([key,label])=>`<button type="button" data-section="${key}">${label}</button>`).join('')}</div><div class="av-s-scroll"><div class="av-s-content"></div></div></div>`;
     const content = host.querySelector('.av-s-content');
     const dirty = () => JSON.stringify(draft) !== JSON.stringify(saved);
     function preview(value) {
@@ -328,22 +328,23 @@
       content.querySelector('[data-setting="cancel"]').disabled = !dirty();
       content.querySelector('[data-appearance-status]').textContent = message || (dirty() ? '正在预览 · 尚未保存' : '外观已保存到本机');
     }
-    function showSection(next) {
+    function showSection(next,focusKey=true) {
       const nav = host.querySelector('.av-s-nav');
       const previous = root.AverisMotion.tabRect(nav);
       const contentChanged = section !== next;
       const connection=next==='connection'||next==='api';
-      if(!connection) {connectionDispose?.();connectionDispose=null;}
       section = next;
       content.classList.toggle('is-connection',connection);
       for (const b of host.querySelectorAll('[data-section]')) b.setAttribute('aria-current', b.dataset.section === section ? 'page' : 'false');
       if (section === 'appearance') renderAppearance();
       else if(connection) {
-        if(!connectionDispose) {
-          content.innerHTML='<div class="av-settings-connection"></div>';
-          connectionDispose=mountConnection(content.querySelector('.av-settings-connection'),{...ctx,back:ctx.back?close:null});
+        if(!connectionPane) {
+          connectionPane=document.createElement('div');
+          connectionPane.className='av-settings-connection';
+          connectionDispose=mountConnection(connectionPane,{...ctx,back:ctx.back?close:null});
         }
-        if(next==='api')content.querySelector('[name="key"]').focus();
+        if(!connectionPane.isConnected)content.replaceChildren(connectionPane);
+        if(next==='api'&&focusKey)connectionPane.querySelector('[name="key"]').focus();
       } else {
         const p=ctx.project, cfg=root.AverisApp.config(), api=ctx.api;
         const projectButton=p?'<button class="av-ghost" data-pref-action="project">编辑当前项目参数</button>':'';
@@ -383,7 +384,7 @@
       const nav = e.target.closest('[data-section]');
       const pref = e.target.closest('[data-pref]');
       const action = e.target.closest('[data-setting]');
-      if (nav) { e.stopPropagation(); showSection(nav.dataset.section); return; }
+      if (nav) { e.stopPropagation(); if(nav.dataset.section!==section)showSection(nav.dataset.section,e.detail>0); return; }
       if (pref) {
         e.stopPropagation();
         const group=pref.closest('.av-s-segment'), previous=root.AverisMotion.tabRect(group);
