@@ -1,6 +1,6 @@
 # Averis 5.1 工作台改造与验收记录
 
-2026-12-22 改造 · 2026-12-23 复测 · 基线 [80701af](https://github.com/daoqigua/Averis/tree/80701af) · 迭代分支 `codex/averis-v5-ui-pages`
+2026-12-22 改造 · 2026-12-24 复测 · 基线 [80701af](https://github.com/daoqigua/Averis/tree/80701af) · 迭代分支 `codex/averis-v5-ui-pages`
 
 [打开工作台](../../client/index.html) · [改造前审计](audit.md) · [控件索引](controls.md) · [交互式截图对比](compare.html) · [回归脚本](../../tests/workbench.cjs)
 
@@ -40,9 +40,38 @@
 
 主样式见 [visual-tokens.css](../../client/ui-next/visual-tokens.css)，偏好加载和主题校验沿用 [appearance.js](../../client/ui-next/appearance.js)。首次使用为实色浅色主题。完整匹配旧版纯白默认预设时应用新配色，保留自定义颜色与深色主题。
 
+### 图表缩放、读数与联动 · r20
+
+[观看 28.4 秒操作演示](compare.html?v=20#motion) · [五组同视口对比](compare.html?v=20#linked)
+
+改前在 [f0e9d01](https://github.com/daoqigua/Averis/tree/f0e9d01) 的 1366 × 768 窗口复现。资料、成果、临时本地表和检查器都通过 `inspector.js` 调用 `AverisResults.show`。资源库的模板示例和论文图片由 `chart-library.js` 单独处理，用量页是七天汇总。跨文件的“设为对照”只比较同名列均值，不能据此假设两表的每行对应。
+
+|优先级|r19 问题及影响|调整方案|
+|---|---|---|
+|P0|图宽 725 px 时从 100% 放到 400%，图高由 288 变为 1150 px，可视高度只有 330 px。缩放后要来回寻找目标点和坐标轴。|保持图高和字形大小，横向展开数据，支持锚点缩放、拖动、复位和固定纵轴。|
+|P0|只有直接命中 SVG 图元才能取值。移走后仍显示“12 · 车流量 = 446”，容易把旧值当成新读数。|就近读取，显示横坐标、原始行号和系列值。区分临时指向与锁定，鼠标离开时清除临时读数。|
+|P1|图例是静态文字。检查拟合线下方的原值时只能修改选列。|图例可开关，区分实线和虚线，保持至少一个主图系列可见。|
+|P1|观察车流量和车速需要反复改 Y 列。按下标对齐独立文件可能把不同记录拼在一起。|同表按源行联动，使用共享横轴和独立量程，保留缺失值与重复横坐标。|
+
+#### 在资料或成果中核对一行
+
+1. 打开带表头的 CSV、TSV 或结构一致的 JSON 表，选择横轴和 Y 列。若已有预测值，在“拟合值”选中对应列。这里不会自动拟合模型。
+2. 在“联动图”选另一数值列或“拟合值 − Y”。主图、下图与源表以数据行号对应。下图缺值显示“—”，折线留断口。找不到任何可配对的值时保留主图并提示换列。
+3. 移动指针就近读数，点击锁定并定位表格行。键盘聚焦图表后，左右键按数据顺序移动，Home 和 End 跳到首尾，Enter 锁定，Esc 解除。表格内仍可用方向键移动和复制原值。
+4. Alt 加滚轮围绕指针放大，或锁定后用滑块与加减按钮调整。范围 100% 至 400%，每档 25%。拖动平移，点百分比或按 0 复位。未按修饰键的滚轮保留页面滚动。
+5. 点击图例隐藏一组数据，纵轴和误差指标保持稳定。导出 SVG 包含完整横轴、可见系列和联动图，省略交互辅助线和读数框。
+
+图表库七类模板都可放大查看，六类数值图可用指针或方向键逐组读数，双系列柱状图与折线图支持切换图例。流程图和论文原图仅放大查看。示例继续标明“非研究数据”。用量页的输入、输出可独立查看，悬停或聚焦显示当日记录。图例切换采用短淡变，指针和拖动直接跟随输入，读数框首次出现沿用 Anime.js，遵循减少动态效果偏好。
+
+#### r20 复测
+
+`node tests/workbench.cjs --charts` 在 Chrome 和隐藏 Electron 中通过。用含重复横坐标、缺失值和无配对列的 7 行测试表检查原始值 `57.30`、第 4 与第 5 行定位、误差 −6.3、图例保护和键盘操作。两端放大至 400% 及 Alt 加滚轮时锚点偏差小于 1.5 px。Chrome 另检查 SVG 下载内容、390 和 640 px 窄屏、主区与检查器互不串列。首轮旧测试仍按独立直线元素计数，改为核对 SVG 路径中的起止命令和柱组后，重新通过两端文档回归。
+
+本机无界面 Chrome 用 1,000 行测试表同时绘制实际值、拟合值及另一列。依次切换 13 档，计时从触发滑块输入到读取布局高度。开发中逐点绘制时单次约 42 至 55 ms，合并密集标记的 SVG 路径后为 4 至 7 ms，保留全部原始行。最后一轮同样操作耗时为 Chrome 4 至 5 ms、隐藏 Electron 6 至 9 ms。两端均能锁定第 1,000 行、移到第 999 行并在复位后保持选中，减少动态效果时切换图例无过渡动画。该测量只覆盖同步更新，不含最终屏幕合成。数据预览仍限 1,000 行、40 列。视频按页面动画时间采样并叠加指针，使用隔离测试文件和模拟接口。
+
 ### 拖入资料、预览和分栏 · r19
 
-[观看 32.5 秒操作演示](compare.html?v=19#motion) · [四组同视口对比](compare.html?v=19#drag)
+[观看 32.5 秒操作演示](https://github.com/daoqigua/Averis/blob/f0e9d01/docs/ux/motion.mp4) · [四组同视口对比](compare.html?v=19#drag)
 
 改前在 [feba7a3](https://github.com/daoqigua/Averis/tree/feba7a3) 的 Chrome 1366 × 768 窗口复现。新建项目由 `workbench.js` 暂存文件，项目资料由 `inspector.js` 发起关联或导入，二者共用工作台的拖放监听。论文编辑器由工作台接管原 `#view-editor`，仍由 `app.js` 处理编译和导出。
 
@@ -154,7 +183,7 @@ Chrome 在 360 至 1920 px 的十种视口检查配置弹窗和模板菜单，�
 |主强调色|#2055C8|#8AB4F8|
 |成功 / 警告 / 错误|#086649 / #805000 / #AD2636|#74D6AA / #F3BF72 / #FF989D|
 
-默认正文与画布的对比度分别为 15.59∶1 和 16.98∶1。按 [WCAG 2.2 正文对比度](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) 的相对亮度公式检查，比较时不做四舍五入。通过浏览器实际计算样式，沿祖先层合成背景和透明度，检查首次打开、已有项目、新建、外观、连接、求解、参数、检查器、资料、对话、成果、版本、编辑器、资源库、空搜索、表单写入失败、连续提示、预览错误和表格选中共 19 个场景。纯白、暖纸、石墨、午夜四个预设各检查一次。Chrome 4,644 个、Electron 4,640 个渲染文本样本中，最低为 4.678∶1。计入重复出现的导航、控件和占位文字。统计范围为静止状态的可见非禁用 HTML 文字，排除 SVG、隐藏内容、系统下拉项和不可交互的背景。未测所有自定义颜色、透明材质背后的图像或动画中间帧。
+默认正文与画布的对比度分别为 15.59∶1 和 16.98∶1。按 [WCAG 2.2 正文对比度](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) 的相对亮度公式检查，比较时不做四舍五入。通过浏览器实际计算样式，沿祖先层合成背景和透明度，检查首次打开、已有项目、新建、外观、连接、求解、参数、检查器、资料、对话、成果、版本、编辑器、资源库、空搜索、表单写入失败、连续提示、预览错误和表格选中共 19 个场景。纯白、暖纸、石墨、午夜四个预设各检查一次。Chrome 4,668 个、Electron 4,664 个渲染文本样本中，最低为 4.678∶1。计入重复出现的导航、控件和占位文字。统计范围为静止状态的可见非禁用 HTML 文字，排除 SVG、隐藏内容、系统下拉项和不可交互的背景。未测所有自定义颜色、透明材质背后的图像或动画中间帧。
 
 回归中发现过拟合图层变量遮蔽列索引、检查器退出动画被取消后旧节点滞留、948 px 视口切换设置时瞬时溢出 10 px。均已修复并增加断言。运行历史展开后等待记录行可见，再校验真实的测试运行编号。预览视频取自隔离项目的 Chrome 实际渲染帧，按动画时间采样并留出阅读停顿。图表使用明示的本地测试 CSV。
 
@@ -249,7 +278,7 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 |界面与入口|Chrome 以 1024 × 680、1366 × 768、1920 × 1080 检查首页、新建、模型、外观、个人、用量的页面横向溢出。逐组解码截图，检查前后切换、站点入口及资源库 Esc 返回|通过，未覆盖所有系统缩放率与辅助技术|
 |静态检查|客户端 14 个 JS 文件和回归脚本逐个执行 `node --check`，执行 `git diff --check`，检查文档及页面本地引用|通过|
 
-使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的页签焦点、菜单命令、工具提示、论文工具栏、长列表、日志插入、宽表键盘操作、版本折叠、图表与模型切换、动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照、12 组两版对照和 22 张补充截图。
+使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的页签焦点、菜单命令、工具提示、论文工具栏、长列表、日志插入、宽表键盘操作、版本折叠、图表与模型切换、动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照、17 组两版对照和 22 张补充截图。
 
 新增走查中，首次表单断言选中了隐藏的旧控件。现将断言限制在当前工作区。隐藏 Electron 测试窗口曾有一次在返回首页后等待点击结束超时。保留鼠标返回测试，补充 Esc 测试和首页可见性检查，测试壳的桌面操作超时改为 10 秒。Chrome 和隐藏 Electron 均在 948 × 937 下检查 18 px 字号、高对比、长项目名、Ctrl+B 和 Ctrl+K。Chrome 另查 360–1920 px 的九种视口，主容器无横向溢出。窄屏和大字号允许内容纵向滚动。
 
@@ -263,6 +292,7 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 npm install --prefix node_modules/averis-qa --no-save --no-package-lock playwright-core@1.57.0 electron@39.2.7
 node tests/workbench.cjs --design
 node tests/workbench.cjs --panels
+node tests/workbench.cjs --charts
 node tests/workbench.cjs
 ```
 
@@ -285,14 +315,14 @@ node tests/workbench.cjs --documents
 |---|---|
 |[README.md](../../README.md)、[index.html](../../index.html)|浏览器和桌面端范围、入口、工作台截图和使用路径|
 |[client/index.html](../../client/index.html)|加载分析模块，更新资源版本、论文工具和状态控件|
-|[client/ui-next/controls.js](../../client/ui-next/controls.js) 新增|分栏宽度和拖动取消、工具栏和页签键盘操作、提示定位、右键菜单及焦点返回|
+|[client/ui-next/controls.js](../../client/ui-next/controls.js) 新增|图例开关、分栏宽度和拖动取消、工具栏和页签键盘操作、提示定位、右键菜单及焦点返回|
 |[motion.js](../../client/ui-next/motion.js)、[Anime.js WAAPI](../../client/vendor/anime.waapi.min.js)、[MIT 许可](../../client/vendor/anime.LICENSE.md)|页面与选择反馈。以 `export {waapi} from 'animejs/waapi'` 为入口，esbuild 0.25.12 使用 `--bundle --minify --format=iife --global-name=AverisAnime --target=chrome110` 打包，并附版权标识。|
 |[client/app.js](../../client/app.js)|复用的论文编辑服务、浏览器草稿、错误跳转、自动保存、返回和配置保护|
-|[client/chart-library.js](../../client/chart-library.js)|图表切换时更新预览、筛选后的滚动位置|
+|[client/chart-library.js](../../client/chart-library.js)|模板大图、按组读数、双系列图例和筛选后的滚动位置|
 |[client/ui/workbench.js](../../client/ui/workbench.js)|新版挂载后跳过旧工作台初始化，避免第二套选中项目、定时器、草稿和历史写入|
-|[client/ui-next/workbench.js](../../client/ui-next/workbench.js)|路由、项目、预检、运行事件、对话保护、工作区和键盘|
+|[client/ui-next/workbench.js](../../client/ui-next/workbench.js)|路由、项目、预检、运行事件、对话保护、用量图、工作区和键盘|
 |[client/ui-next/inspector.js](../../client/ui-next/inspector.js)|资料、成果、预览、确认、版本与文件操作|
-|[client/ui-next/results.js](../../client/ui-next/results.js) 新增|有限大小的数表解析、SVG、拟合误差和同名列对照|
+|[client/ui-next/results.js](../../client/ui-next/results.js) 新增|有限大小的数表解析、SVG、图表缩放、同表联动、拟合误差和同名列对照|
 |[client/ui-next/settings.js](../../client/ui-next/settings.js)、[appearance.js](../../client/ui-next/appearance.js)|分类、连接、诊断、浅色实底默认值|
 |[client/ui-next/visual-tokens.css](../../client/ui-next/visual-tokens.css)、[workbench.css](../../client/ui-next/workbench.css)、[settings.css](../../client/ui-next/settings.css)、[inspector.css](../../client/ui-next/inspector.css)、[品牌标记](../../client/ui-next/mark-v2-convergence.svg)|共用样式、导航与响应式布局，设置分组、预览操作及品牌配色|
 |[math.svg](../../client/ui-next/math.svg)、[survey.svg](../../client/ui-next/survey.svg) 新增|两种项目入口的本地矢量图标，分别是曲面和柱阵|
@@ -301,7 +331,7 @@ node tests/workbench.cjs --documents
 
 ### 截图清单
 
-最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。[feedback](feedback/) 包含 3 张修改前与 5 张修改后的状态截图。[lists](lists/) 补充 4 组 r16 与 r17 的同视口截图。[controls](controls/) 补充 4 组 r17 与 r18 的对比、表格菜单和深色菜单。[panels](panels/) 补充 4 组 r18 与 r19 的投放、预览、分栏和检查器对照。常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
+最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。[feedback](feedback/) 包含 3 张修改前与 5 张修改后的状态截图。[lists](lists/) 补充 4 组 r16 与 r17 的同视口截图。[controls](controls/) 补充 4 组 r17 与 r18 的对比、表格菜单和深色菜单。[panels](panels/) 补充 4 组 r18 与 r19 的投放、预览、分栏和检查器对照。[plots](plots/) 补充 5 组 r19 与 r20 的读数、图例、缩放、联动和图表库大图对照。常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
 
 |页面|基线|上一版|改造后|
 |---|---|---|---|

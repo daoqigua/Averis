@@ -222,9 +222,9 @@ async function scenario({p,click,act,txt,desktop},who){
     if(advanced){
       await select('[data-fit]','2');
       assert.match(await txt('[data-metrics]'),/平均绝对误差 1 · 均方根误差 1/);
-      assert.equal(await p.locator('.av-plot line[stroke-dasharray]').count(),1);
+      assert.match(await p.getAttribute('.av-plot path[stroke-dasharray]','d'),/^M[^M]+L[^L]+$/);
       await select('[data-chart]','bar');
-      assert(await p.locator('.av-plot rect').count()>0);
+      assert.equal(await p.locator('.av-plot [data-series] path').count(),2);
       await select('[data-chart]','dots');
       assert.equal(await p.locator('.av-plot circle').count(),4);
       await p.locator('[data-zoom]').press('End');
@@ -1082,8 +1082,80 @@ async function panels({p,click,act,desktop}){
   console.log(desktop?'Electron':'Chrome','file drops, preview races, image recovery, three splitters and restored panels OK');
 }
 
+async function charts({p,click,act,desktop}){
+  await p.addInitScript(fixture,true);
+  await p.goto(url);await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
+  await p.evaluate(()=>{
+    qa.contents['数据/交通量.csv']='时刻,流量,预测,速度,无配对\n1,40,41,60,\n2,48,47,,\n3,,40,59,8\n4,57.30,51,38,\n4,26,22,77,\n5,37,41,52,\n6,48,50,44,';
+    electronAPI.getUsageStats=async()=>({success:true,totals:{input:84,output:35,tasks:2},tasks:[],daily:{},
+      trend:Array.from({length:7},(_,i)=>({date:'2026-02-0'+(i+1),input:12,output:5}))});
+  });
+  const settle=()=>p.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))));
+  const point=(series,i)=>p.locator('.av-plot [data-series='+series+'] circle').nth(i);
+  const tip=p.locator('.av-readout'),plot=p.locator('.av-plot'),pin=async()=>tip.innerText();
+  const coords=async el=>{const b=await el.boundingBox();return [b.x+b.width/2,b.y+b.height/2];};
+  await click('.av-project-tabs [data-tab=materials]');await click('[data-file$=".csv"]');
+  await p.selectOption('[data-fit]','2');await p.selectOption('[data-link]','3');await settle();
+  assert.match(await p.innerText('[data-metrics]'),/6 \/ 7/);
+  assert.equal((await p.getAttribute('.av-plot [data-series=y] path','d')).match(/M/g).length,2);
+  await p.locator('.av-chart-tools').evaluate(el=>el.scrollIntoView({block:'start'}));
+  const [x,y]=await coords(point('y',2));
+  await p.mouse.move(x+3,y+1);await tip.waitFor();
+  assert.match(await pin(),/第 4 行/);assert.match(await pin(),/57\.30/);
+  assert.equal(await p.locator('.av-guide i').count(),3);
+  await p.mouse.move(...await coords(point('link',2)));assert.match(await pin(),/第 5 行/);
+  assert.equal(await p.locator('.av-traced').evaluate(el=>el.sectionRowIndex),4);
+  await p.mouse.move(2,20);assert(!await tip.isVisible());
+  await p.mouse.move(...await coords(point('y',1)));assert.match(await pin(),/—/);
+  await p.mouse.click(x,y);await p.mouse.move(2,20);assert.match(await pin(),/已锁定/);
+  const fit='.av-legend [data-key=fit]';await click(fit);
+  assert.equal(await p.getAttribute(fit,'aria-pressed'),'false');assert.doesNotMatch(await pin(),/预测/);
+  assert.equal(await p.getAttribute('.av-legend [data-key=y]','aria-disabled'),'true');
+  const h=await plot.evaluate(el=>el.clientHeight);
+  await p.locator('[data-zoom]').press('End');await settle();
+  assert.equal(await p.innerText('[data-reset]'),'400%');
+  assert(await plot.evaluate((el,h)=>el.scrollHeight===h&&el.scrollWidth===4*el.clientWidth,h));
+  assert(Math.abs((await coords(point('y',2)))[0]-x)<1.5);
+  assert.equal(await p.getAttribute('.av-plot [data-series=fit]','opacity'),'0');
+  if(!desktop){
+    const wait=p.waitForEvent('download');await click('[data-result-action=export]');
+    const svg=fs.readFileSync(await (await wait).path(),'utf8');
+    assert.match(svg,/速度/);assert.doesNotMatch(svg,/data-series="fit"|var\(--av-|av-readout|NaN|Infinity/);
+  }
+  const left=()=>plot.evaluate(el=>el.scrollLeft),before=await left();
+  await p.mouse.move(x,y);await p.mouse.down();await p.mouse.move(x-52,y,{steps:4});await p.mouse.up();
+  assert(Math.abs((await left())-before-52)<1.5);
+  await click('[data-reset]');assert.equal(await left(),0);await click(fit);
+  await p.mouse.move(x,y);await p.keyboard.down('Alt');await p.mouse.wheel(0,-80);await p.keyboard.up('Alt');
+  await p.waitForFunction(()=>document.querySelector('[data-zoom]').value==='125');
+  assert(Math.abs((await coords(point('y',2)))[0]-x)<1.5);
+  await plot.focus();await p.keyboard.press('0');await p.keyboard.press('End');assert.match(await pin(),/第 7 行/);
+  await p.keyboard.press('Enter');await p.keyboard.press('ArrowLeft');assert.match(await pin(),/锁定.*第 6 行/);
+  await p.keyboard.press('Escape');assert(!await tip.isVisible());
+  await p.mouse.move(12,15);await p.locator('[data-rows] tbody tr').nth(3).locator('td').first().focus();
+  assert.match(await pin(),/第 4 行/);await p.keyboard.press('ArrowUp');assert(!await tip.isVisible());
+  await p.selectOption('[data-link]','error');await p.selectOption('[data-chart]','dots');await settle();
+  await p.locator('.av-chart-tools').evaluate(el=>el.scrollIntoView({block:'start'}));
+  await p.mouse.move(...await coords(point('link',2)));assert.match(await pin(),/-6\.3/);
+  await p.selectOption('[data-chart]','bar');await settle();
+  assert.equal(await p.locator('.av-plot [data-series] path').count(),3);
+  await p.selectOption('[data-link]','4');
+  assert.equal(await p.inputValue('[data-link]'),'');
+  assert.equal(await p.locator('.av-plot [data-series] path').count(),2);
+  await act('library');await click('#chartExpand');await p.waitForSelector('#chartDetail[open]');await settle();
+  await p.keyboard.press('ArrowRight');assert.match(await p.innerText('#chartDetail output'),/甲组 38/);
+  await click('#chartDetail [data-key="1"]');assert.doesNotMatch(await p.innerText('#chartDetail output'),/乙组/);
+  await p.keyboard.press('Escape');assert(await p.isVisible('#chartLibrary[open]'));await click('#chartClose');
+  await act('usage');await p.waitForSelector('.av-usage-column');await p.locator('.av-usage-column').first().focus();
+  assert.match(await p.innerText('.av-usage-chart-card header p'),/输入 12.*输出 5/);
+  await click('.av-usage-legend [data-key=output]');assert.equal(await p.locator('.av-usage-chart .av-usage-output:visible').count(),0);
+  assert.equal(await p.locator('.av-usage-chart .av-usage-input:visible').count(),7);
+  console.log(desktop?'Electron':'Chrome','linked chart, gaps, duplicate X, anchor, panning, keyboard, legend, library and usage OK');
+}
+
 (async()=>{
   for(const desktop of [false,true]){
+    if(process.argv.includes('--charts')){await run(desktop,charts);continue;}
     if(process.argv.includes('--panels')){await run(desktop,panels);continue;}
     if(process.argv.includes('--design')){await run(desktop,navigation);await run(desktop,collections);await run(desktop,design);continue;}
     await run(desktop,chatSafety);

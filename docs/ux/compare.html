@@ -29,12 +29,12 @@
   @media(max-width:960px) { main { grid-template-columns:1fr } }
 </style>
 <header><h1><img src="../../client/ui-next/mark-v2-convergence.svg?v=12" alt="">Averis · 界面对比</h1>
-  <a href="../../client/index.html?v=5.1.0-r19">打开浏览器工作台 ↗</a></header>
+  <a href="../../client/index.html?v=5.1.0-r20">打开浏览器工作台 ↗</a></header>
 <p>Chrome 同一视口 1366 × 768。桌面功能使用隔离测试项目，未连接模型。点击截图查看原图。</p>
 <details id="motion">
-  <summary>查看文件拖放、预览缩放和分栏调整 · 32.5 秒</summary>
-  <video controls playsinline preload="none" poster="panels/after-drag.png" src="motion.mp4?v=19" aria-label="拖入表格与图片，查看原图，调整文件栏、检查器和论文预览的宽度"></video>
-  <p>在隔离项目中模拟拖入两个附件，查看表格和图片，收放检查器，再调整论文预览。使用 Chrome 实屏、测试文件和模拟桌面接口，1366 × 768，60 帧/秒。<a href="motion.mp4?v=19">单独打开视频</a></p>
+  <summary>查看图表读数、缩放和多图联动 · 28.4 秒</summary>
+  <video controls playsinline preload="none" poster="plots/after-linked.png" src="motion.mp4?v=20" aria-label="锁定数据点，切换拟合线，放大平移，联动查看车速，打开图表库大图"></video>
+  <p>用测试表对照车流量与车速，再打开图表库示例。Chrome 实屏，模拟桌面接口，1366 × 768，60 帧/秒。<a href="motion.mp4?v=20">单独打开视频</a></p>
 </details>
 <nav aria-label="截图选择">
   <label>页面 <select id="page"></select></label>
@@ -62,6 +62,13 @@
 </aside>
 <script>
   if(location.hash==='#motion')document.getElementById('motion').open=true;
+  const plots={
+    linked:['双图与源表联动','选“平均车速”作为联动图，沿同一条竖线读取流量、拟合值和车速。下方表格标出第 4 行。'],
+    hover:['数据点悬停','指向 12 时的观测点，核对实际值 446 与拟合值 421。点击锁定，按 Esc 解除。'],
+    legend:['图例切换','隐藏拟合曲线时保持纵轴范围，原始数据和误差计算保持不变。'],
+    zoom:['放大到 400%','对比等比放大和横向展开。新版锁定 12 时的数据，放大后仍能看清纵轴和读数。'],
+    bigChart:['图表库大图','打开柱状图示例，读出第二组数据。两组图例可独立切换，示例与项目成果分开。']
+  };
   const panels={
     drag:['拖入项目资料','同时拖入三份附件。松手前，核对当前投放区、文件用途和数量。'],
     preview:['查看原图','同一张测试图，左侧为旧版缩略预览，右侧切到原图 100%。点击图中细节放大，再点一次适应窗口。'],
@@ -81,6 +88,7 @@
     cards:['图表卡片','鼠标停在第二张卡片，第一张仍处于选中状态。宽屏滚动中栏时，左侧分类和右侧预览留在原位。']
   };
   const pages={
+    ...plots,
     ...panels,
     ...controls,
     ...lists,
@@ -103,9 +111,9 @@
   function update() {
     const [label,text]=pages[menu.value];
     document.querySelector('#description').textContent=text;
-    const group=Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
+    const group=Object.hasOwn(plots,menu.value)?'plots':Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
     baseline.parentElement.hidden=!!group;
-    const [before,after]=group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
+    const [before,after]=group==='plots'?['f0e9d01 · r19','5.1 · r20']:group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
       [baseline.value==='previous'?'3178ae2 · 石墨色':'80701af · 最初版','5.1 · 中性灰阶与动效'];
     document.querySelector('#before small').textContent=before;
     document.querySelector('#after small').textContent=after;
@@ -118,7 +126,7 @@
   }
   function selectPage() {
     const key=location.hash.slice(1);
-    menu.value=Object.hasOwn(pages,key)?key:'drag';
+    menu.value=Object.hasOwn(pages,key)?key:'linked';
     update();
   }
   baseline.onchange=update;

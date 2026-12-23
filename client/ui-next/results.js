@@ -55,12 +55,24 @@
       ${canPlot?`<div class="av-row"><select data-chart aria-label="图表类型"><option value="line">折线图</option><option value="bar">柱状图</option><option value="dots">散点图</option></select>
       <label>X <select data-x><option value="-1">行号</option>${options(columns,y===0?-1:0)}</select></label>
       <label>Y <select data-y>${options(nums,y)}</select></label>
-      <label>拟合值 <select data-fit><option value="">无</option>${options(nums,-1)}</select></label></div>
-      <div class="av-plot"></div><div class="av-row"><label>缩放 <input type="range" min="100" max="400" step="25" value="100" data-zoom></label>${button('export','导出 SVG')}<output></output></div>
-      <p data-metrics></p>`:''}
-      <div class="av-table"><table aria-label="${esc(name)}"><thead><tr>${head.map(k=>`<th scope="col" title="${esc(k)}">${esc(k)}</th>`).join('')}</tr></thead>
+      <label>拟合值 <select data-fit><option value="">无</option>${options(nums,-1)}</select></label>
+      <label>联动图 <select data-link></select></label></div>
+      <div class="av-chart-tools"><div class="av-legend"></div>
+        <div class="av-zoom">
+          <button type="button" data-step="-25" aria-label="缩小图表">−</button>
+          <input type="range" min="100" max="400" step="25" value="100" aria-label="图表横向缩放" title="Alt + 滚轮定点缩放，放大后拖动平移" data-zoom>
+          <button type="button" data-step="25" aria-label="放大图表">+</button>
+          <button type="button" data-reset title="恢复完整横轴" aria-label="重置图表缩放">100%</button>
+        </div>
+      </div>
+      <div class="av-chart-view">
+        <div class="av-plot" tabindex="0" role="group" aria-label="图表，左右键逐行读数，回车锁定，Esc 取消锁定"></div>
+        <div class="av-guide" hidden></div><div class="av-tip-layer"><output class="av-readout" hidden></output></div>
+      </div>
+      <div class="av-row"><span data-metrics></span>${button('export','导出 SVG')}</div>`:''}
+      <div class="av-table" data-rows><table aria-label="${esc(name)}"><thead><tr>${head.map(k=>`<th scope="col" title="${esc(k)}">${esc(k)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map((row,i)=>`<tr>${row.map((v,j)=>`<td tabindex="${i||j?-1:0}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-      <small>方向键移动，点击或按 Enter 复制原值。${canPlot?'选择拟合值列可与 Y 列逐行比较。':''}</small>`;
+      <small>方向键移动，点击或按 Enter 复制原值。${canPlot?'选择拟合值列可与 Y 列逐行比较。点击图中数据锁定读数，Esc 解除。':''}</small>`;
     const get=s=>host.querySelector(s);
     function compare() {
       if(baseline?.path!==path)return;
@@ -79,59 +91,281 @@
         ${lines.length?`<div class="av-table"><table aria-label="模型对照"><thead><tr><th>同名列</th><th>对照均值</th><th>当前均值</th><th>差值</th></tr></thead><tbody>${lines.join('')}</tbody></table></div><small>排除空值，比较前请核对样本和单位。</small>`:'没有可比较的同名数值列。'}`;
       if(lines.length)box.querySelector('td').tabIndex=0;
     }
-    function plot() {
-      const kind=get('[data-chart]').value, x=+get('[data-x]').value, y=+get('[data-y]').value;
-      const fit=get('[data-fit]').value, multiple=fit!==''&&+fit!==y;
-      const dots=rows.flatMap((r,i)=>{
-        if(!numeric(r[y])||x>=0&&!r[x].trim()||multiple&&!numeric(r[fit]))return [];
-        return [{i,x:x<0?i+1:r[x],y:+r[y],fit:multiple?+r[fit]:null}];
-      });
-      const svg=get('.av-plot'), metrics=get('[data-metrics]'), button=get('[data-result-action="export"]');
-      metrics.textContent='';get('output').textContent='';button.disabled=true;
-      if(!dots.length){svg.textContent='所选列没有可配对的数值。';return;}
-      const linear=kind!=='bar'&&dots.every(d=>numeric(d.x));
-      if(kind==='dots'&&!linear){svg.textContent='散点图需要数值 X 轴，请选择数值列或行号。';return;}
-      const xs=dots.map(d=>linear?+d.x:d.i);
-      const ys=dots.flatMap(d=>multiple?[d.y,d.fit]:[d.y]);
-      if(kind==='bar')ys.push(0);
-      const x0=Math.min(...xs),x1=Math.max(...xs),lo=Math.min(...ys),hi=Math.max(...ys);
-      if(!Number.isFinite(hi-lo)||!Number.isFinite(x1-x0)){svg.textContent='数据范围超出绘图精度。';return;}
-      const px=i=>x0===x1?325:88+478*((xs[i]-x0)/(x1-x0));
-      const py=v=>hi===lo?115:192-149*((v-lo)/(hi-lo));
-      const label=i=>String(dots[i].x).slice(0,14);
-      const ticks=[...new Set([lo,lo+(hi-lo)/2,hi])].map(v=>`<path d="M66 ${py(v)}H590" stroke="var(--av-border,#e1e8f2)"/><text x="62" y="${py(v)+4}" text-anchor="end">${format(v)}</text>`).join('');
-      const xticks=dots.map((d,i)=>i%Math.max(1,Math.ceil(dots.length/5))?'':`<text x="${px(i)}" y="214" text-anchor="middle">${esc(label(i))}</text>`).join('');
-      const series=(key,color,shift)=>{
-        const w=Math.min(26,440/rows.length)/(multiple?2:1);
-        return dots.map((d,i)=>{
-          const v=d[key],cx=px(i),cy=py(v),prev=dots[i-1];
-          const title=`<title>${esc(d.x)} · ${esc(head[key==='y'?y:fit])} = ${v}</title>`;
-          if(kind==='bar')return `<rect x="${cx+(multiple?shift:-0.5)*w}" y="${Math.min(cy,py(0))}" width="${w}" height="${Math.abs(cy-py(0))}" fill="${color}">${title}</rect>`;
-          const fitted=key==='fit';
-          const segment=kind==='line'&&prev&&d.i===prev.i+1?`<line x1="${px(i-1)}" y1="${py(prev[key])}" x2="${cx}" y2="${cy}" stroke="${color}" stroke-width="1.6" ${fitted?'stroke-dasharray="5 4"':''}/>`:'';
-          return segment+`<circle cx="${cx}" cy="${cy}" r="3.3" fill="${fitted?paper:color}" stroke="${color}">${title}</circle>`;
-        }).join('');
-      };
-      // Standalone SVGs keep a white paper background via the variable fallbacks.
-      const paper='var(--av-canvas,#fff)', primary='var(--av-blue,#2055c8)', secondary='var(--av-muted,#485568)';
-      svg.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 242" font-family="sans-serif" font-size="11" fill="${secondary}" role="img" aria-label="${esc(head[y])}"><rect width="610" height="242" fill="${paper}"/>
-        <text x="80" y="20" fill="${primary}">● ${esc(head[y].slice(0,24))}</text>${multiple?`<text x="320" y="20">○ ${esc(head[fit].slice(0,24))}</text>`:''}
-        ${ticks}${xticks}<text x="320" y="235" text-anchor="middle">${esc(x<0?'行号':head[x])}</text>
-        ${series('y',primary,-1)}${multiple?series('fit',secondary,0):''}</svg>`;
-      svg.firstChild.style.width=get('[data-zoom]').value+'%';
-      button.disabled=false;
-      metrics.textContent=`有效行 ${dots.length} / ${rows.length} · ${linear?'数值横轴':'按原行顺序'}`;
-      if(multiple) {
-        const errors=dots.map(d=>d.fit-d.y);
-        const mae=errors.reduce((sum,v)=>sum+Math.abs(v)/errors.length,0);
-        metrics.textContent+=` · 平均绝对误差 ${format(mae)} · 均方根误差 ${format(Math.hypot(...errors)/Math.sqrt(errors.length))}`;
+    const exportChart=canPlot&&bindChart();
+    function bindChart() {
+      const viewport=get('.av-plot'), frame=get('.av-chart-view'), legend=get('.av-legend');
+      const guide=get('.av-guide'), tip=get('.av-readout'), zoom=get('[data-zoom]'), link=get('[data-link]');
+      const table=get('[data-rows]'), body=table.querySelector('tbody'), metrics=get('[data-metrics]');
+      const ink='var(--av-muted,#485568)', blue='var(--av-blue,#2055c8)', paper='var(--av-canvas,#fff)';
+      const left=66, right=26, span=w=>w-left-right;
+      let points=[],byRow,series,kind,axis,height,width,active,pinned,drag,marked,layoutWidth;
+      const px=(d,w=width)=>left+d.t*span(w);
+      const clip=(v,a,b)=>Math.min(b,Math.max(a,v));
+      function scale(values,top,bottom) {
+        if(!values.length)return;
+        if(kind==='bar')values.push(0);
+        const low=Math.min(...values),high=Math.max(...values);
+        if(!Number.isFinite(high-low))return;
+        const py=v=>low===high?(top+bottom)/2:bottom-(bottom-top)*((v-low)/(high-low));
+        return {py,ticks:[...new Set([low,low+(high-low)/2,high])]};
       }
-    }
-    if(canPlot) {
+      // Only the data span grows. Labels, point sizes and the two vertical scales stay fixed.
+      function drawing(w,print=false) {
+        const linked=series.find(s=>s.key==='link'), offset=print?32:0;
+        const total=height+offset+(print?24:0), label=s=>esc(s.name.slice(0,24));
+        const keys=series.filter(s=>s.visible&&s!==linked);
+        const header=print?keys.map((s,i)=>`<text x="${left+280*i}" y="19" fill="${s.color}">${s.key==='fit'?'○':'●'} ${label(s)}</text>`).join(''):'';
+        let grid='',ticks='',last=-Infinity;
+        for(const s of [series[0],linked].filter(Boolean)){
+          for(const v of s.scale.ticks){
+            const y=s.scale.py(v),value=format(v);
+            grid+=`<path d="M${left-12} ${y}H${w-12}" stroke="var(--av-border,#e1e8f2)"/>`;
+            ticks+=`<text x="${left-18}" y="${y+4}" text-anchor="end">${value.length>7?v.toExponential(1):value}</text>`;
+          }
+        }
+        const xticks=[...points].sort((a,b)=>a.t-b.t).map(d=>{
+          const x=px(d,w),text=String(d.x);
+          if(x-last<Math.max(55,Math.min(112,text.length*10)))return '';
+          last=x;
+          const anchor=x>w-62?'end':x<100?'start':'middle';
+          return `<text x="${x}" y="${height-9}" text-anchor="${anchor}">${esc(text.length>10?text.slice(0,9)+'…':text)}</text>`;
+        }).join('');
+        const lines=series.map(s=>{
+          if(print&&!s.visible)return '';
+          const {key,color,scale:{py}}=s, fitted=key==='fit';
+          const count=s===linked?1:print?keys.length:series.length-Number(!!linked);
+          const bw=Math.min(28,span(w)*.8/rows.length)/count;
+          // Batch dense marks without sampling. A missing source row starts a new subpath.
+          const dense=points.length>120;
+          let path='',marks='',lastRow=-2;
+          for(const d of points){
+            if(d[key]==null)continue;
+            const cx=px(d,w),cy=py(d[key]);
+            if(kind==='bar'){
+              marks+=`M${cx+(count===1?-.5:fitted?0:-1)*bw} ${cy}h${bw}V${py(0)}h${-bw}Z`;
+              continue;
+            }
+            if(kind==='line')path+=(d.i===lastRow+1?'L':'M')+cx+' '+cy;
+            lastRow=d.i;
+            marks+=dense?`M${cx} ${cy}h.01`:`<circle cx="${cx}" cy="${cy}" r="3" fill="${fitted?paper:color}" stroke="${color}" stroke-width="1.4"/>`;
+          }
+          const line=path?`<path d="${path}" stroke="${color}" fill="none" stroke-width="1.7" stroke-linejoin="round" ${fitted?'stroke-dasharray="5 4"':''}/>`:'';
+          if(kind==='bar')marks=`<path d="${marks}" fill="${color}"/>`;
+          else if(dense)marks=`<path d="${marks}" fill="none" stroke="${color}" stroke-width="3.5" stroke-linecap="round"/>`;
+          return `<g data-series="${key}" opacity="${s.visible?1:0}">${line}${marks}</g>`;
+        }).join('');
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${total}" width="${w}" height="${total}" font-family="sans-serif" font-size="12" fill="${ink}" role="img" aria-label="${esc(axis+' · '+series.map(s=>s.name).join('、'))}">
+          <rect width="${w}" height="${total}" fill="${paper}"/>${header}
+          ${print?`<text x="${w/2}" y="${total-10}" text-anchor="middle">${esc(axis)}</text>`:''}
+          <g transform="translate(0 ${offset})">${grid}${xticks}${lines}
+          <g data-axis=""><rect width="${left-12}" height="${height}" fill="${paper}"/>${ticks}
+          ${linked?`<text x="${left-12}" y="173" font-weight="600">${label(linked)}</text>`:''}</g></g></svg>`;
+      }
+      function plot(event) {
+        const x=+get('[data-x]').value,y=+get('[data-y]').value,fit=get('[data-fit]').value;
+        const multiple=fit!==''&&+fit!==y;
+        const other=nums.filter(j=>j!==x&&j!==y&&(!multiple||j!==+fit));
+        const previous=link.value;
+        link.innerHTML='<option value="">无</option>'+options(other,-1)+(multiple?'<option value="error">拟合值 − Y</option>':'');
+        link.value=Array.from(link.options).some(o=>o.value===previous)?previous:'';
+        link.parentElement.hidden=link.options.length===1;
+        const extra=link.value;
+        kind=get('[data-chart]').value;
+        axis=x<0?'行号':head[x];
+        clear();
+        points=rows.flatMap((r,i)=>{
+          if(!numeric(r[y])||x>=0&&!r[x].trim()||multiple&&!numeric(r[fit]))return [];
+          const value=extra==='error'?+r[fit]-r[y]:extra&&numeric(r[extra])?r[extra]:null;
+          return [{i,x:x<0?i+1:r[x],y:r[y],fit:multiple?r[fit]:null,link:value}];
+        });
+        const linear=kind!=='bar'&&points.every(d=>numeric(d.x));
+        const xs=points.map(d=>linear?+d.x:d.i),a=Math.min(...xs),b=Math.max(...xs);
+        const values=points.flatMap(d=>multiple?[+d.y,+d.fit]:[+d.y]);
+        const second=extra&&scale(points.filter(d=>d.link!=null).map(d=>+d.link),191,282);
+        if(extra&&!second&&points.length){
+          link.value='';
+          say('联动列没有可绘制的配对值，请选择其他列。','warning');
+          return plot(event);
+        }
+        const main=scale(values,15,extra?136:190);
+        const error=!points.length?'所选列没有可配对的数值。':kind==='dots'&&!linear?'散点图需要数值 X 轴，请选择数值列或行号。'
+          :!main||!Number.isFinite(b-a)?'数据范围超出绘图精度。':'';
+        get('[data-result-action=export]').disabled=!!error;
+        get('.av-chart-tools').hidden=!!error;
+        viewport.tabIndex=error?-1:0;
+        if(error){points=[];viewport.textContent=error;metrics.textContent='';return;}
+        points.forEach((d,i)=>d.t=a===b ? .5 : (xs[i]-a)/(b-a));
+        byRow=new Map(points.map(d=>[d.i,d]));
+        series=[{key:'y',name:head[y],scale:main,color:blue,visible:true}];
+        if(multiple)series.push({key:'fit',name:head[fit],scale:main,color:ink,visible:true});
+        if(extra)series.push({key:'link',name:extra==='error'?'拟合值 − Y':head[extra],scale:second,color:blue,visible:true});
+        height=extra?312:220;
+        legend.innerHTML=series.filter(s=>s.key!=='link').map(s=>multiple
+          ?`<button type="button" data-key="${s.key}" aria-pressed="true">${esc(s.name)}</button>`:`<span>${esc(s.name)}</span>`).join('');
+        metrics.textContent=`有效行 ${points.length} / ${rows.length} · ${linear?'数值横轴':'按原行顺序'}`;
+        if(multiple){
+          const errors=points.map(d=>d.fit-d.y);
+          const mae=errors.reduce((sum,v)=>sum+Math.abs(v)/errors.length,0);
+          metrics.textContent+=` · 平均绝对误差 ${format(mae)} · 均方根误差 ${format(Math.hypot(...errors)/Math.sqrt(errors.length))}`;
+        }
+        if(!event||event.target.matches('[data-x],[data-chart]'))zoom.value='100';
+        redraw();
+        if(event?.target===link&&extra)frame.scrollIntoView({block:'nearest'});
+        if(event)root.AverisMotion.enter(viewport.firstChild,'translateY(3px)',155);
+      }
+      function clear(){
+        active=pinned=null;
+        marked?.classList.remove('av-traced');
+        guide.hidden=tip.hidden=true;
+        tip.textContent='';
+      }
+      function trace(d,lock=false,reveal=false) {
+        if(!d){clear();return;}
+        if(reveal){
+          const x=px(d)-viewport.scrollLeft;
+          if(x<left-6||x>layoutWidth-right+6)viewport.scrollLeft=px(d)-layoutWidth/2;
+        }
+        const x=px(d)-viewport.scrollLeft;
+        if(x<left-8||x>layoutWidth-10){clear();return;}
+        const entering=tip.hidden;
+        active=d;pinned=lock?d:null;
+        marked?.classList.remove('av-traced');
+        marked=body.rows[d.i];marked.classList.add('av-traced');
+        if(lock){
+          const row=marked.getBoundingClientRect(),box=table.getBoundingClientRect();
+          if(row.top<box.top+table.querySelector('thead').offsetHeight||row.bottom>box.bottom)
+            table.scrollTop+=row.top-box.top-Math.min(table.clientHeight/2,72);
+        }
+        const visible=series.filter(s=>s.visible);
+        const y=s=>s.scale.py(d[s.key]);
+        guide.hidden=tip.hidden=false;
+        guide.style.left=x+'px';
+        guide.innerHTML=visible.filter(s=>d[s.key]!=null).map(s=>{
+          const pair=kind==='bar'&&s.key!=='link'&&series[1]?.key==='fit';
+          const offset=pair?Math.min(28,span(width)*.8/rows.length)*(s.key==='fit'?1:-1)/4:0;
+          return `<i data-key="${s.key}" style="top:${y(s)}px;left:${offset}px"></i>`;
+        }).join('');
+        tip.innerHTML=`<b>${esc(axis)} · ${esc(d.x)}</b><small>${lock?'已锁定 · ':''}第 ${d.i+1} 行</small>`+visible.map(s=>
+          `<span>${esc(s.name)}</span><strong>${esc(s.key==='link'&&link.value==='error'?format(d.link):d[s.key]??'—')}</strong>`).join('');
+        tip.style.marginLeft=clip(x+(x>layoutWidth/2?-tip.offsetWidth-14:14),4,layoutWidth-tip.offsetWidth-4)+'px';
+        if(entering)root.AverisMotion.enter(tip,'translateY(3px)',120);
+      }
+      function scroll(){
+        if(!points.length)return;
+        viewport.querySelector('[data-axis]').setAttribute('transform',`translate(${viewport.scrollLeft} 0)`);
+        if(active)trace(active,!!pinned);
+      }
+      function redraw(anchor){
+        const w=viewport.clientWidth;
+        if(!points.length||w<=left+right)return;
+        const center=anchor??(active?px(active)-viewport.scrollLeft:(layoutWidth||w)/2);
+        const t=width?(center+viewport.scrollLeft-left)/span(width):0;
+        layoutWidth=w;
+        width=Math.round(w*zoom.value/100);
+        viewport.innerHTML=drawing(width);
+        viewport.firstChild.style.width=zoom.value+'%';
+        viewport.scrollLeft=t*span(width)+left-center;
+        get('[data-reset]').textContent=zoom.value+'%';
+        get('[data-reset]').disabled=+zoom.value===100;
+        get('[data-step="-25"]').disabled=+zoom.value===100;
+        get('[data-step="25"]').disabled=+zoom.value===400;
+        zoom.setAttribute('aria-valuetext',zoom.value+'%');
+        viewport.classList.toggle('zoomed',+zoom.value>100);
+        scroll();
+      }
+      function resize(value,x){
+        const before=zoom.value;zoom.value=value;
+        if(zoom.value!==before)redraw(x);
+      }
+      for(const control of host.querySelectorAll('select'))control.onchange=plot;
+      zoom.oninput=()=>redraw();
+      for(const button of host.querySelectorAll('[data-step]'))button.onclick=()=>resize(+zoom.value+Number(button.dataset.step));
+      get('[data-reset]').onclick=()=>resize(100);
+      viewport.onwheel=e=>{
+        if(!e.altKey||e.ctrlKey||!points.length||!e.deltaY)return;
+        e.preventDefault();
+        resize(+zoom.value-Math.sign(e.deltaY)*25,e.clientX-viewport.getBoundingClientRect().left);
+      };
+      viewport.onscroll=scroll;
+      root.AverisControls.legend(legend,(key,visible)=>{
+        const s=series.find(s=>s.key===key);
+        s.visible=visible;
+        viewport.querySelector(`[data-series="${key}"]`).setAttribute('opacity',Number(visible));
+        if(active)trace(active,!!pinned);
+      });
+      function nearest(e) {
+        const box=viewport.getBoundingClientRect(),x=e.clientX-box.left,y=e.clientY-box.top;
+        if(x<left-18||x>layoutWidth-8||y>height-18)return;
+        const lower=height===312&&y>155;
+        const targets=series.filter(s=>s.visible&&(s.key==='link')===lower);
+        let best,distance=Infinity;
+        for(const d of points){
+          const dx=Math.abs(px(d)-viewport.scrollLeft-x);
+          if(dx>Math.max(24,span(width)/points.length*.52))continue;
+          for(const s of targets){
+            if(d[s.key]==null)continue;
+            const dy=Math.abs(s.scale.py(d[s.key])-y);
+            const score=kind==='dots'?Math.hypot(dx,dy):dx+dy/1000;
+            if(score<distance&&(kind!=='dots'||score<22)){distance=score;best=d;}
+          }
+        }
+        return best;
+      }
+      viewport.onpointerdown=e=>{
+        if(!points.length||e.button!==0||!e.isPrimary)return;
+        viewport.setPointerCapture(e.pointerId);
+        drag={id:e.pointerId,start:e.clientX,left:viewport.scrollLeft};
+      };
+      viewport.onpointermove=e=>{
+        if(!points.length)return;
+        if(drag){
+          const dx=drag.start-e.clientX;
+          if(e.pointerId===drag.id&&(drag.moved||Math.abs(dx)>4)){
+            drag.moved=true;clear();viewport.scrollLeft=drag.left+dx;
+          }
+        }else if(!pinned&&e.pointerType!=='touch'){
+          const d=nearest(e);
+          if(d!==active)trace(d);
+        }
+      };
+      viewport.onpointerup=e=>{
+        if(drag?.id!==e.pointerId)return;
+        if(!drag.moved){const d=nearest(e);trace(pinned===d?null:d,true);}
+        drag=null;
+      };
+      viewport.onpointercancel=viewport.onlostpointercapture=()=>{if(drag){drag=null;clear();}};
+      viewport.onpointerleave=()=>{if(!pinned)clear();};
+      viewport.onblur=()=>{if(!pinned)clear();};
+      viewport.onkeydown=e=>{
+        if(!points.length||e.altKey||e.ctrlKey||e.metaKey)return;
+        const i=points.indexOf(active);
+        const index={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:points.length-1}[e.key];
+        if(index!==undefined)trace(points[clip(index,0,points.length-1)],!!pinned,true);
+        else if(e.key==='Enter'||e.key===' ')trace(pinned?null:active||points[0],true,true);
+        else if(e.key==='+'||e.key==='=')resize(+zoom.value+25);
+        else if(e.key==='-')resize(+zoom.value-25);
+        else if(e.key==='0')resize(100);
+        else return;
+        e.preventDefault();
+      };
+      host.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&active){e.preventDefault();clear();}
+      });
+      function fromTable(e){
+        const row=e.target.closest('tbody tr');
+        if(points.length&&!pinned)trace(row&&byRow.get(row.sectionRowIndex),false,e.type==='focusin');
+      }
+      table.onpointerover=fromTable;
+      table.addEventListener('focusin',fromTable);
+      table.onpointerleave=()=>{if(!pinned)clear();};
+      table.addEventListener('focusout',table.onpointerleave);
       plot();
-      host.onchange=plot;
-      get('[data-zoom]').oninput=e=>{const svg=get('svg');if(svg)svg.style.width=e.target.value+'%';};
-      host.onpointerover=e=>{const title=e.target.querySelector('title');if(title&&e.target.matches('circle,rect'))get('output').textContent=title.textContent;};
+      new ResizeObserver(()=>{if(viewport.clientWidth!==layoutWidth)redraw();}).observe(frame);
+      return ()=>{
+        const box=document.createElement('div');
+        box.innerHTML=drawing(650,true);
+        return box.firstChild;
+      };
     }
     compare();
     // One tab stop per table. Moving the focus never writes to the clipboard.
@@ -171,7 +405,7 @@
         catch(_){say('剪贴板不可用，请选择内容后手动复制。','warning');}
       }
       if(action==='export'){
-        const svg=get('svg').cloneNode(true);svg.removeAttribute('style');svg.setAttribute('width','1220');svg.setAttribute('height','484');
+        const svg=exportChart();svg.setAttribute('width','1300');svg.setAttribute('height',svg.viewBox.baseVal.height*2);
         // Resolve paint fallbacks for document editors without CSS variable support.
         for(const node of [svg,...svg.querySelectorAll('[fill],[stroke]')])for(const attr of ['fill','stroke']){
           const fallback=node.getAttribute(attr)?.match(/^var\(--av-[\w-]+,(#\w+)\)$/);

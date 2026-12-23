@@ -244,5 +244,17 @@
     fit();observer.observe(parent);
     return ()=>{cancel?.();observer.disconnect();};
   }
-  window.AverisControls={bind,split};
+  // Keep one series visible without taking its legend entry out of the tab order.
+  function legend(group,change) {
+    group.onclick=e=>{
+      const button=e.target.closest('button[data-key]');
+      if(!button||button.ariaDisabled==='true')return;
+      const visible=button.ariaPressed!=='true';
+      button.setAttribute('aria-pressed',visible);
+      const single=group.querySelectorAll('[aria-pressed=true]').length===1;
+      for(const item of group.querySelectorAll('button'))item.setAttribute('aria-disabled',single&&item.ariaPressed==='true');
+      change(button.dataset.key,visible);
+    };
+  }
+  window.AverisControls={bind,split,legend};
 })();

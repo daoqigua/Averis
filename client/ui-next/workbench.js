@@ -1634,9 +1634,17 @@
     const bars=week.rows.map((row,index)=>{
       const total=row.input+row.output, height=total?Math.max(4,total/max*100):0, inPart=total?row.input/total*100:0, outPart=total?row.output/total*100:0;
       const day=row.date.slice(5).replace('-','/');
-      return `<div class="av-usage-column" style="--bar-order:${index}" title="${day} · 输入 ${formatUsageTokens(row.input)} · 输出 ${formatUsageTokens(row.output)}"><div class="av-usage-bar-area"><div class="av-usage-stack" style="height:${height}%"><i class="av-usage-input" style="height:${inPart}%"></i><i class="av-usage-output" style="height:${outPart}%"></i></div></div><span>${day}</span></div>`;
+      return `<div class="av-usage-column" style="--bar-order:${index}" tabindex="0" role="img" aria-label="${day} · 输入 ${formatUsageTokens(row.input)} · 输出 ${formatUsageTokens(row.output)}"><div class="av-usage-bar-area"><div class="av-usage-stack" style="height:${height}%"><i class="av-usage-input" style="height:${inPart}%"></i><i class="av-usage-output" style="height:${outPart}%"></i></div></div><span>${day}</span></div>`;
     }).join('');
-    host.innerHTML=`<div class="av-usage-metrics">${cards.map(([label,value,sub,meter=''])=>`<article class="av-usage-metric"><span class="av-usage-metric-label">${label}</span><strong>${value}</strong><small>${sub}</small>${meter}</article>`).join('')}</div><section class="av-usage-chart-card"><header><div><h2>近 7 天用量</h2><p>${days} 天有本机记录</p></div><div class="av-usage-legend"><span><i class="av-usage-input"></i>输入</span><span><i class="av-usage-output"></i>输出</span></div></header><div class="av-usage-chart">${bars}</div></section><p class="av-usage-footnote">仅汇总 Averis 本机记录的输入 / 输出 Token 与任务状态；不代表模型服务商配额、余额或账单。</p>`;
+    host.innerHTML=`<div class="av-usage-metrics">${cards.map(([label,value,sub,meter=''])=>`<article class="av-usage-metric"><span class="av-usage-metric-label">${label}</span><strong>${value}</strong><small>${sub}</small>${meter}</article>`).join('')}</div><section class="av-usage-chart-card"><header><div><h2>近 7 天用量</h2><p>${days} 天有本机记录</p></div><div class="av-usage-legend"><button type="button" aria-pressed="true" data-key="input"><i class="av-usage-input"></i>输入</button><button type="button" aria-pressed="true" data-key="output"><i class="av-usage-output"></i>输出</button></div></header><div class="av-usage-chart">${bars}</div></section><p class="av-usage-footnote">仅汇总 Averis 本机记录的输入 / 输出 Token 与任务状态；不代表模型服务商配额、余额或账单。</p>`;
+    const chart=host.querySelector('.av-usage-chart'),subtitle=host.querySelector('.av-usage-chart-card header p'),summary=subtitle.textContent;
+    window.AverisControls.legend(host.querySelector('.av-usage-legend'),(key,visible)=>{
+      for(const part of chart.querySelectorAll('.av-usage-'+key))part.hidden=!visible;
+    });
+    for(const bar of chart.children){
+      bar.onpointerenter=bar.onfocus=()=>{subtitle.textContent=bar.ariaLabel;};
+      bar.onpointerleave=bar.onblur=()=>{subtitle.textContent=summary;};
+    }
   }
   async function loadUsageStats() {
     const generation=++state.usageGeneration;
