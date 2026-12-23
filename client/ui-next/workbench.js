@@ -13,6 +13,10 @@
   const escapeHtml = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const pathsEqual = (a, b) => String(a || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const paths = {
+    success: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.6 2.6L16 9"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
+    warning: '<path d="M10.4 4a1.85 1.85 0 0 1 3.2 0l8 14A1.9 1.9 0 0 1 20 21H4a1.9 1.9 0 0 1-1.6-3zM12 9v5m0 3v.2"/>',
+    error: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.4"/>',
     arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
@@ -36,6 +40,11 @@
     globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16m-8-8c2 2 3 5 3 8s-1 6-3 8c-2-2-3-5-3-8s1-6 3-8z"/>'
   };
   const icon = (name, size = 18) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.file}</svg>`;
+  function stateMessage(mark,title,detail='',action='') {
+    return `<div class="av-state ${mark}" role="${mark==='error'?'alert':'status'}">
+      ${mark==='loading'?'<span class="av-loading" aria-hidden="true"></span>':icon(mark,22)}
+      <div><strong>${escapeHtml(title)}</strong>${detail?`<small>${escapeHtml(detail)}</small>`:''}</div>${action}</div>`;
+  }
   const PROFILE_NAME_KEY = 'averis.profile.name', PROFILE_AVATAR_KEY = 'averis.profile.avatar';
   function localProfile() {
     let name = '', avatar = '';
@@ -65,7 +74,7 @@
   const fileApi = desktop ? api : {
     async readFileContent(path, {maxBytes}) {
       const file = browserFiles.get(path);
-      if (!file) throw Error('本次会话没有该文件，请重新选择。');
+      if (!file) throw new DOMException('浏览器只保留了文件信息。请重新选择同名原文件。','NotFoundError');
       if (file.size > maxBytes) throw Error('超过预览上限，请在本机打开。');
       if (file.type.startsWith('image/')) {
         const dataUrl = await new Promise((resolve, reject) => {
@@ -90,7 +99,7 @@
     usageGeneration: 0,
     generation: 0, listGeneration: 0, readGeneration: 0, eventVersion: 0, mounted: false, awaitingRunSnapshot: false, knownRunByPath: new Map(), filePickerBusy: false, attachBusy: false, pendingPrompt: null, pendingTaskDurable: null, inspectorTab: 'results',
     taskMode: 'solve', preflight: null, eventSequence: 0, teamReviewCleared: false,
-    noticeTimer: null, chatWrites:new Map(), chatRevision:Date.now(), chatReady:false, chatError:'',
+    chatWrites:new Map(), chatRevision:Date.now(), chatReady:false, chatError:'',
     settingsDispose: null, inspectorHandle: null, unsubEvents: null,
     favorites: loadPathSet('averis.projectFavorites'), recentProjects: loadPathList('averis.recentProjects').map(projectPathKey), projectsExpanded: false
   };
@@ -158,6 +167,7 @@
       if (output && state.run?.status === 'running') output.textContent = duration(state.run);
     }, 1000);
     window.AverisNextWorkbench = {
+      notice,
       insertPrompt(prompt) {
         const text = String(prompt || '').trim();
         if (!text) return false;
@@ -506,8 +516,15 @@
     if (action!=='sidebar' && action!=='toggle-project-list' && document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
     if (action==='dashboard') { state.view='dashboard'; render(); }
     if (action==='sort-projects') {state.shelf=target.dataset.shelf;renderDashboard();}
-    if (action==='reload-projects') {state.loading=true;render();loadProjects();}
-    if (action==='reload-project') loadRunState();
+    if (action==='clear-project-filters') {
+      state.query=state.filter=state.typeFilter=$('#avSearch').value='';
+      renderProjects();renderDashboard();$('#avSearch').focus({preventScroll:true});
+    }
+    if (action==='reload-projects'&&!state.loading) {state.loading=true;state.listError='';render();loadProjects();}
+    if (action==='reload-project') {
+      target.disabled=true;target.innerHTML='<span class="av-loading">正在重试…</span>';
+      loadRunState();
+    }
     if (action==='reload-chat') loadChat();
     if (action==='save-local') { if(saveLocalDraft())notice('草稿已保存在本机。','success'); }
     if (action==='go-editor') { activateProject(target.dataset.path); openClassicEditor(); }
@@ -658,7 +675,7 @@
       render();
     } catch(error) {
       if(generation!==state.listGeneration)return;
-      state.loading=false;state.listError=error.message;render();
+      state.loading=false;state.listError=error.message||'请检查项目目录或存储权限。';render();
     }
   }
 
@@ -777,7 +794,11 @@
       else if(state.view==='dashboard')renderDashboard();
       return state.snapshot;
     } catch(error) {
-      if(current()) {state.awaitingRunSnapshot=false;state.readError=error.message||'读取失败';if(state.view==='home')renderHome();notice('读取任务状态失败：'+state.readError,'error');}
+      if(current()) {
+        state.awaitingRunSnapshot=false;state.readError=error.message||'读取失败';
+        if(state.view==='home'){renderHome();if(state.panel)renderPanel();}
+        else notice('读取任务状态失败：'+state.readError,'error');
+      }
       return null;
     }
   }
@@ -1029,9 +1050,15 @@
   function saveProjectConfig(path,value) {
     localStorage.setItem(projectConfigStorageKey(path),JSON.stringify(value));
   }
-  function updateMeta(project,patch) {
+  function updateMeta(project,patch,form) {
     try {saveProjectConfig(project.path,{...loadProjectConfig(project.path),...patch});}
-    catch (_) {notice('浏览器存储不足，修改未保存。','error');return false;}
+    catch (_) {
+      const error=form?.querySelector('[role=alert]');
+      const message='修改未保存。请检查本机存储空间和写入权限后重试。';
+      if(error)error.textContent=message;
+      else notice(message,'error');
+      return false;
+    }
     Object.assign(project,patch);
     const listed=state.projects.find(p=>pathsEqual(p.path,project.path));
     if(listed)Object.assign(listed,patch);
@@ -1057,13 +1084,16 @@
     } catch (_) { return {...state.draft}; }
   }
   function saveLocalDraft() {
+    const status=$('#avDraftStatus');
     try {
       localStorage.setItem('averis.v5.draft',JSON.stringify({...state.draft,source:state.draft.source||'agent'}));
-      if($('#avDraftStatus'))$('#avDraftStatus').textContent='草稿已自动保存';
+      if(status&&status.textContent!=='草稿已自动保存'){status.className='';status.textContent='草稿已自动保存';}
       return true;
     } catch (_) {
-      if($('#avDraftStatus'))$('#avDraftStatus').textContent='草稿保存失败';
-      notice('本机存储空间不足，请保留原文。','error');return false;
+      const message='草稿保存失败，请复制原文备份。';
+      if(!status)notice(message,'error');
+      else if(status.textContent!==message){status.className='av-error';status.textContent=message;}
+      return false;
     }
   }
 
@@ -1274,15 +1304,23 @@
         const next=[...new Map([...existing,...linked].map(f=>[f.relative,f])).values()];
         if(updateMeta(project,{files:next})) {state.snapshot.files=next;notice('已关联文件，本次会话可预览。','success');}
       } else {
-        notice('正在导入 '+files.length+' 个文件…');
+        for(const button of root.querySelectorAll('[data-action=attach-active]')){
+          button.disabled=true;
+          if(button.dataset.kind===kind)button.innerHTML=`<span class="av-loading" role="status">正在导入 ${files.length} 个文件…</span>`;
+        }
         const result=await api.averisWorkbench('projectAttach',{path:project.path,files:files.map(f=>({path:f.path,kind:f.kind}))});
-        if(!current())return;
+        if(!current()||result?.cancelled||result?.canceled)return;
         if(!result?.success)throw Error(result?.error||'附件导入失败');
         notice('已导入 '+files.length+' 个文件。','success');
         await loadRunState(generation);
       }
     } catch(error) {if(current())notice('导入失败，请重新选择：'+error.message,'error');}
-    finally{if(current()){state.attachBusy=false;if(state.view==='home')renderHome();}}
+    finally{
+      if(current()){
+        state.attachBusy=false;
+        if(state.view==='home'){renderHome();if(state.panel)state.inspectorHandle?.refresh(state.snapshot);}
+      }
+    }
   }
 
   async function continueRun(){
@@ -1357,7 +1395,7 @@
     const sections=`${favoriteVisible.length?`<section class="av-project-section" aria-labelledby="avFavoritesLabel"><h2 id="avFavoritesLabel" class="av-project-section-label">已收藏 <span>${favorite.length}</span></h2>${favoriteVisible.map(row).join('')}</section>`:''}${recentVisible.length?`<section class="av-project-section" aria-labelledby="avRecentLabel"><h2 id="avRecentLabel" class="av-project-section-label">最近项目 <span>${recent.length}</span></h2>${recentVisible.map(row).join('')}</section>`:''}`;
     const toggle=hiddenCount?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="false">显示其余 ${hiddenCount} 个项目 <span aria-hidden="true">⌄</span></button>`:state.projectsExpanded&&!state.query&&list.length>5?`<button type="button" class="av-project-list-toggle" data-action="toggle-project-list" aria-expanded="true">收起项目列表 <span aria-hidden="true">⌃</span></button>`:'';
     host.innerHTML=heading+(list.length?sections+(state.query?'':toggle):state.query?'<p class="av-empty-small">没有符合条件的项目</p>':
-      '<section class="av-project-section"><h2 class="av-project-section-label">最近项目</h2><p class="av-empty-small">尚未打开项目</p></section>');
+      `<section class="av-project-section"><h2 class="av-project-section-label">最近项目</h2><p class="av-empty-small">${state.loading?'正在读取…':state.listError?'未能读取项目':'尚未打开项目'}</p></section>`);
   }
 
   function renderPreflight(){
@@ -1369,7 +1407,7 @@
     if(pre.status==='choice') actions='<button class="av-ghost" data-action="cancel-preflight">取消本轮</button><button class="av-primary" data-action="continue-offline">关闭检索并继续调用模型</button>';
     else if(pre.status==='warnings') actions='<button class="av-ghost" data-action="cancel-preflight">取消本轮</button><button class="av-primary" data-action="continue-warnings">确认提示并继续</button>';
     else if(pre.status==='blocked') actions='<button class="av-ghost" data-action="cancel-preflight">取消任务草稿</button><button class="av-ghost" data-action="edit-project-after-preflight">回项目补充资料</button><button class="av-primary" data-action="retry-preflight">重新检查</button>';
-    $('#avMain').innerHTML=`<div class="av-page"><header class="av-page-head"><div><span class="av-kicker">启动检查</span><h1>${heading}</h1><p>检查通过后自动启动；预检仅探测连接。通过后，任务材料将发送到模型服务。</p></div><button class="av-icon" data-action="cancel-preflight" aria-label="取消">${icon('close')}</button></header><section class="av-preflight-card"><ul>${body}</ul>${actions?`<footer>${actions}</footer>`:''}</section></div>`;
+    $('#avMain').innerHTML=`<div class="av-page"><header class="av-page-head"><div><span class="av-kicker">启动检查</span><h1 class="${pre.status==='checking'||pre.status==='starting'?'av-loading':''}">${heading}</h1><p>检查通过后自动启动；预检仅探测连接。通过后，任务材料将发送到模型服务。</p></div><button class="av-icon" data-action="cancel-preflight" aria-label="取消">${icon('close')}</button></header><section class="av-preflight-card"><ul>${body}</ul>${actions?`<footer>${actions}</footer>`:''}</section></div>`;
   }
 
   function choiceList(items,current) {
@@ -1393,6 +1431,9 @@
       const time=p=>Number(p.accessed)||new Date(p.updatedAt||0).getTime()||0;
       return state.order==='old'?time(a)-time(b):state.order==='updated'?new Date(b.updatedAt||0)-new Date(a.updatedAt||0):time(b)-time(a);
     });
+    const noRows=state.query||state.filter||state.typeFilter
+      ?stateMessage('search','没有匹配的项目','试试更短的名称，或清除类型和状态限制。','<button class="av-ghost" data-action="clear-project-filters">清除筛选</button>')
+      :stateMessage('folder',state.shelf==='archived'?'暂无已归档项目':'暂无已移出项目','','<button class="av-ghost" data-action="sort-projects" data-shelf="current">查看全部项目</button>');
     const table=`<div class="av-list-tools"><div class="av-shelves">${[['current','全部项目'],['archived','已归档'],['removed','已移出']].map(([key,name])=>`<button data-action="sort-projects" data-shelf="${key}" aria-pressed="${state.shelf===key}">${name}</button>`).join('')}</div>
       <div class="av-row">${filter('typeFilter','项目类型',[['','全部类型'],['math','数学建模'],['survey','市场调查']])}
       ${filter('filter','项目状态',[['','全部状态'],...['ready','running','materials','team','failed','stopped','cancelled','finished'].map(s=>[s,projectStatusLabel(s==='team'?'waiting_user':s==='materials'?'waiting_material':s)])])}
@@ -1400,7 +1441,7 @@
       <div class="av-list">${rows.length?`<div class="av-list-row av-list-header"><span>项目名称</span><span>类型</span><span>状态</span><span>${state.order==='updated'?'更新时间':'访问时间'}</span></div>`+rows.map(p=>`<div class="av-list-row">
         <button class="av-text-btn" data-project="${escapeHtml(p.path)}" ${p.removed?'disabled':''}>${icon('folder',17)}<b title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</b></button>
         <span>${projectTypeOf(p)==='survey'?'市场调查':'数学建模'}</span>${status(p)}<time>${dateText(state.order==='updated'?p.updatedAt:p.accessed)}</time>
-        <button class="av-text-btn" data-manage="${escapeHtml(p.path)}" aria-label="管理 ${escapeHtml(p.name)}">${p.removed?'恢复':'管理'}</button></div>`).join(''):'<p class="av-note">这里没有匹配的项目。可以更换筛选条件，或用 Ctrl+K 搜索名称。</p>'}</div>`;
+        <button class="av-text-btn" data-manage="${escapeHtml(p.path)}" aria-label="管理 ${escapeHtml(p.name)}">${p.removed?'恢复':'管理'}</button></div>`).join(''):noRows}</div>`;
     const proceed=(p,dest,label,mark)=>`<button class="av-text-btn" data-project="${escapeHtml(p.path)}" data-destination="${dest}">${mark?icon(mark,16):''}${label}</button>`;
     const resume=last?`<section class="av-continue">
        <div><span class="av-caption">${rank.has(projectPathKey(last.path))?'继续上次工作':'最近项目'}</span><h2 title="${escapeHtml(last.name)}">${escapeHtml(last.name)}</h2>
@@ -1423,10 +1464,12 @@
     const empty=`<section class="av-first-steps"><h2>项目流程</h2><ol>
       ${[['准备资料','导入题目与附件'],['配置求解','选择模型并检查环境'],['验证结果','核对数据、图表与代码'],['撰写论文','编辑、编译与导出']].map(([title,hint],i)=>`
         <li><span>0${i+1}</span><b>${title}</b><small>${hint}</small></li>`).join('')}</ol></section>`;
+    const initial=!state.projects.length&&(state.loading||state.listError);
     main.innerHTML=`<div class="av-page av-dashboard"><div class="av-bound">
-      <header class="av-page-head"><div><h1>${last?'项目概览':'开始新项目'}</h1><p>${last?'继续最近的工作，或在下方查找项目。':'选择项目类型，创建后可随时补充资料。'}</p></div>
-      ${desktop?`<button class="av-text-btn" data-action="reload-projects">${icon('refresh',16)} 刷新项目</button>`:''}</header>
-      ${state.loading?'<p role="status">正在读取项目…</p>':state.listError?`<p role="alert">${escapeHtml(state.listError)} <button class="av-ghost" data-action="reload-projects">重试</button></p>`:`
+      <header class="av-page-head"><div><h1>${last||initial?'项目概览':'开始新项目'}</h1>${initial?'':`<p>${last?'继续最近的工作，或在下方查找项目。':'选择项目类型，创建后可随时补充资料。'}</p>`}</div>
+      ${desktop&&!initial&&!state.listError?`<button class="av-text-btn" data-action="reload-projects" ${state.loading?'disabled':''}>${state.loading?'<span role="status" class="av-loading">刷新中…</span>':icon('refresh',16)+' 刷新项目'}</button>`:''}</header>
+      ${state.listError?stateMessage('error',initial?'无法读取项目':'刷新失败，仍显示上次的项目',state.listError,'<button class="av-ghost" data-action="reload-projects">重试</button>'):''}
+      ${initial?(state.loading?stateMessage('loading','正在读取项目…'):''):`
       ${draft?`<div class="av-draft-strip"><span>未完成的草稿 · ${escapeHtml(d.title||'尚未命名')}</span><button class="av-text-btn" data-action="new">继续填写 ${icon('arrow',15)}</button></div>`:''}
       <div class="av-dash-top">${resume||welcome}
         ${last?`<aside class="av-todo"><h2>待处理与运行中</h2>${todo.length?todo.map(p=>proceed(p,'overview',`<span title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>${status(p)}`)).join(''):'<p>暂时没有需要跟进的任务。</p>'}
@@ -1454,7 +1497,7 @@
     dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">管理项目</h2>
     <label class="av-field">本机显示名称<input name="alias" required maxlength="100" value="${escapeHtml(project.name)}"></label>
     <p>${desktop?escapeHtml(path):'草稿保存在此浏览器'}<br>改名、归档和移出只影响本机列表，原始文件和目录保持不变。</p>
-    <footer><button class="av-primary" value="save">保存名称</button>
+    <p role="alert"></p><footer><button class="av-primary" value="save">保存名称</button>
     ${project.removed?'':'<button class="av-text-btn av-danger" value="remove">移出列表</button>'}
     <button class="av-ghost" value="archive">${project.removed||project.archived?'恢复到项目':'归档'}</button>
     <button value="cancel" formnovalidate class="av-ghost">取消</button></footer></form>`;
@@ -1463,11 +1506,11 @@
       if(!action||action==='cancel')return;
       const name=e.target.elements.alias.value.trim();
       if(!name){e.preventDefault();e.target.elements.alias.focus();return;}
-      if(action!=='save'&&projectStatusKey(project.status)==='running'){e.preventDefault();return alert('请先等待任务结束。');}
+      if(action!=='save'&&projectStatusKey(project.status)==='running'){e.preventDefault();e.target.querySelector('[role=alert]').textContent='任务运行中，请等待任务结束后再操作。';return;}
       if(action==='remove'&&!confirm('从本机列表移出「'+project.name+'」？可以在“已移出”中恢复，磁盘文件会保留。')){e.preventDefault();return;}
-      if(!updateMeta(project,action==='save'?{name}:action==='remove'?{removed:true}:{removed:false,archived:!project.archived&&!project.removed}))return;
+      if(!updateMeta(project,action==='save'?{name}:action==='remove'?{removed:true}:{removed:false,archived:!project.archived&&!project.removed},e.target))return e.preventDefault();
       if(action!=='save'&&pathsEqual(state.active?.path,path)){state.active=null;state.generation++;state.snapshot=null;state.run=null;}
-      render();notice('项目列表已更新。','success');
+      render();notice(action==='save'?'项目名称已保存。':project.removed?'项目已移出，可在“已移出”中恢复。':project.archived?'项目已归档。':'项目已恢复。','success');
     };
     showDialog(dialog);
   }
@@ -1529,8 +1572,8 @@
     const data=state.usage;
     const refresh=$('.av-usage-refresh');
     if(refresh)refresh.disabled=!data||data.status==='loading';
-    if(!data||data.status==='loading') { host.innerHTML=`<div class="av-usage-state"><span class="av-usage-loader" aria-hidden="true"></span><p>正在读取本机用量记录…</p></div>`;return; }
-    if(data.status!=='ready') { host.innerHTML=`<section class="av-usage-state av-usage-empty"><span class="av-usage-empty-icon">${icon('usage',24)}</span><h2>${escapeHtml(data.title)}</h2><p>${escapeHtml(data.message)}</p></section>`;return; }
+    if(!data||data.status==='loading') { host.innerHTML=stateMessage('loading','正在读取本机用量记录…');return; }
+    if(data.status!=='ready') {host.innerHTML=stateMessage(data.status==='error'?'error':'usage',data.title,data.message);return;}
     const totals=data.totals, week=data.week, days=Object.keys(data.daily).filter(day=>data.daily[day].input+data.daily[day].output+data.daily[day].tasks>0).length;
     const terminal=data.tasks.filter(task=>['completed','failed','interrupted','cancelled'].includes(task.statusKey)), done=terminal.filter(task=>task.statusKey==='completed').length;
     const completion=terminal.length?Math.round(done/terminal.length*100)+'%':'—';
@@ -1570,7 +1613,7 @@
       const week={rows:trend,input:trend.reduce((sum,row)=>sum+row.input,0),output:trend.reduce((sum,row)=>sum+row.output,0),tasks:trend.reduce((sum,row)=>sum+(daily[row.date]?.tasks||0),0)};
       if(![totals.input,totals.output,totals.tasks,week.input,week.output,week.tasks].every(validCount)) throw Error('用量统计超出安全范围');
       finish({status:'ready',totals,week,daily,tasks:cleanTasks});
-    } catch(error) { finish({status:'unavailable',title:'无法读取用量记录',message:error.message||'本机用量暂不可用。'}); }
+    } catch(error) { finish({status:'error',title:'无法读取用量记录',message:error.message||'本机用量暂不可用。'}); }
   }
 
   function configFields(math) {
@@ -1616,12 +1659,13 @@
       e.preventDefault();
       const data=Object.fromEntries(new FormData(form));
       const patch=math?{...data,model:data.model.trim(),team:data.team.trim(),envCheck:!!data.envCheck,autoOpen:!!data.autoOpen}:data;
-      if(!updateMeta(project,patch))return;
+      if(!updateMeta(project,patch,form))return;
       state.source=data.source;
       let synced=true;
       if(math) {
         state.projectPreferences={lang:data.lang,team:patch.team,group:data.group};
         e.submitter.disabled=true;
+        e.submitter.innerHTML='<span class="av-loading" role="status">正在同步…</span>';
         synced=await persistProjectPreferences(project.path,state.projectPreferences);
       }
       if(!dialog.contains(form))return;
@@ -1660,7 +1704,7 @@
           <label><input type="radio" name="initialMode" value="discussion" ${d.initialMode==='discussion'?'checked':''}> 只读讨论，不修改文件</label></div></details>
       </div></div>
       <footer class="av-form-foot av-save-bar">
-        <div><span id="avDraftStatus" role="status">${state.working?'正在保存项目并导入资料…':desktop?'保存项目不会启动求解':'求解需要 Windows 桌面版'}</span></div>
+        <div><span id="avDraftStatus" role="status" class="${state.working?'av-loading':''}">${state.working?'正在保存项目并导入资料…':desktop?'保存项目不会启动求解':'求解需要 Windows 桌面版'}</span></div>
         <div><button class="av-text-btn" data-action="save-local">保存草稿</button>
           <button class="av-primary" data-action="save-draft">${desktop?'保存项目':'保存到工作台'}</button>
           ${desktop?`<button class="av-ghost" data-action="start" ${state.busy?'disabled':''}>检查并运行</button>`:''}</div>
@@ -1738,9 +1782,9 @@
     dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">更改文件显示名</h2>
       <label>本机显示名称<input name="alias" maxlength="100" value="${escapeHtml(name)}" autofocus></label>
       <p>文件路径保持不变，留空恢复原名。</p>
-      <footer><button value="save" class="av-primary">保存名称</button><button value="cancel" class="av-ghost">取消</button></footer></form>`;
+      <p role="alert"></p><footer><button value="save" class="av-primary">保存名称</button><button value="cancel" class="av-ghost">取消</button></footer></form>`;
     dialog.querySelector('form').onsubmit=e=>{
-      if(e.submitter?.value==='save')save(e.target.elements.alias.value.trim());
+      if(e.submitter?.value==='save'&&save(e.target.elements.alias.value.trim(),e.target)===false)e.preventDefault();
     };
     showDialog(dialog);
   }
@@ -1759,7 +1803,7 @@
         input.value=(input.value?input.value+'\n\n':'')+'请检查项目文件：'+relative+'\n';
         input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();
       },
-      renameFile,update:patch=>updateMeta(project,patch),
+      renameFile,update:(patch,form)=>updateMeta(project,patch,form),stateMessage,loading:state.awaitingRunSnapshot,readError:state.readError,
       confirmed:()=>{state.teamReviewCleared=true;},notice,esc:escapeHtml,icon
     });
   }
@@ -1810,10 +1854,38 @@
   function notice(message,tone='info'){
     let host=document.querySelector('.av-notices');
     if(!host){host=document.createElement('div');host.className='av-notices';document.body.appendChild(host);}
-    host.setAttribute('role',tone==='error'?'alert':'status');
-    host.innerHTML=`<div class="av-notice ${escapeHtml(tone)}">${escapeHtml(message)}</div>`;
-    motion.enter(host.firstElementChild,'translateY(10px)',165);
-    clearTimeout(state.noticeTimer);state.noticeTimer=setTimeout(()=>host.remove(),4200);
+    const items=Array.from(host.querySelectorAll('.av-notice:not(.leaving)'));
+    const duplicate=items.find(item=>item.classList.contains(tone)&&item.querySelector('span').textContent===message);
+    if(duplicate)return duplicate.resume();
+    if(items.length>=3){
+      const oldest=items.find(item=>!item.classList.contains('error'));
+      if(!oldest&&tone!=='error')return;
+      (oldest||items[0]).remove();
+    }
+    const item=document.createElement('div');
+    item.className='av-notice '+tone;
+    item.innerHTML=`${icon(tone,18)}<span role="${tone==='error'?'alert':'status'}">${escapeHtml(message)}</span>
+      <button class="av-icon" type="button" aria-label="关闭提示">${icon('close',15)}</button>`;
+    let timer;
+    const pause=()=>clearTimeout(timer);
+    const dismiss=()=>{
+      pause();
+      item.classList.add('leaving');
+      const fade=item.getAnimations().find(a=>a.transitionProperty==='opacity');
+      if(fade)fade.finished.then(()=>item.remove(),()=>item.remove());
+      else item.remove();
+    };
+    item.resume=()=>{
+      pause();
+      if(item.isConnected&&!item.matches(':hover,:focus-within,.leaving'))timer=setTimeout(dismiss,({success:3200,warning:6500,error:9000})[tone]||4200);
+    };
+    item.onpointerenter=pause;
+    item.onpointerleave=item.resume;
+    const close=item.querySelector('button');
+    close.onclick=dismiss;close.onfocus=pause;close.onblur=item.resume;
+    host.appendChild(item);
+    motion.enter(item,'translateY(6px)',175);
+    item.resume();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => queueMicrotask(mount), { once: true });
@@ -1839,7 +1911,7 @@
     state.inlineInspector?.dispose();state.inlineInspector=null;
     main.dataset.path=state.active.path;main.dataset.viewTab=state.tab;
     main.innerHTML=`<header class="av-chat-head"><div><h1 title="${escapeHtml(state.active.name)}">${escapeHtml(state.active.name)}</h1>
-      <span class="av-status ${status.cls}" role="status"><i></i>${status.label}</span></div>
+      <span class="av-status ${status.cls}" role="status">${state.awaitingRunSnapshot?'<span class="av-loading"></span>':'<i></i>'}${status.label}</span></div>
       <div class="av-project-actions">
         ${desktop?`<button class="av-ghost" data-action="open-folder">${icon('folder',16)}工作目录</button>`:''}
         <button class="av-ghost" data-action="editor" ${state.busy?'disabled':''}>${icon('file',16)}论文编辑</button>

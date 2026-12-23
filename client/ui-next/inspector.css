@@ -25,7 +25,7 @@
 .av-inspector-ui .av-i-tabs button.active { color:var(--av-i-blue); font-weight:600; }
 .av-inspector-ui .av-i-tabs button.active::after { content:""; position:absolute; bottom:-1px; left:10px; right:10px; height:2px; background:var(--av-i-blue); }
 .av-inspector-ui .av-i-content { flex:1; min-height:0; overflow:auto; padding:12px; }
-.av-inspector-ui .av-i-hint, .av-inspector-ui .av-i-empty { color:var(--av-i-muted); font-size:calc(13px * var(--av-font-scale,1)); }
+.av-inspector-ui .av-i-hint { color:var(--av-i-muted); font-size:calc(13px * var(--av-font-scale,1)); }
 .av-inspector-ui .av-i-file { display:flex; align-items:center; width:100%; gap:9px; min-height:52px; padding:7px 8px; border:0; border-radius:8px; color:var(--av-i-text); background:transparent; text-align:left; cursor:pointer; }
 .av-inspector-ui .av-i-file:hover, .av-inspector-ui .av-i-file.selected { background:var(--av-i-soft); }
 .av-inspector-ui .av-i-file-name { display:grid; min-width:0; flex:1; }

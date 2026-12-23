@@ -29,12 +29,12 @@
   @media(max-width:960px) { main { grid-template-columns:1fr } }
 </style>
 <header><h1><img src="../../client/ui-next/mark-v2-convergence.svg?v=12" alt="">Averis · 界面对比</h1>
-  <a href="../../client/index.html?v=5.1.0-r15">打开浏览器工作台 ↗</a></header>
+  <a href="../../client/index.html?v=5.1.0-r16">打开浏览器工作台 ↗</a></header>
 <p>Chrome 同一视口 1366 × 768。桌面功能使用隔离测试项目，未连接模型。点击截图查看原图。</p>
 <details id="motion">
-  <summary>查看表单与工作台动效 · 28 秒</summary>
-  <video controls playsinline preload="none" poster="after/drawer.png?v=15" src="motion.mp4?v=15" aria-label="弹窗开合、下拉选择、键入队伍号、切换开关和深色主题"></video>
-  <p>从「配置参数」打开弹窗，选择组别、填写队伍号、切换开关，再查看深色主题下的菜单。演示取自 Chrome 隔离项目，1280 × 720，60 帧/秒。<a href="motion.mp4?v=15">单独打开视频</a></p>
+  <summary>查看加载、重试与保存反馈 · 17 秒</summary>
+  <video controls playsinline preload="none" poster="feedback/final-readerror.png" src="motion.mp4?v=16" aria-label="清除项目筛选、等待文件预览、重新读取文件、保留显示名并重试保存"></video>
+  <p>搜索无结果时清除筛选，预览失败时重新读取，保存失败时保留输入并重试。Chrome 隔离项目模拟读取延迟与写入失败，图表使用测试 CSV。1280 × 720，60 帧/秒。<a href="motion.mp4?v=16">单独打开视频</a></p>
 </details>
 <nav aria-label="截图选择">
   <label>页面 <select id="page"></select></label>
@@ -49,6 +49,8 @@
   <figure id="after"><figcaption>改造后 <small>5.1 · 中性灰阶与动效</small></figcaption><a><img alt=""></a></figure>
 </main>
 <aside><b>新增场景</b>
+  <a href="feedback/final-loading.png">读取项目</a><a href="feedback/final-query.png">搜索无结果</a>
+  <a href="feedback/final-readerror.png">重新读取</a><a href="feedback/final-saveerror.png">保留输入</a><a href="feedback/final-saved.png">重试成功</a>
   <a href="after/projects.png?v=13">已有项目</a><a href="after/survey.png?v=13">团队审核</a>
   <a href="after/missing.png?v=13">缺少材料</a><a href="after/chart.png?v=13">测试 CSV 与误差</a>
   <a href="after/inspector.png?v=13">侧边查资料</a><a href="after/ed-settings.png?v=13">论文偏好</a>

@@ -345,7 +345,8 @@ async function preview({p,act,click,txt,desktop}){
   await click(main+'[data-tab=materials]');
   await click('[data-file$=".csv"]');
   assert.match(await txt('[data-preview]'),/重新选择/);
-  await drop('data','points.csv','id,Y\n1,3\n2,5');
+  const [picker]=await Promise.all([p.waitForEvent('filechooser'),click('[data-preview] [data-action=attach-active]')]);
+  await picker.setFiles({name:'points.csv',mimeType:'text/csv',buffer:Buffer.from('id,Y\n1,3\n2,5')});
   await click('[data-file$=".csv"]');await p.waitForSelector('[data-preview] table');
   assert.equal(await p.locator('[data-file]').count(),2);
   assert.match(await txt(),/观测点/);
@@ -540,6 +541,7 @@ async function controls({p,act,click,txt,desktop}) {
   assert.match(await txt(),/50%/);
   await p.evaluate(()=>{qa.stats=electronAPI.getUsageStats;electronAPI.getUsageStats=async()=>({success:false,error:'测试读取失败'})});
   await act('refresh-usage');await p.waitForSelector('#avUsageContent :text("测试读取失败")');
+  assert(await p.isVisible('#avUsageContent [role=alert]'));
   assert.equal(await p.locator('[data-action=refresh-usage]').count(),1);
   await p.evaluate(()=>{electronAPI.getUsageStats=async()=>({...await qa.stats(),tasks:[]})});
   await act('refresh-usage');await p.waitForSelector('.av-usage-metric');
@@ -634,6 +636,36 @@ async function design({p,act,click,desktop}) {
   await sample('home');
   await p.addInitScript(fixture,true);
   await p.goto(url);await p.waitForSelector('.av-continue');await sample('projects');
+  await p.evaluate(()=>{
+    qa.list=electronAPI.listWorkspaceTasks;
+    electronAPI.listWorkspaceTasks=()=>new Promise(resolve=>{qa.failList=()=>resolve({success:false,error:'目录不可用'});});
+  });
+  await act('reload-projects');
+  assert(await p.isVisible('.av-continue')&&await p.isDisabled('[data-action=reload-projects]'));
+  await p.evaluate(()=>{electronAPI.listWorkspaceTasks=qa.list;qa.failList();});
+  await p.waitForSelector('.av-state[role=alert]');
+  assert(await p.isVisible('.av-continue'));await click('.av-state [data-action=reload-projects]');
+  await p.fill('#avSearch','找不到的项目');await sample('empty projects');
+  await click('.av-list [data-action=clear-project-filters]');
+  assert.equal(await p.inputValue('#avSearch'),'');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'avSearch');
+  await click('.av-list [data-manage]');await p.fill('#avDialog [name=alias]','保留这个输入');
+  await p.evaluate(()=>{qa.store=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw Error('storage unavailable');};});
+  await click('#avDialog [value=save]');
+  assert(await p.isVisible('#avDialog[open] [role=alert]'));
+  assert.equal(await p.inputValue('#avDialog [name=alias]'),'保留这个输入');
+  assert.equal(await p.locator('.av-notice.success').count(),0);await sample('inline error');
+  await p.evaluate(()=>{Storage.prototype.setItem=qa.store;});
+  await click('#avDialog [value=save]');
+  assert.equal(await p.locator('.av-list [data-project]').first().innerText(),'保留这个输入');
+  await p.evaluate(()=>{
+    const {notice}=AverisNextWorkbench;
+    notice('后续操作失败','error');notice('后续操作失败','error');notice('请检查','warning');
+  });
+  assert.equal(await p.locator('.av-notice').count(),3);await sample('notices');
+  assert.equal(await p.locator('.av-notice [role=alert]').innerText(),'后续操作失败');
+  for(const tone of ['error','success','warning'])await click('.av-notice.'+tone+' button');
+  assert.equal(await p.locator('.av-notice').count(),0);
   await act('new');await sample('new');
   await act('save-draft');
   const title=p.locator('#avMain [name=title]');
@@ -664,6 +696,50 @@ async function design({p,act,click,desktop}) {
   await sample('solve');await act('solve-config');await sample('config');
   await p.keyboard.press('Escape');await act('panel');await sample('panel');
   await p.keyboard.press('Escape');
+  await p.evaluate(()=>{
+    qa.read=electronAPI.readFileContent;
+    electronAPI.readFileContent=()=>new Promise(resolve=>{qa.failRead=()=>resolve({success:false,error:'文件暂时不可用'});});
+  });
+  await click('.av-project-tabs [data-tab=materials]');
+  const loading=p.locator('[data-preview] .av-state.loading');
+  assert(await loading.isVisible());
+  assert.equal(await loading.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+  await p.emulateMedia({reducedMotion:'no-preference'});
+  assert(await loading.evaluate(el=>el.getAnimations({subtree:true}).some(a=>a.animationName==='av-spin')));
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await p.evaluate(()=>{electronAPI.readFileContent=qa.read;qa.failRead();});
+  await p.waitForSelector('[data-preview] [role=alert]');await sample('preview error');
+  await click('[data-act=retry-preview]');await p.waitForSelector('[data-preview] pre');
+  await p.fill('[data-filter]','找不到的文件');await p.fill('[data-filter]','交通量');
+  assert.equal(await p.locator('[data-act=clear-filter]').count(),0);
+  await p.fill('[data-filter]','找不到的文件');await click('[data-act=clear-filter]');
+  assert.equal(await p.inputValue('[data-filter]'),'');
+  await click('[data-act=rename]');await p.fill('#avDialog [name=alias]','赛题原文');
+  await p.evaluate(()=>{Storage.prototype.setItem=()=>{throw Error('storage unavailable');};});
+  await click('#avDialog [value=save]');
+  assert(await p.isVisible('#avDialog[open] [role=alert]'));
+  assert.equal(await p.inputValue('#avDialog [name=alias]'),'赛题原文');
+  await p.evaluate(()=>{Storage.prototype.setItem=qa.store;});
+  await click('#avDialog [value=save]');
+  assert.match(await p.innerText('.av-i-file.selected'),/赛题原文/);
+  await click('.av-notice.success button');
+  await p.evaluate(()=>{
+    qa.work=electronAPI.averisWorkbench;
+    electronAPI.averisWorkbench=(action,params)=>action==='projectBackup'
+      ?new Promise(resolve=>{qa.cancelBackup=()=>resolve({success:false,cancelled:true});})
+      :qa.work(action,params);
+  });
+  await click('[data-act=backup]');
+  assert(await p.isDisabled('[data-act=backup]')&&await p.isVisible('[data-act=backup] .av-loading'));
+  await p.evaluate(()=>{qa.cancelBackup();electronAPI.averisWorkbench=qa.work;});
+  assert(await p.isEnabled('[data-act=backup]'));
+  assert.equal(await p.locator('.av-notice').count(),0);
+  await p.evaluate(()=>{electronAPI.averisListRevisions=async()=>({success:false,error:'暂时无法读取历史'});});
+  await click('.av-project-tabs [data-tab=versions]');
+  await p.waitForSelector('[data-act=load-versions]');
+  assert.match(await p.innerText('.av-state[role=alert]'),/暂时无法读取历史/);
+  await p.evaluate(()=>{electronAPI.averisListRevisions=async()=>({success:true,revisions:[]});});
+  await click('[data-act=load-versions]');await p.waitForSelector('.av-state :text("暂无版本记录")');
   for(const tab of ['materials','conversation','results','versions']){
     await click('.av-project-tabs [data-tab='+tab+']');await sample(tab);
   }

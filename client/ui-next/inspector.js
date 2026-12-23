@@ -30,7 +30,7 @@
   }
   function mount(host, ctx) {
     if (!host || !ctx) return () => {};
-    let disposed=false, epoch=0, revisionId='', revisions=[], diff=null;
+    let disposed=false, epoch=0, revisionId='', revisions=[], diff=null, versionsLoading=false, versionsError='';
     const view=ctx.view||{};
     let {selected='',filter='',group=''}=view;
     const project=ctx.project, fileInfo=rel=>project.fileInfo?.[rel]||{};
@@ -71,8 +71,16 @@
           <span class="av-ext">${esc(f.name.includes('.')?f.name.split('.').pop().slice(0,5).toUpperCase():'文件')}</span>
           <span class="av-i-file-name"><strong>${esc(info.alias||f.name)}</strong><small>${category(f,input)} · ${esc(f.relative)}</small></span>
           <span class="av-i-file-size">${bytes(f.size)}</span></button>`;
-      }).join('')}</div>`:`<p class="av-i-empty">${filter||group?'没有匹配的文件。':input?'暂无资料，请添加题目和附件。':'暂未发现成果。运行后刷新，或打开自己的数据表检查。'}</p>`;
-      const previewBox=`<div class="av-i-preview" data-preview>${selected?'正在加载预览…':'<p class="av-i-empty">选择文件查看内容</p>'}</div>`;
+      }).join('')}</div>`:'';
+      const empty=()=>{
+        if(ctx.loading)return ctx.stateMessage('loading',input?'正在读取资料…':'正在读取成果…');
+        if(ctx.readError)return ctx.inline?'':ctx.stateMessage('error','无法读取项目文件',ctx.readError);
+        if(files.length)return ctx.stateMessage('file','选择文件查看内容');
+        if(filter||group)return ctx.stateMessage('search','没有匹配的文件','更换关键词或查看全部类别。','<button class="av-ghost" data-act="clear-filter">清除筛选</button>');
+        return input?ctx.stateMessage('folder','暂无资料','拖入题目或附件，也可以点击上方按钮选择文件。')
+          :ctx.stateMessage('chart','暂未发现成果',ctx.desktop?'运行后刷新此页，或先查看本地数据表。':'可直接查看本地数据表。项目求解需要桌面版。');
+      };
+      const previewBox=`<div class="av-i-preview" data-preview>${selected?'':empty()}</div>`;
       const uploads=input?`<div class="av-drop-row">
         <button class="av-drop" data-dropzone="problem" data-kind="problem" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}添加题目 <small>或拖入</small></button>
         <button class="av-drop" data-dropzone="data" data-kind="data" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}添加附件 <small>或拖入</small></button></div>`:'';
@@ -89,7 +97,7 @@
       host.innerHTML=`<header class="av-i-head"><div><h2>${title}</h2><p title="${esc(project.path)}">${esc(ctx.desktop?project.path:'浏览器预览 · 文件仅本次有效')}</p></div>
         <div class="av-i-actions">${tools}${ctx.inline?'':'<button class="av-i-icon" data-act="close" aria-label="关闭检查器">×</button>'}</div></header>
         ${ctx.inline?'':`<nav class="av-i-tabs">${[['results','成果'],['materials','资料'],['versions','版本']].map(([key,label])=>`<button data-tab="${key}" aria-current="${ctx.tab===key?'page':'false'}" class="${ctx.tab===key?'active':''}">${label}</button>`).join('')}</nav>`}
-        <section class="av-i-content">${ctx.tab==='versions'?(ctx.desktop?renderVersions(run):'<p class="av-i-empty">桌面版可比较文件快照和恢复历史版本。</p>'):`
+        <section class="av-i-content">${ctx.tab==='versions'?(ctx.desktop?renderVersions(run):ctx.stateMessage('desktop','请在桌面版查看版本','可比较文件快照和恢复历史版本。')):`
         ${uploads}${approvalUI}
         ${input&&project.brief?`<details class="av-brief"><summary>查看已保存的题面与目标</summary><pre>${esc(project.brief)}</pre></details>`:''}
         <div class="av-file-space"><div><div class="av-file-filter">
@@ -103,7 +111,9 @@
       if (selected && ctx.tab !== 'versions') loadPreview(selected, ++epoch);
     }
     function renderVersions(run) {
-      return `<div class="av-i-version-head"><p>快照版本 · 恢复时会先自动保存当前版本</p><button class="av-i-btn" data-act="load-versions" ${run ? 'disabled' : ''}>加载版本</button></div>${revisionId && diff ? `<section class="av-i-diff"><h3>版本差异</h3>${['added','modified','deleted'].map((k,i)=>`<p><b>${['新增','修改','删除'][i]} ${diff[k]?.length || 0}</b></p>${(diff[k] || []).slice(0,30).map(x=>`<code>${esc(x)}</code>`).join('')}`).join('')}<button class="av-i-btn danger" data-act="restore" ${run ? 'disabled' : ''}>恢复此版本</button></section>` : ''}${revisions.length ? `<div class="av-i-revisions">${revisions.map(r=>`<article class="av-i-revision ${revisionId === r.id ? 'selected' : ''}"><button data-revision="${esc(r.id)}"><strong>${esc(new Date(r.createdAt).toLocaleString())}</strong><small>${esc(r.reason || '自动快照')} · ${r.fileCount || 0} 个文件 · ${bytes(r.totalBytes || 0)}</small></button><button class="av-i-btn" data-diff="${esc(r.id)}">比较</button></article>`).join('')}</div>` : '<div class="av-i-empty">尚未加载或没有版本记录</div>'}`;
+      if(versionsLoading)return ctx.stateMessage('loading','正在读取版本记录…');
+      if(versionsError)return ctx.stateMessage('error','版本读取失败',versionsError,'<button class="av-ghost" data-act="load-versions">重新读取</button>');
+      return `<div class="av-i-version-head"><p>快照版本 · 恢复时会先自动保存当前版本</p><button class="av-i-btn" data-act="load-versions" ${run ? 'disabled' : ''}>加载版本</button></div>${revisionId && diff ? `<section class="av-i-diff"><h3>版本差异</h3>${['added','modified','deleted'].map((k,i)=>`<p><b>${['新增','修改','删除'][i]} ${diff[k]?.length || 0}</b></p>${(diff[k] || []).slice(0,30).map(x=>`<code>${esc(x)}</code>`).join('')}`).join('')}<button class="av-i-btn danger" data-act="restore" ${run ? 'disabled' : ''}>恢复此版本</button></section>` : ''}${revisions.length ? `<div class="av-i-revisions">${revisions.map(r=>`<article class="av-i-revision ${revisionId === r.id ? 'selected' : ''}"><button data-revision="${esc(r.id)}"><strong>${esc(new Date(r.createdAt).toLocaleString())}</strong><small>${esc(r.reason || '自动快照')} · ${r.fileCount || 0} 个文件 · ${bytes(r.totalBytes || 0)}</small></button><button class="av-i-btn" data-diff="${esc(r.id)}">比较</button></article>`).join('')}</div>` : ctx.stateMessage('file',run?'任务运行中':'暂无版本记录',run?'任务结束后可查看版本。':'创建快照后，可在这里比较文件变化。')}`;
     }
     function fullPath(relative) { return String(ctx.project?.path || '').replace(/[\\/]+$/, '') + '/' + relative; }
     async function loadPreview(relative, token) {
@@ -116,7 +126,7 @@
         <button class="av-i-btn" data-act="reference">引用</button>
         <button class="av-i-btn" data-act="rename">修改显示名</button><button class="av-i-btn" data-act="hide" title="仅更改列表显示，保留原始文件">${fileInfo(relative).hidden?'恢复':'移出'}</button></header>`;
       const ready=()=>!disposed && token===epoch;
-      box.innerHTML=header+'<p class="av-i-hint">正在读取…</p>';
+      box.innerHTML=header+ctx.stateMessage('loading','正在读取文件…');
       try {
         if (TEXT.test(ext)) {
           if (!api.readFileContent) throw Error('文本预览接口不可用');
@@ -125,6 +135,7 @@
           if (!r?.success) throw Error(r?.error || '读取失败');
           const content = String(r.text || '');
           const shown = content.slice(0, MAX_TEXT);
+          if(!shown){box.innerHTML=header+ctx.stateMessage('file','此文件为空','文件读取成功，暂时没有可显示的文字。');return;}
           const truncated = !!r.truncated || content.length > MAX_TEXT;
           box.innerHTML=header+'<div data-data></div>';
           if(truncated||!root.AverisResults?.show(box.querySelector('[data-data]'),relative,shown,project.path,say)) {
@@ -165,14 +176,26 @@
         } else if(PDF.test(ext)&&ctx.desktop) {
           box.innerHTML=header+`<div class="av-i-pdf"><p>PDF 只读，编辑论文请打开源文件。</p><button class="av-i-btn" data-action="editor" data-pdf-file="${esc(relative)}">在编辑器预览</button></div>`;
         } else {
-          box.innerHTML=header+'<p class="av-i-empty">此格式没有内嵌预览，请使用本机应用查看。</p>';
+          box.innerHTML=header+ctx.stateMessage('file','暂不支持此格式的预览','可使用本机应用打开原文件。');
         }
-      } catch(e){if(ready())box.innerHTML=header+`<p class="av-i-error" role="alert">${esc(e.message||'预览失败')}</p>`;}
+      } catch(e){
+        if(!ready())return;
+        const action=!ctx.desktop&&e.name==='NotFoundError'
+          ?`<button class="av-ghost" data-action="attach-active" data-kind="${relative.startsWith('题目/')?'problem':'data'}">重新选择</button>`
+          :'<button class="av-ghost" data-act="retry-preview">重新读取</button>';
+        box.innerHTML=header+ctx.stateMessage('error','无法预览文件',e.message,action);
+      }
     }
     async function listVersions() {
       const path = ctx.project?.path; if (!path) return say('当前项目没有本机路径', 'error');
-      try { const r = await api.averisListRevisions(path); if (disposed) return; if(!r?.success&&!r?.revisions)throw Error(r?.error||'未返回版本'); revisions = r.revisions || []; revisionId = ''; diff = null; render(); }
-      catch (e) { say('版本读取失败：' + e.message, 'error'); }
+      if(versionsLoading)return;
+      versionsLoading=true;versionsError='';render();
+      try {
+        const r=await api.averisListRevisions(path);
+        if(r?.success===false||!Array.isArray(r?.revisions))throw Error(r?.error||'未返回版本记录');
+        revisions=r.revisions;revisionId='';diff=null;
+      } catch(e) {versionsError=e.message||'无法读取版本记录';}
+      finally {versionsLoading=false;if(ctx.tab==='versions')render();}
     }
     async function compareVersion(id) {
       const token = ++epoch, path = ctx.project?.path;
@@ -188,14 +211,16 @@
       if (!window.confirm(`确认你已审阅这些材料并同意推进「${next[1]}」？\\n\\n${files.join('\\n')}`)) return;
       try {
         const r = await call('confirmStage', { path: project.path, stage: next[0], files });
-        chosen.clear(); ctx.snapshot = r; ctx.confirmed?.(); await ctx.refresh?.(); if (!disposed) { render(); say('材料确认已记录；材料变化后会提示复核。'); }
+        chosen.clear(); ctx.snapshot = r; ctx.confirmed?.();
+        say('材料确认已记录，材料变化后会提示复核。','success');
+        await ctx.refresh?.(); render();
       } catch (e) { say('材料确认失败：' + e.message, 'error'); }
     }
     async function restore() {
       if (ctx.busy) return say('运行或收尾期间不能恢复版本', 'error');
       const id = revisionId, path = ctx.project?.path; if (!id || !path) return;
       if(!window.confirm('恢复此版本会改变项目文件。请核对差异并确认继续。'))return;
-      try { const r = await api.averisRestoreRevision(path, id); if (!r?.success) { if (!r?.cancelled) throw Error(r?.error || '恢复失败'); return; } say('版本已恢复；恢复前安全快照：' + (r.safetyRevision?.id || '已创建')); revisionId = ''; diff = null; await ctx.refresh?.(); }
+      try { const r = await api.averisRestoreRevision(path, id); if (!r?.success) { if (!r?.cancelled&&!r?.canceled) throw Error(r?.error || '恢复失败'); return; } say('版本已恢复。恢复前安全快照：' + (r.safetyRevision?.id || '已创建'),'success'); revisionId = ''; diff = null; await ctx.refresh?.(); }
       catch (e) { say('恢复失败：' + e.message, 'error'); }
     }
     host.addEventListener('click', onClick);
@@ -225,7 +250,7 @@
         const previous=root.AverisMotion.tabRect(tab.parentElement);
         ctx.tab=tab.dataset.tab;ctx.changeTab?.(ctx.tab);selected='';group='';filter='';chosen.clear();
         render(previous);
-        if(ctx.tab==='versions'&&ctx.desktop&&!revisions.length)listVersions();
+        if(ctx.tab==='versions'&&ctx.desktop&&!ctx.busy&&!revisions.length)listVersions();
         return;
       }
       const approval = e.target.closest('[data-approval-file]'); if (approval) { const rel = approval.dataset.approvalFile; if (approval.checked) chosen.add(rel); else chosen.delete(rel); return; }
@@ -233,6 +258,8 @@
       const rev = e.target.closest('[data-revision],[data-diff]'); if (rev) { compareVersion(rev.dataset.revision || rev.dataset.diff); return; }
       const b = e.target.closest('[data-act]'); if (!b) return;
       switch (b.dataset.act) {
+        case 'clear-filter':filter=group='';render();host.querySelector('[data-filter]').focus();break;
+        case 'retry-preview':if(selected)loadPreview(selected,++epoch);break;
         case 'inspect-table':host.querySelector('[data-table-file]').click();break;
         case 'open':
           try {
@@ -243,27 +270,43 @@
         case 'hide':
         case 'rename': {
           const file=selected, info={...fileInfo(file)};
-          const save=()=>{
-            if(ctx.update({fileInfo:{...project.fileInfo,[file]:info}})&&!disposed){render();say('文件列表已更新。','success');}
+          const save=form=>{
+            if(!ctx.update({fileInfo:{...project.fileInfo,[file]:info}},form))return false;
+            if(!disposed){render();say(b.dataset.act==='rename'?'文件显示名已保存。':info.hidden?'文件已移出，原文件仍在项目内。':'文件已恢复显示。','success');}
+            return true;
           };
           if(b.dataset.act==='hide'){
             if(!info.hidden&&!confirm('从界面移出 “'+file+'”？原文件仍在项目内，求解器仍可读取。可在“已移出”类别恢复。'))break;
             info.hidden=!info.hidden;
             save();
           } else {
-            ctx.renameFile(info.alias||file.split('/').pop(),alias=>{info.alias=alias;save();});
+            ctx.renameFile(info.alias||file.split('/').pop(),(alias,form)=>{info.alias=alias;return save(form);});
           }
           break;
         }
         case 'close': ctx.close?.(); break;
-        case 'refresh': await ctx.refresh?.(); render(); break;
+        case 'refresh':
+          b.disabled=true;b.innerHTML='<span class="av-loading" role="status">刷新中…</span>';
+          await ctx.refresh?.();render();break;
         case 'editor': ctx.editor?.(); break;
         case 'load-versions': await listVersions(); break;
         case 'restore': await restore(); break;
         case 'confirm-stage': await confirmStage(); break;
         case 'reference': if (selected) ctx.reference?.(selected, null); break;
-        case 'backup': try { const r = await call('projectBackup', { path: ctx.project?.path }); if (!r.canceled) say(r.success ? '完整备份已保存：' + r.path : '备份失败：' + r.error, r.success ? 'info' : 'error'); } catch (e) { say('备份失败：' + e.message, 'error'); } break;
-        case 'download': if (api.downloadProject) { try { const r = await api.downloadProject(ctx.project?.path); if(r?.canceled||r?.cancelled)break;if(!r?.success)throw Error(r?.error||'下载失败'); say('成果 ZIP 已生成'); } catch (e) { say('下载失败：' + e.message, 'error'); } } else say('下载接口不可用', 'error'); break;
+        case 'backup':
+        case 'download': {
+          const backup=b.dataset.act==='backup',label=b.textContent;
+          if(!backup&&!api.downloadProject)return say('下载接口不可用','error');
+          b.disabled=true;b.innerHTML=`<span class="av-loading" role="status">${backup?'备份中':'打包中'}…</span>`;
+          try {
+            const r=backup?await api.averisWorkbench('projectBackup',{path:project.path}):await api.downloadProject(project.path);
+            if(r?.canceled||r?.cancelled)break;
+            if(!r?.success)throw Error(r?.error||'请检查保存位置后重试');
+            say((backup?'完整备份已保存':'成果 ZIP 已生成')+(r.path?'：'+r.path:'。'),'success');
+          } catch(e){say(label+'失败：'+e.message,'error');}
+          finally {b.disabled=false;b.textContent=label;}
+          break;
+        }
       }
     }
     function sync(snapshot) { if (snapshot) ctx.snapshot = snapshot; render(); }

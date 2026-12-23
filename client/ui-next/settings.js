@@ -163,7 +163,7 @@
         if (typeof api.averisApiProbe !== 'function') throw Error('浏览器预览不可拉取模型目录：缺少 Averis 桌面端安全 API 通道。');
         const c = config(false); id = ++fetchGeneration; activeFetch = id;
         const scope = scopeFor(c), auth = authRevision;
-        syncButtons(); out.className = 'av-s-test'; out.textContent = '正在通过 GET /models 获取目录；不会运行模型推理…';
+        syncButtons(); out.className = 'av-s-test av-loading'; out.textContent = '正在通过 GET /models 获取目录，不会运行模型推理…';
         const r = await api.averisApiProbe({ mode: 'models', base: c.apiBase, key: c.apiKey, format: c.apiFormat, model: c.apiModel, useStoredConnection: c.useStoredConnection });
         if (disposed || id !== fetchGeneration || auth !== authRevision || scope !== scopeFor(config(false))) return;
         if (!r || r.success !== true) throw Error(friendlyProbeError(r && r.error || '模型目录获取失败'));
@@ -191,7 +191,7 @@
       try {
         if (typeof api.averisApiProbe !== 'function') throw Error('此环境不支持真实连接测试，请在 Averis 桌面端操作');
         const c = config(true); revision = editRevision; testing = true; tested = false; syncButtons();
-        out.className = 'av-s-test'; out.textContent = mode === 'cache' ? '正在发送两次相同测试提示词并读取缓存用量…' : '正在向服务商发送测试请求…';
+        out.className = 'av-s-test av-loading'; out.textContent = mode === 'cache' ? '正在发送两次相同测试提示词并读取缓存用量…' : '正在向服务商发送测试请求…';
         const r = await api.averisApiProbe({ mode, base: c.apiBase, key: c.apiKey, format: c.apiFormat, model: c.apiModel, useStoredConnection: c.useStoredConnection });
         if (disposed || revision !== editRevision) return;
         if (!r || r.success !== true) throw Error(friendlyProbeError(r && r.error || '服务商测试未通过'));
@@ -212,7 +212,7 @@
       let c;
       try { c = config(true); } catch (e) { tested = false; const out = host.querySelector('[data-result]'); if (out) { out.className = 'av-s-test error'; out.textContent = e.message || '连接配置无效'; } syncButtons(); return; }
       saving = true; tested = false; syncButtons();
-      const btn = host.querySelector('[data-action="save"]'); if (btn) btn.textContent = '正在安全保存…';
+      const btn = host.querySelector('[data-action="save"]'); if (btn) btn.innerHTML = '<span class="av-loading">正在安全保存…</span>';
       try {
         delete c.useStoredConnection;
         const r = await call('connectionSave', c);
@@ -222,7 +222,7 @@
         render();
       } catch (e) {
         if (disposed) return;
-        notice(e.message || '保存失败；原有连接未更改。', 'error'); const out = host.querySelector('[data-result]'); if (out) { out.className = 'av-s-test error'; out.textContent = e.message || '保存失败；原有连接未更改。'; }
+        const out = host.querySelector('[data-result]'); if (out) { out.className = 'av-s-test error'; out.textContent = e.message || '未能保存，请重新测试后再试。'; }
       } finally {
         saving = false;
         if (!disposed) { const saveButton = host.querySelector('[data-action="save"]'); if (saveButton) saveButton.textContent = '测试通过后保存'; syncButtons(); }

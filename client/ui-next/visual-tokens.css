@@ -383,14 +383,13 @@ body.av-next .av-primary { background:var(--av-blue); color:var(--av-on-accent);
 body.av-next :is(.av-primary,.av-s-primary):hover:enabled { filter:none;box-shadow:0 3px 10px color-mix(in srgb,var(--av-accent) 23%,transparent); }
 body.av-next .av-text-btn { display:inline-flex;align-items:center;gap:6px;font-size:var(--av-body-size);color:var(--av-link);border:0;background:none;padding:4px 0;min-height:30px;text-align:left;overflow-wrap:anywhere; }
 body.av-next .av-text-btn:hover { text-decoration:underline;text-underline-offset:3px; }
-body.av-next :is(.av-danger,.av-error,.av-i-error,#avFieldError,.av-status.failed,.av-status.error,.av-notice.error) { color:var(--av-red); }
-body.av-next :is(.av-status.finished,.av-notice.success) { color:var(--av-green); }
-body.av-next .av-notice.warning { color:var(--av-amber); }
+body.av-next :is(.av-danger,.av-error,#avFieldError,.av-status.failed,.av-status.error,.av-dialog [role=alert]) { color:var(--av-red); }
+body.av-next .av-status.finished { color:var(--av-green); }
 body.av-next .av-status:is(.team,.materials,.warning) { color:var(--av-amber); }
 body.av-next .av-status { font-size:var(--av-status-size);white-space:nowrap; }
 body.av-next .av-status i { background:currentColor;box-shadow:none; }
-body.av-next .av-notices { z-index:145;pointer-events:none;max-width:min(430px,95vw); }
-body.av-next .av-notice { background:var(--av-surface-raised);font-size:var(--av-body-size);overflow-wrap:anywhere; }
+body.av-next .av-notice .av-icon { min-width:28px;width:28px;height:28px;cursor:pointer; }
+body.av-next #edStatus.av-loading::before { background:transparent;margin:0; }
 /* The navigation stays dark in both themes. Keep its foreground tokens local. */
 body.av-next #avShell .av-sidebar {
   --av-text:#fff;--av-muted:#d4dce6;--av-faint:#adbacb;--av-border:#ffffff26;
@@ -420,6 +419,7 @@ body.av-next .av-projects { padding:4px 12px; }
 body.av-next .av-project-section { gap:4px; }
 body.av-next .av-project-section-label,body.av-next .av-side-group-label { padding:4px 10px;margin:0;font-size:var(--av-caption);font-weight:500; }
 body.av-next .av-empty-small { margin:0;padding:4px 10px;color:var(--av-muted); }
+body.av-next .av-sidebar .av-project-count { background:var(--av-surface-2);border:0;color:var(--av-text); }
 body.av-next .av-project-name { max-width:100%;color:#edf3ff; }
 body.av-next .av-project-status { max-width:none;color:var(--av-muted); }
 body.av-next .av-project-template { color:var(--av-faint); }
@@ -696,7 +696,6 @@ body.av-next[data-theme=dark] .av-monitor { background:var(--av-surface); }
 #avFilesMain .av-i-preview { margin-top:0;align-self:start; }
 .av-inspector-ui .av-i-preview header { flex-wrap:wrap;height:auto;justify-content:flex-end; }
 .av-inspector-ui .av-i-preview header strong { flex:auto;min-width:90px; }
-.av-inspector-ui .av-i-preview :is(.av-i-empty,.av-i-error,.av-i-hint) { padding:14px;overflow-wrap:anywhere; }
 .av-inspector-ui .av-i-file-name small { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 body.av-next .av-inspector-ui .av-i-btn { min-height:30px;padding:4px 9px;font-size:var(--av-caption); }
 .av-brief pre { white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto; }
@@ -844,8 +843,14 @@ body.av-next :is(.av-project-tabs,.av-chat-head) { box-shadow:none; }
   .av-model-button span { max-width:25vw; }
   .av-dialog .av-config-grid { grid-template-columns:minmax(0,1fr); }
 }
+@keyframes av-spin { to { transform:rotate(1turn); } }
+@keyframes av-appear { from { opacity:0;translate:0 3px; } }
 @media(prefers-reduced-motion:no-preference) {
   body.av-next:not([data-material=performance]) {
+    .av-loading::before { animation:av-spin .8s linear infinite; }
+    .av-state, .av-dialog [role=alert]:not(:empty) { animation:av-appear var(--av-pop) backwards; }
+    .av-state.loading { animation-delay:140ms; }
+    .av-notice.leaving { transition:opacity 130ms ease-out,translate 130ms ease-out; }
     .av-composer, .av-search, .av-list-row, .av-drop, input[role=switch] {
       transition:background-color var(--av-field-ease),border-color var(--av-field-ease),box-shadow var(--av-field-ease);
     }
