@@ -351,8 +351,14 @@
       if (e.target.closest?.('.av-settings-ui') || e.target.closest?.('.av-profile-page')) return;
       resizeComposerInput(e.target);
       if (!['title','material','goal','source','projectType','paperTemplate','group','lang','team','model','outDir','envCheck','autoOpen','initialMode'].includes(e.target.name)) return;
-      if (e.target.name === 'title') {state.draft.title = e.target.value; e.target.removeAttribute('aria-invalid'); $('#avFieldError').textContent='';}
-      if (e.target.name === 'material') {state.draft.material=e.target.value;e.target.removeAttribute('aria-invalid');$('#avFieldError').textContent='';}
+      if (e.target.name === 'title' || e.target.name === 'material') {
+        state.draft[e.target.name]=e.target.value;
+        if(e.target.hasAttribute('aria-invalid')){
+          e.target.removeAttribute('aria-invalid');
+          e.target.removeAttribute('aria-describedby');
+          $('#avFieldError').textContent='';
+        }
+      }
       if (e.target.name === 'goal') state.draft.goal = e.target.value;
       if (e.target.name === 'source') {
         state.draft.source = e.target.value;
@@ -371,7 +377,12 @@
     });
     root.addEventListener('change', e => {
       if (e.target.closest('dialog')) return;
-      if (e.target.dataset.listFilter) {state[e.target.dataset.listFilter] = e.target.value; renderDashboard(); return;}
+      if (e.target.dataset.listFilter) {
+        const filter=e.target.dataset.listFilter, focused=e.target.contains(document.activeElement);
+        state[filter]=e.target.value; renderDashboard();
+        if(focused) $('[data-list-filter="'+filter+'"]')?.focus({preventScroll:true});
+        return;
+      }
       if (e.target.id === 'avLogFilter') {state.logFilter = e.target.value; renderLog(); return;}
       if (e.target.dataset.fileKind) {
         const file = state.draft.files[Number(e.target.dataset.fileKind)];
@@ -424,7 +435,7 @@
       else if (state.view === 'home') attachToActiveProject(kind,files);
     });
     document.addEventListener('keydown', e => {
-      if (e.defaultPrevented || $('.av-body').inert || e.target.closest('dialog') ||
+      if (e.defaultPrevented || $('.av-body').inert || e.target.closest('dialog,option') ||
           (e.target!==document.body && !root.contains(e.target))) return;
       if (e.target.matches('.av-inspector-resizer') && ['ArrowLeft','ArrowRight'].includes(e.key)) {
         e.preventDefault(); resizePanel($('#avInspector').offsetWidth+(e.key==='ArrowLeft'?24:-24));
@@ -1063,8 +1074,12 @@
     const current=()=>state.draft===draftRef;
     const invalid=(name,msg)=>{
       const field=$('#avMain [name="'+name+'"]');
-      field.setAttribute('aria-invalid','true');field.focus();
-      $('#avFieldError').textContent=msg;
+      const error=$('#avFieldError');
+      field.closest('.av-field').querySelector('b').append(error);
+      error.textContent=msg;
+      field.setAttribute('aria-invalid','true');
+      field.setAttribute('aria-describedby',error.id);
+      field.focus();
     };
     if(!draft.title.trim())return invalid('title','请填写项目名称');
     if(runNow&&!draft.material.trim()&&!draft.files.some(f=>f.kind==='problem')&&!draft.preparedPath)return invalid('material','运行前请粘贴题目或添加题目文件');
@@ -1426,6 +1441,12 @@
     </div></div>`;
   }
 
+  function showDialog(dialog) {
+    dialog.insertAdjacentHTML('beforeend', `<button type="button" class="av-icon av-dismiss" aria-label="关闭" title="关闭 Esc">${icon('close',17)}</button>`);
+    dialog.lastElementChild.onclick=()=>dialog.close('cancel');
+    dialog.showModal();
+  }
+
   function manageProject(path) {
     const project=state.projects.find(item=>pathsEqual(item.path,path));
     if(!project)return;
@@ -1448,7 +1469,7 @@
       if(action!=='save'&&pathsEqual(state.active?.path,path)){state.active=null;state.generation++;state.snapshot=null;state.run=null;}
       render();notice('项目列表已更新。','success');
     };
-    dialog.showModal();
+    showDialog(dialog);
   }
   function renderProfile() {
     const profile=localProfile();
@@ -1610,7 +1631,7 @@
       if(synced)notice('项目参数已保存在本机，下次启动时使用。','success');
       else notice('参数已保存在此设备，项目偏好同步失败。下次启动会重试。','warning');
     };
-    dialog.showModal();
+    showDialog(dialog);
   }
 
   function renderNew() {
@@ -1627,7 +1648,7 @@
           <label class="av-type-option ${survey?'':'selected'}"><input type="radio" name="projectType" value="math" ${survey?'':'checked'}><span><strong>数学建模</strong><small>赛题、数据、求解与论文</small></span></label>
           <label class="av-type-option ${survey?'selected':''}"><input type="radio" name="projectType" value="survey" ${survey?'checked':''}><span><strong>正大杯 / 市场调查</strong><small>问卷、调研数据与团队审核</small></span></label>
         </div>
-        <label class="av-field"><b>项目名称 <small>必填</small></b><input name="title" required maxlength="100" placeholder="例如，${survey?'校园低碳消费调查':'城市交通流量预测'}" value="${escapeHtml(d.title)}"></label>
+        <label class="av-field"><b>项目名称 <small>必填</small><span role="alert" id="avFieldError"></span></b><input name="title" required maxlength="100" placeholder="例如，${survey?'校园低碳消费调查':'城市交通流量预测'}" value="${escapeHtml(d.title)}"></label>
         <label class="av-field"><b>${survey?'调研目标':'赛题与要求'} <small>运行前输入文字或添加题目文件</small></b>
           <textarea name="material" rows="3" placeholder="${survey?'描述调查对象、范围和规则':'粘贴题目，或写下需要解决的问题'}">${escapeHtml(d.material)}</textarea></label>
         <div class="av-drop-row">${dropButtons(survey,'attach')}</div>${files}
@@ -1639,7 +1660,7 @@
           <label><input type="radio" name="initialMode" value="discussion" ${d.initialMode==='discussion'?'checked':''}> 只读讨论，不修改文件</label></div></details>
       </div></div>
       <footer class="av-form-foot av-save-bar">
-        <div><span id="avDraftStatus" role="status">${state.working?'正在保存项目并导入资料…':desktop?'保存项目不会启动求解':'求解需要 Windows 桌面版'}</span><span role="alert" id="avFieldError"></span></div>
+        <div><span id="avDraftStatus" role="status">${state.working?'正在保存项目并导入资料…':desktop?'保存项目不会启动求解':'求解需要 Windows 桌面版'}</span></div>
         <div><button class="av-text-btn" data-action="save-local">保存草稿</button>
           <button class="av-primary" data-action="save-draft">${desktop?'保存项目':'保存到工作台'}</button>
           ${desktop?`<button class="av-ghost" data-action="start" ${state.busy?'disabled':''}>检查并运行</button>`:''}</div>
@@ -1721,7 +1742,7 @@
     dialog.querySelector('form').onsubmit=e=>{
       if(e.submitter?.value==='save')save(e.target.elements.alias.value.trim());
     };
-    dialog.showModal();
+    showDialog(dialog);
   }
 
   function mountFiles(host,inline) {

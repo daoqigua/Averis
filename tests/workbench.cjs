@@ -634,7 +634,22 @@ async function design({p,act,click,desktop}) {
   await sample('home');
   await p.addInitScript(fixture,true);
   await p.goto(url);await p.waitForSelector('.av-continue');await sample('projects');
-  await act('new');await sample('new');await act('cancel-new');
+  await act('new');await sample('new');
+  await act('save-draft');
+  const title=p.locator('#avMain [name=title]');
+  assert(await title.evaluate(el=>{
+    const error=document.getElementById(el.getAttribute('aria-describedby'));
+    return document.activeElement===el && el.closest('label').contains(error) && !!error.textContent;
+  }));
+  await title.fill('A');
+  assert.equal(await title.getAttribute('aria-invalid'),null);
+  await click('.av-new-page details summary');
+  await click('.av-new-page [name=group]');await p.keyboard.press('Escape');
+  assert.equal(await title.inputValue(),'A');
+  await p.keyboard.press('Escape');await p.waitForSelector('.av-continue');
+  await click('[data-list-filter=filter]');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter');
+  assert.equal(await p.evaluate(()=>document.activeElement.dataset.listFilter),'filter');
+  await p.selectOption('[data-list-filter=filter]','');
   await act('settings');await sample('appearance');
   const custom=await p.evaluate(()=>{
     const a=AverisAppearance, color={background:'#ffffff',foreground:'#767676',accent:'#78889c'};
@@ -656,6 +671,27 @@ async function design({p,act,click,desktop}) {
   assert.equal(await p.locator('#avMain').evaluate(el=>el.getAnimations().length),0);
   await p.emulateMedia({reducedMotion:'no-preference'});
   await p.fill('#avInput','任务说明');
+  await act('solve-config');await settle();
+  const group=p.locator('#avDialog [name=group]');
+  await group.click();await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter');
+  assert.equal(await group.inputValue(),'研究生组');
+  await group.click();await p.keyboard.press('Escape');
+  assert(await p.isVisible('#avDialog[open]'));
+  const toggle=p.locator('#avDialog [name=autoOpen]');
+  const initial=await toggle.isChecked();
+  await toggle.focus();await p.keyboard.press('Space');await settle();
+  assert.equal(await toggle.isChecked(),!initial);
+  assert.equal(await toggle.evaluate(el=>getComputedStyle(el,'::before').translate),initial?'none':'16px');
+  const closing=await p.evaluate(()=>{
+    const dialog=document.querySelector('#avDialog');
+    dialog.querySelector('.av-dismiss').click();
+    return [dialog.open,document.activeElement.dataset.action,dialog.getAnimations().some(a=>a.transitionProperty==='opacity')];
+  });
+  assert.deepEqual(closing,[false,'solve-config',true]);
+  await act('solve-config');await settle();
+  assert.equal(await toggle.isChecked(),initial);
+  assert.equal(await group.inputValue(),'本科组');
+  await p.keyboard.press('Escape');await settle();
   await click('.av-stages button:nth-of-type(2)');
   await p.setViewportSize({width:1024,height:720});await settle();
   const rail=await p.evaluate(()=>{
@@ -696,6 +732,9 @@ async function design({p,act,click,desktop}) {
   assert.equal(await p.inputValue('#avInput'),'任务说明');
   await p.emulateMedia({reducedMotion:'reduce'});
   await act('editor');await p.waitForSelector('#editorText');await sample('editor');
+  await click('#edSettingsBtn');await click('#edEngine');await p.keyboard.press('Escape');
+  assert(await p.isVisible('#edSettings'));
+  await p.keyboard.press('Escape');assert.equal(await p.evaluate(()=>document.activeElement.id),'edSettingsBtn');
   await click('#edBackToProject');await act('library');await p.waitForSelector('#chartLibrary[open]');await sample('library');
   console.log(desktop?'Electron':'Chrome','motion, focus and contrast OK',count,'samples, minimum',min);
 }

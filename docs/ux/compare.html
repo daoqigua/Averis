@@ -29,12 +29,12 @@
   @media(max-width:960px) { main { grid-template-columns:1fr } }
 </style>
 <header><h1><img src="../../client/ui-next/mark-v2-convergence.svg?v=12" alt="">Averis · 界面对比</h1>
-  <a href="../../client/index.html?v=5.1.0-r14">打开浏览器工作台 ↗</a></header>
+  <a href="../../client/index.html?v=5.1.0-r15">打开浏览器工作台 ↗</a></header>
 <p>Chrome 同一视口 1366 × 768。桌面功能使用隔离测试项目，未连接模型。点击截图查看原图。</p>
 <details id="motion">
-  <summary>查看工作台动效 · 23 秒</summary>
-  <video controls playsinline preload="none" poster="after/projects.png?v=13" src="motion.mp4?v=14" aria-label="按钮反馈、侧栏收放、项目切页、检查器和外观切换"></video>
-  <p>先看「打开项目」的悬停和按压，再看侧栏收放、步骤切换、资料与深色主题。演示取自 Chrome 隔离项目，1280 × 720，60 帧/秒。<a href="motion.mp4?v=14">单独打开视频</a></p>
+  <summary>查看表单与工作台动效 · 28 秒</summary>
+  <video controls playsinline preload="none" poster="after/drawer.png?v=15" src="motion.mp4?v=15" aria-label="弹窗开合、下拉选择、键入队伍号、切换开关和深色主题"></video>
+  <p>从「配置参数」打开弹窗，选择组别、填写队伍号、切换开关，再查看深色主题下的菜单。演示取自 Chrome 隔离项目，1280 × 720，60 帧/秒。<a href="motion.mp4?v=15">单独打开视频</a></p>
 </details>
 <nav aria-label="截图选择">
   <label>页面 <select id="page"></select></label>
@@ -53,7 +53,7 @@
   <a href="after/missing.png?v=13">缺少材料</a><a href="after/chart.png?v=13">测试 CSV 与误差</a>
   <a href="after/inspector.png?v=13">侧边查资料</a><a href="after/ed-settings.png?v=13">论文偏好</a>
   <a href="after/compile.png?v=13">编译错误定位</a><a href="after/browser-editor.png?v=13">浏览器论文草稿</a>
-  <a href="after/dark.png?v=13">深色外观</a><a href="after/compact.png?v=13">948 × 937 首屏</a>
+  <a href="after/dark.png?v=13">深色外观</a><a href="after/dark-picker.png?v=15">深色下拉菜单</a><a href="after/compact.png?v=13">948 × 937 首屏</a>
   <a href="after/small-dashboard.png?v=13">小屏首页</a><a href="after/small-solve.png?v=13">小屏求解</a>
   <a href="after/small-editor.png?v=13">小屏编辑</a><a href="after/large-solve.png?v=13">大屏求解</a>
 </aside>
@@ -62,11 +62,11 @@
   const pages={
     solve:['求解工作台','对比项目打开后的默认视图。任务、阶段、配置、运行状态和日志在同一页，对话独立保留。'],
     home:['首次打开','并排选择数学建模或市场调查。首次打开时显示四步流程，有项目时显示最近工作。'],
-    new:['新建项目','先填名称和资料，按需展开高级参数。保存和运行分别触发。'],
+    new:['新建项目','漏填时，必填提示出现在对应输入框上方。保存和运行分别触发。'],
     materials:['题目与资料','分区添加题目和附件，按名称或类型筛选，右侧查看文件内容。'],
     results:['成果分析','从项目文件打开预览。实际数表可继续绘图、检查拟合误差。'],
     editor:['论文编辑','最初版点击论文入口时初始化异常。当前编辑器显示文件树、编辑区、预览与编译输出。'],
-    drawer:['求解配置','项目参数在当前项目内保存。全局默认设置保留在设置中心。'],
+    drawer:['求解配置','下拉菜单用勾选标出当前值。按 Esc 先收起菜单，再按一次关闭配置弹窗。'],
     'connection-settings':['模型服务','服务端点、认证、模型选择和操作反馈按步骤排列。浏览器预览禁用真实请求。'],
     appearance:['设置与外观','八类设置统一放在顶部。主题用分段选择，增强对比度用开关。说明靠左，控件靠右。'],
     library:['资源库','保留原图表库。关闭后返回调用页面，示例与项目数据分开。'],
@@ -84,7 +84,7 @@
       const img=figure.querySelector('img');
       img.alt=label+(figure.id==='before'?'改造前':'改造后');
       const folder=figure.id==='before'?baseline.value:'after';
-      img.src=figure.querySelector('a').href=folder+'/'+menu.value+'.png?v=13';
+      img.src=figure.querySelector('a').href=folder+'/'+menu.value+'.png?v=15';
     }
   }
   function selectPage() {

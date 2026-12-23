@@ -1994,7 +1994,7 @@
     $('#edNewOk').addEventListener('click', edNewFile);
     $('#edNewName').addEventListener('keydown', function (e) { if (e.key === 'Enter') edNewFile(); });
     $('#view-editor').addEventListener('keydown', function (event) {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.target.matches('option')) return;
       if (!$('#edNewPop').hidden || !$('#edSettings').hidden) {
         event.stopPropagation();
         ($('#edNewPop').hidden ? $('#edSettingsBtn') : $('#btnEdNew')).focus();
