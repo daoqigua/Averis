@@ -5,13 +5,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Averis · 数学建模工作台</title>
-<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r20">
-<link rel="stylesheet" href="styles.css?v=5.1.0-r20">
-<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r20">
-  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r20">
-<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r20">
-<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r20">
-<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r20">
+<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r21">
+<link rel="stylesheet" href="styles.css?v=5.1.0-r21">
+<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r21">
+  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r21">
+<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r21">
+<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r21">
+<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r21">
 </head>
 <body>
 <div class="app-shell">
@@ -279,7 +279,11 @@
               <button class="primary-btn sm" id="edNewOk" type="button">创建</button>
             </div>
             <div class="ed-tree" id="fileTree" role="tabpanel" aria-label="项目文件"></div>
-            <div class="ed-outline" id="edOutline" role="tabpanel" aria-label="章节大纲" hidden></div>
+            <div class="ed-outline" id="edOutline" role="tabpanel" aria-label="章节大纲" hidden>
+              <input id="edFind" type="search" aria-label="查找章节" placeholder="查找章节" autocomplete="off" aria-keyshortcuts="Control+Shift+O">
+              <div id="edHeadings"></div>
+              <div id="edNoHeadings" class="ol-empty"></div>
+            </div>
           </aside>
           <section class="ed-main">
             <div class="ed-toolbar">
@@ -293,6 +297,7 @@
               <button class="ed-tb-btn" id="edAlignC" type="button" data-ico="alignC" title="居中 center"></button>
               <button class="ed-tb-btn" id="edQuote" type="button" data-ico="quote" title="引用 quote 环境"></button>
               <span class="ed-tb-sep"></span>
+              <button class="ed-tb-btn" id="edMath" type="button" title="插入公式 Alt+=" aria-keyshortcuts="Alt+=" aria-haspopup="dialog"><i aria-hidden="true">ƒx</i><span>公式</span></button>
               <button class="ed-tb-btn" id="edTable" type="button" data-ico="table" title="插入三线表"><span>表格</span></button>
               <button class="ed-tb-btn" id="edImage" type="button" data-ico="image" title="插入图片与图注"><span>图片</span></button>
               <select class="ed-format" id="edFormat" aria-label="更多插入选项">
@@ -315,6 +320,12 @@
               <button class="ed-tb-btn stop" hidden id="edStop" type="button" data-ico="stop" title="终止编译：内核未暴露中止接口，本期不可用" disabled></button>
               <button class="ed-tb-btn compile" id="edCompile" type="button" data-ico="play" title="编译 Ctrl+B（本机 TinyTeX）"><span>编译 PDF</span></button>
               <button class="ed-tb-btn ed-narrow-preview" id="edPreviewToggle" type="button" data-ico="file" title="预览 / Word / 下载" aria-controls="edPreviewCol"></button>
+            </div>
+            <div class="ed-location" id="edLocation" hidden>
+              <button type="button" id="edChapter" title="在大纲中查找章节 Ctrl+Shift+O"></button>
+              <button type="button" id="edPrev" title="上一节 Alt+↑" aria-label="上一节">↑</button>
+              <button type="button" id="edNext" title="下一节 Alt+↓" aria-label="下一节">↓</button>
+              <span id="edCursor"></span>
             </div>
             <div class="ed-body">
               <div class="ed-empty" id="edEmpty">
@@ -356,24 +367,46 @@
             </div>
           </section>
           <aside class="ed-preview-col" id="edPreviewCol">
+            <div class="ed-full-head" id="edFull" hidden><span id="edFullTitle"></span><button class="ghost-btn sm" id="edFullClose" type="button">退出全屏 · Esc</button></div>
             <div class="ed-preview-card">
               <div class="ed-preview-head" role="toolbar" aria-label="预览与导出">
+                <span>PDF</span>
+                <button class="ed-tb-btn" id="edPick" type="button" data-ico="folder" title="选择本地 PDF，可同时选择同名 .aux 或 .toc 目录文件" hidden></button>
+                <input id="edLocalPdf" type="file" accept=".pdf,.aux,.toc" multiple hidden>
                 <button class="ed-word-btn" id="btnEditorExport" type="button" title="导出 Word（pandoc 管线，输出到项目 导出/论文.docx）"><span class="w-badge">W</span>Word</button>
                 <button class="ed-tb-btn" id="edPdfRefresh" type="button" data-ico="refresh" title="刷新预览"></button>
                 <button class="ed-tb-btn" id="edPdfFull" type="button" data-ico="expand" title="全屏预览"></button>
                 <button class="ed-tb-btn" id="edPdfDownload" type="button" data-ico="download" title="下载 PDF 到系统下载目录"></button>
                 <button class="ed-tb-btn ed-narrow-preview" id="edPreviewClose" type="button" title="收起预览 Esc">×</button>
               </div>
+              <div id="edPaging" hidden>
+                <button type="button" data-step="-1" aria-label="上一页">‹</button>
+                <label>定位 <input type="number" min="1" step="1" id="edPage" aria-label="PDF 定位页码" value="1" title="输入目标页码后按 Enter，原生滚动不改变此数值"></label>
+                <button type="button" data-step="1" aria-label="下一页">›</button>
+                <button type="button" id="edPin" title="将当前章节关联到目标页码，仅在本次预览中使用">关联</button>
+                <label><input type="checkbox" id="edFollow" checked>联动</label>
+              </div>
+              <div class="ed-preview-status" id="edPdfNote" role="status" hidden></div>
               <div class="ed-preview-pane" id="editorPreview">
                 <div class="preview-empty">编译后 PDF 将在此显示</div>
               </div>
+              <div class="ed-preview-pane" id="edFullPane" hidden></div>
             </div>
           </aside>
         </div>
-        <div class="ed-full" id="edFull" role="dialog" aria-modal="true" aria-label="PDF 全屏预览" hidden>
-          <div class="ed-full-head"><span id="edFullTitle">PDF 预览</span><button class="ghost-btn sm" id="edFullClose" type="button">退出全屏</button></div>
-          <div class="ed-full-pane" id="edFullPane"></div>
-        </div>
+        <dialog id="edMathDialog" class="av-dialog" aria-labelledby="edMathTitle">
+          <form method="dialog">
+            <header class="av-row"><h2 id="edMathTitle">插入公式</h2><button class="av-icon" type="button" data-cancel aria-label="关闭">×</button></header>
+            <div class="ed-modes" role="radiogroup" aria-label="公式排版">
+              <label><input type="radio" name="layout" value="inline" checked>行内</label>
+              <label><input type="radio" name="layout" value="display">独立成行</label>
+              <label><input type="radio" name="layout" value="number">带编号</label>
+            </div>
+            <div class="ed-symbols" id="edSymbols"></div>
+            <div id="edExpression"><code></code><textarea rows="3" id="edMathInput" aria-label="公式内容" spellcheck="false" placeholder="输入 LaTeX 公式，或选用上方结构"></textarea><code></code></div>
+            <footer class="av-row"><small>Ctrl + Enter 插入</small><button class="av-ghost" type="button" data-cancel>取消</button><button class="av-primary" id="edApply" type="submit">插入公式</button></footer>
+          </form>
+        </dialog>
       </section>
 
       <!-- ---------- 视图3：模型与 API ---------- -->
@@ -633,19 +666,19 @@
   <button type="submit" class="primary-btn">创建项目</button>
 </form></dialog>
 
-<script src="ui/state.js?v=5.1.0-r20"></script>
-<script src="ui/workbench.js?v=5.1.0-r20"></script>
-<script src="bridge.js?v=5.1.0-r20"></script>
-<script src="app.js?v=5.1.0-r20"></script>
-<script src="chart-library.js?v=5.1.0-r20" defer></script>
-<script src="ui-next/results.js?v=5.1.0-r20"></script>
-<script src="ui-next/inspector.js?v=5.1.0-r20"></script>
-<script src="ui-next/appearance.js?v=5.1.0-r20"></script>
-<script src="vendor/anime.waapi.min.js?v=5.1.0-r20"></script>
-<script src="ui-next/motion.js?v=5.1.0-r20"></script>
-<script src="ui-next/controls.js?v=5.1.0-r20"></script>
-<script src="ui-next/settings.js?v=5.1.0-r20"></script>
-<script src="ui-next/preflight.js?v=5.1.0-r20"></script>
-<script src="ui-next/workbench.js?v=5.1.0-r20"></script>
+<script src="ui/state.js?v=5.1.0-r21"></script>
+<script src="ui/workbench.js?v=5.1.0-r21"></script>
+<script src="bridge.js?v=5.1.0-r21"></script>
+<script src="app.js?v=5.1.0-r21"></script>
+<script src="chart-library.js?v=5.1.0-r21" defer></script>
+<script src="ui-next/results.js?v=5.1.0-r21"></script>
+<script src="ui-next/inspector.js?v=5.1.0-r21"></script>
+<script src="ui-next/appearance.js?v=5.1.0-r21"></script>
+<script src="vendor/anime.waapi.min.js?v=5.1.0-r21"></script>
+<script src="ui-next/motion.js?v=5.1.0-r21"></script>
+<script src="ui-next/controls.js?v=5.1.0-r21"></script>
+<script src="ui-next/settings.js?v=5.1.0-r21"></script>
+<script src="ui-next/preflight.js?v=5.1.0-r21"></script>
+<script src="ui-next/workbench.js?v=5.1.0-r21"></script>
 </body>
 </html>

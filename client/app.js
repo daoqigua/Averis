@@ -1363,13 +1363,14 @@
   // ---------- 编辑器：LaTeX 工作台 ----------
   // exe：内核写作项目（真实磁盘文件 + TinyTeX 编译 + pandoc 导出 Word）；浏览器：内存演示样例，诚实标注。
   var edInited = false, edLive = false, edProject = null, edNodes = [], edActive = null;
-  var edDirty = false, edUndoStack = [], edRedoStack = [], edLastVal = '', edPdf = '', edPdfStatus = 'none', edPdfRenderSeq = 0, edCanCompile = false, edCompiling = false, edWordBusy = false, edLoading = false;
-  var edLastPushTs = 0, edEditTimer = null, edLineH = 0, edReturnToNext = false;
+  var edDirty = false, edUndoStack = [], edRedoStack = [], edPdf = '', edPdfStatus = 'none', edPdfRenderSeq = 0, edCanCompile = false, edCompiling = false, edWordBusy = false, edLoading = false;
+  var edLastPushTs = 0, edEditTimer = null, edReturnToNext = false;
   var edAutoTimer, edBrowserKey = 'averis.ed.draft.';
   var edDemo = {};
   function openBrowserPaper(project) {
     if (edDirty || edSavePending) return false;
     edReturnToNext = true;
+    edResetPaper();
     edBrowserKey = 'averis.ed.draft.' + (project ? project.path + '/' : '');
     edDemo = { '论文/main.tex': '\\documentclass{ctexart}\n\\usepackage{graphicx,booktabs}\n\\begin{document}\n\\section{问题分析}\n\n\\section{模型建立}\n\n\\end{document}' };
     for (var i = 0; i < localStorage.length; i++) {
@@ -1426,67 +1427,137 @@
   function edPathLabel() {
     $('#editorPath').innerHTML = edActive ? esc(edActive.rel) + (edDirty ? ' <span class="dirty-dot">●</span>' : '') : '—';
   }
-  function edGutter() {
-    var n = $('#editorText').value.split('\n').length;
-    var s = ''; for (var i = 1; i <= n; i++) s += i + '\n';
-    $('#edGutter').textContent = s;
-    $('#edGutter').scrollTop = $('#editorText').scrollTop;
+  // Mirror source lines at the actual text width so a wrapped paragraph still has one line number.
+  var edSections=[], edHere=null, edOlSeq=0, edRoot=null, edListMarkup='';
+  function edGutter(resize=false) {
+    const ta=$('#editorText'), gutter=$('#edGutter');
+    gutter.style.setProperty('--text-width',ta.clientWidth+'px');
+    if(!resize)gutter.innerHTML=ta.value.split('\n').map((s,i)=>'<div data-line="'+(i+1)+'">'+(esc(s)||'&#8203;')+'</div>').join('');
+    gutter.scrollTop=ta.scrollTop;
+    if(resize)edPosition();
   }
-  var edOlSeq = 0;
+  function edPosition() {
+    const ta=$('#editorText'),gutter=$('#edGutter');
+    if(!edActive||edLoading||!ta.clientWidth)return;
+    const pos=ta.selectionDirection==='backward'?ta.selectionStart:ta.selectionEnd;
+    const lines=ta.value.slice(0,pos).split('\n'),row=lines.length-1,line=gutter.children[row];
+    $('#edCursor').textContent=(row+1)+' 行  '+(lines[row].length+1)+' 列';
+    if(line){
+      gutter.querySelector('.current')?.classList.remove('current');
+      line.classList.add('current');
+      ta.style.setProperty('--line-y',line.offsetTop+'px');
+      ta.style.setProperty('--line-h',line.offsetHeight+'px');
+    }
+    edMarkSection(edSections.findLast(s=>s.node.rel===edActive.rel&&s.line<=row));
+  }
+  function edMarkSection(section){
+    if(edHere===section)return;
+    edHere=section;
+    const i=edSections.indexOf(section);
+    const chapter=$('#edChapter'),title=section?.title||edActive.name;
+    if(chapter.textContent!==title){
+      chapter.textContent=title;
+      window.AverisMotion?.enter(chapter,'translateY(3px)',145);
+    }
+    $('#edPrev').disabled=i<=0;
+    $('#edNext').disabled=i+1>=edSections.length;
+    $('#edHeadings [aria-current]')?.removeAttribute('aria-current');
+    if(section){
+      const b=$('#edHeadings').children[i];
+      b.setAttribute('aria-current','location');
+      if(b.offsetWidth&&document.activeElement!==$('#edFind'))b.scrollIntoView({block:'nearest'});
+      if($('#edFollow').checked&&section.page)edGoPage(section.page);
+    }
+    if(!$('#edPaging').hidden)edPageBar();
+  }
   function edJumpLine(line) {
-    var ta = $('#editorText'); var ls = ta.value.split('\n'); var idx = 0;
-    if (line < 0 || line >= ls.length) return toast('行号已超出当前文件范围');
-    for (var i = 0; i < line; i++) idx += ls[i].length + 1;
-    ta.focus(); ta.setSelectionRange(idx, idx);
-    ta.scrollTop = Math.max(0, line * edLineHeight() - 80);
-    edGutter();
+    const ta=$('#editorText'), ls=ta.value.split('\n');
+    if(line<0||line>=ls.length)return toast('行号已超出当前文件范围');
+    const offset=line?ls.slice(0,line).join('\n').length+1:0;
+    ta.focus({preventScroll:true});
+    ta.setSelectionRange(offset,offset);
+    edPosition();
+    const target=$('#edGutter').children[line];
+    if(target)ta.scrollTop=Math.max(0,target.offsetTop-Math.min(96,ta.clientHeight/4));
+  }
+  function edVisit(section){
+    if(!section||edCompiling||edLoading)return;
+    if(section.node.rel!==edActive.rel)return edOpen(section.node,section.line);
+    edJumpLine(section.line);
+    if($('#edFollow').checked&&section.page)edGoPage(section.page);
+  }
+  function edFilter(){
+    const term=$('#edFind').value.trim().toLowerCase();
+    let hits=0;
+    for(const b of $('#edHeadings').children){
+      b.hidden=!b.firstChild.textContent.toLowerCase().includes(term);
+      if(!b.hidden)hits++;
+    }
+    $('#edNoHeadings').textContent=hits?'':term?'没有匹配的章节':edActive?.type==='tex'?'插入节或小节后，标题会出现在这里。':'打开 .tex 文件查看章节。';
+    $('#edNoHeadings').hidden=!!hits;
+  }
+  function edDrawOutline() {
+    const list=$('#edHeadings');
+    const html=edSections.map((s,i)=>{
+      const page=s.page?' · PDF '+s.page+' 页':'';
+      return '<button type="button" class="ol-item lv'+s.level+'" data-k="'+i+'" title="'+esc(s.node.rel)+' 第 '+(s.line+1)+' 行'+page+'"><span>'+esc(s.title)+'</span><small>'+(s.line+1)+'</small></button>';
+    }).join('');
+    if(edListMarkup!==html){
+      list.innerHTML=html;
+      edListMarkup=html;
+    }
+    edFilter();
+    edHere=null;edPosition();
   }
   function edOutline() {
-    var box = $('#edOutline');
-    if (!edActive || edActive.type !== 'tex') { box.innerHTML = '<div class="ol-empty">打开 .tex 文件后，这里按 \\section / \\subsection 解析大纲。</div>'; return; }
-    var seq = ++edOlSeq;
-    var items = []; var fileOrder = 0;
-    function scan(ls, rel, path, fo) {
-      ls.forEach(function (ln, i) {
-        var m = ln.match(/^\s*\\(section|subsection|subsubsection)\*?\{([^}]*)\}/);
-        if (m) { items.push({ lv: m[1] === 'section' ? 1 : m[1] === 'subsection' ? 2 : 3, t: m[2], line: i, rel: rel, path: path, ord: fo * 1e6 + i }); return; }
-        var inc = ln.match(/^\s*\\(?:input|include)\{([^}]+)\}/);
-        if (inc && edLive && window.electronAPI && window.electronAPI.readFileContent) {
-          var name = inc[1].trim(); if (!/\.[a-z0-9]+$/i.test(name)) name += '.tex';
-          var pdir = (path || '').split(/[\\/]/).slice(0, -1).join('/');
-          var rdir = (rel || '').split('/').slice(0, -1).join('/');
-          var cp = pdir ? pdir + '/' + name : name;
-          var cr = rdir ? rdir + '/' + name : name;
-          var cfo = ++fileOrder;
-          window.electronAPI.readFileContent(cp).then(function (r) {
-            if (seq !== edOlSeq || !r || !r.success) return;
-            scan(String(r.text != null ? r.text : (r.content || '')).split('\n'), cr, cp, cfo);
-            render();
-          }).catch(function () {});
+    const seq=++edOlSeq, ta=$('#editorText');
+    $('#edLocation').hidden=!edActive;
+    if(edActive?.type!=='tex'){edSections=[];edRoot=null;edDrawOutline();return;}
+    const text=ta.value;
+    if(!edRoot||!edRoot.files.has(edActive.rel)){
+      edRoot={node:edActive,files:new Map()};
+    }
+    const root=edRoot;
+    root.files.set(edActive.rel,text);
+    const seen=new Set(), items=[], pending=[];
+    function scan(node){
+      if(seen.has(node.rel))return;
+      seen.add(node.rel);
+      const content=root.files.get(node.rel);
+      if(content===undefined){
+        if(edLive)pending.push(window.electronAPI.readFileContent(node.path).then(r=>{
+          if(r?.success&&seq===edOlSeq)root.files.set(node.rel,String(r.text??r.content??''));
+        }).catch(()=>{}));
+        else if(edDemo[node.rel]!=null){root.files.set(node.rel,edDemo[node.rel]);seen.delete(node.rel);scan(node);}
+        return;
+      }
+      let literal=false;
+      content.split('\n').forEach((ln,line)=>{
+        if(/^\s*\\begin\{(verbatim|lstlisting|minted)\}/.test(ln))literal=true;
+        if(literal){if(/^\s*\\end\{(verbatim|lstlisting|minted)\}/.test(ln))literal=false;return;}
+        const m=ln.match(/^\s*\\(chapter|section|subsection|subsubsection)\*?\s*(?:\[[^\]]*\]\s*)?\{((?:[^{}]|\{[^{}]*\})*)\}/);
+        if(m){
+          const level={chapter:0,section:1,subsection:2,subsubsection:3}[m[1]];
+          items.push({node,line,level,title:m[2]||'未命名章节',key:m[1]+'|'+m[2].trim()});
+          return;
         }
+        const inc=ln.match(/^\s*\\(?:input|include)\s*\{([^}]+)\}/);
+        if(!inc)return;
+        let name=inc[1].trim().replace(/^\.\//,'');
+        if(!/\.tex$/i.test(name))name+='.tex';
+        const relative=n=>n.rel.slice(0,n.rel.lastIndexOf('/')+1)+name;
+        const file=edNodes.find(n=>n.rel===relative(node))||edNodes.find(n=>n.rel===relative(root.node));
+        if(file)scan(file);
       });
     }
-    function render() {
-      if (seq !== edOlSeq) return;
-      if (!items.length) { box.innerHTML = '<div class="ol-empty">当前文件没有 \\section 等章节命令。</div>'; return; }
-      items.sort(function (a, b) { return a.ord - b.ord; });
-      var html = '';
-      items.forEach(function (it, k) {
-        html += '<button class="ol-item lv' + it.lv + '" type="button" data-k="' + k + '" title="' + esc(it.rel) + ' 第 ' + (it.line + 1) + ' 行">' + esc(it.t) + '</button>';
-      });
-      box.innerHTML = html;
-      $$('.ol-item', box).forEach(function (b) {
-        b.addEventListener('click', function () {
-          var it = items[+b.dataset.k]; if (!it) return;
-          if (edActive && it.path === edActive.path) { edJumpLine(it.line); return; }
-          var n = edNodes.filter(function (x) { return x.path === it.path; })[0] ||
-            { rel: it.rel, path: it.path, name: it.path.split(/[\\/]/).pop(), type: 'tex', dir: it.rel.split('/').slice(0, -1).join('/') };
-          edOpen(n, it.line);
-        });
-      });
+    scan(root.node);
+    edSections=items;
+    edMapSections();
+    edDrawOutline();
+    if(pending.length){
+      const count=root.files.size;
+      Promise.all(pending).then(()=>{if(seq===edOlSeq&&root.files.size>count)edOutline();});
     }
-    scan($('#editorText').value.split('\n'), edActive.rel, edActive.path, 0);
-    render();
   }
   function edRenderTree() {
     var groups = {}; var order = [];
@@ -1512,10 +1583,6 @@
       if (c.type === 'directory') edFlatten(c, dir ? dir + '/' + c.name : c.name, out);
       else out.push({ rel: (dir ? dir + '/' : '') + c.name, path: c.path, name: c.name, type: edType(c.name), dir: dir });
     });
-  }
-  function edLineHeight() {
-    if (!edLineH) { edLineH = parseFloat(getComputedStyle($('#editorText')).lineHeight) || 21.875; }
-    return edLineH;
   }
   function edRefreshTree() {
     if (!edLive) { edRenderTree(); return Promise.resolve(); }
@@ -1552,9 +1619,9 @@
     $('#edSaveState').textContent = '未保存';
     schedulePaperSave();
     edUpdateCompileAvailability();
-    if (edActive && edActive.type === 'tex' && edPdf && edPdfStatus !== 'stale') {
+    if (edActive?.type === 'tex' && edPdf && !edLocalName && edPdfStatus !== 'stale') {
       edPdfStatus = 'stale';
-      edRenderPdf();
+      edNote();
     }
     // gutter/outline 防抖：避免每键入全量重建（大文件 O(n) 卡顿）
     clearTimeout(edEditTimer);
@@ -1602,20 +1669,22 @@
       edLoading = false;
       if (textarea) textarea.disabled = false;
       edActive = n; edDirty = false; edUndoStack = []; edRedoStack = []; edLastPushTs = 0; edSyncDirty();
-      edLastVal = content; textarea.value = content; textarea.scrollTop = 0;
+      textarea.value = content; textarea.setSelectionRange(0,0); textarea.scrollTop = 0;
       edUpdateCompileAvailability();
       $('#edEmpty').hidden = true; $('#edCode').hidden = false;
       var manualActions = $('#edManualActions'); if (manualActions) manualActions.hidden = true;
-      if (n.type === 'tex') {
+      if (n.type === 'tex' && edLive) {
         var pdf = edChoosePdfForTex(n);
-        edPdf = pdf ? pdf.path : '';
-        edPdfStatus = pdf ? 'existing' : 'none';
+        if(pdf?.path!==edPdf&&!edRoot?.files.has(n.rel)){
+          edPdf = pdf ? pdf.path : '';
+          edPdfStatus = pdf ? 'existing' : 'none';
+        }
         if (edProject && edProject.pdfFile) edProject.pdfFile = null;
-        edRenderPdf();
       }
       $('#edSaveState').textContent = '';
-      edSetStatus('ready', edCanCompile ? '主文件已打开' : '章节 · 不可编译');
+      edSetStatus('ready', !edLive ? '本地草稿' : edCanCompile ? '主文件已打开' : '章节 · 不可编译');
       edPathLabel(); edGutter(); edOutline(); edRenderTree();
+      if(!edLive||edPreviewFile!==edPdf)edRenderPdf();
       if (jumpLine != null) edJumpLine(jumpLine);
     }
     function fail(error) {
@@ -1699,67 +1768,295 @@
   }
   function edResetAfterRestore(projectPath) {
     if (!sameEditorProject(projectPath)) return;
+    edResetPaper();
     edOpenSeq++; edActive = null; edPdf = ''; edPdfStatus = 'none'; edNodes = []; edProject = null;
-    edDirty = false; edUndoStack = []; edRedoStack = []; edLastVal = '';
+    edDirty = false; edUndoStack = []; edRedoStack = [];
     var compileButton = $('#edCompile'); if (compileButton) { compileButton.disabled = true; compileButton.title = '请先打开论文主 .tex 文件再编译'; }
     $('#editorText').value = ''; $('#edCode').hidden = true; $('#edEmpty').hidden = false;
     edRenderTree(); edRenderPdf(); edSyncDirty();
   }
-  function edInsert(before, after, ph) {
-    var ta = $('#editorText'); if (!edActive) { toast('先打开一个文件', { icon: 'info' }); return; }
-    var s = ta.selectionStart, e = ta.selectionEnd;
-    var sel = ta.value.slice(s, e) || ph;
-    edPushUndo(ta.value);
-    ta.value = ta.value.slice(0, s) + before + sel + after + ta.value.slice(e);
-    ta.focus(); ta.setSelectionRange(s + before.length, s + before.length + sel.length);
-    edLastVal = ta.value; edAfterEdit();
+  function edSnapshot() {
+    const ta=$('#editorText');
+    return {text:ta.value,start:ta.selectionStart,end:ta.selectionEnd,top:ta.scrollTop};
+  }
+  function edInsert(before, after, ph, replace=false) {
+    const ta=$('#editorText');
+    if(!edActive||ta.disabled){toast('请先打开可编辑文件',{icon:'info'});return;}
+    const snapshot=edSnapshot(),{start,end,text,top}=snapshot;
+    const body=replace?ph:text.slice(start,end)||ph;
+    edPushUndo(snapshot);edLastPushTs=0;
+    ta.setRangeText(before+body+after,start,end,'end');
+    ta.focus({preventScroll:true});
+    ta.setSelectionRange(start+before.length,start+before.length+body.length);
+    ta.scrollTop=top;
+    edAfterEdit();
   }
   function edEnv(env, ph) { edInsert('\\begin{' + env + '}\n', '\n\\end{' + env + '}\n', ph || '内容'); }
-  function edUndo() {
-    var ta = $('#editorText'); if (!edUndoStack.length) return;
-    edRedoStack.push(ta.value); ta.value = edUndoStack.pop(); edLastVal = ta.value; edAfterEdit();
+  function edHistory(from,to) {
+    const ta=$('#editorText');
+    if(!from.length||ta.disabled)return;
+    to.push(edSnapshot());
+    const prev=from.pop();
+    ta.value=prev.text;
+    ta.focus({preventScroll:true});ta.setSelectionRange(prev.start,prev.end);ta.scrollTop=prev.top;
+    edLastPushTs=0;edAfterEdit();
   }
-  function edRedo() {
-    var ta = $('#editorText'); if (!edRedoStack.length) return;
-    edUndoStack.push(ta.value); ta.value = edRedoStack.pop(); edLastVal = ta.value; edAfterEdit();
+  function edUndo(){edHistory(edUndoStack,edRedoStack);}
+  function edRedo(){edHistory(edRedoStack,edUndoStack);}
+  function edBindMath(){
+    const modal=$('#edMathDialog'),form=$('form',modal),field=$('#edMathInput'),ta=$('#editorText');
+    let anchor;
+    function restoreSelection(){
+      if(!anchor)return;
+      ta.focus({preventScroll:true});
+      ta.setSelectionRange(anchor.start,anchor.end);
+      ta.scrollTop=anchor.top;
+      anchor=null;
+    }
+    const delimiters={inline:['\\(','\\)'],display:['\\[','\\]'],number:['\\begin{equation}','\\end{equation}']};
+    function update(){
+      const mode=form.elements.layout.value;
+      const [start,end]=delimiters[mode];
+      field.previousElementSibling.textContent=start;
+      field.nextElementSibling.textContent=end;
+      $('#edApply').disabled=!field.value.trim();
+    }
+    for(const [label,symbol,before,after,sample] of [
+      ['分式','a⁄b','\\frac{','}{b}','a'],['根式','√x','\\sqrt{','}','x'],['求和','∑','\\sum_{i=1}^{n} ','','x_i'],
+      ['积分','∫','\\int_{a}^{b} ','\\,dx','f(x)'],['上标','x²','^{','}','2'],['下标','xᵢ','_{','}','i']
+    ]){
+      const button=document.createElement('button');
+      button.type='button';button.textContent=label;button.dataset.symbol=symbol;button.title=before+sample+after;
+      button.onclick=()=>{
+        const a=field.selectionStart,b=field.selectionEnd,content=field.value.slice(a,b);
+        const script=before==='^{'||before==='_{';
+        const prefix=script?(content||(!a?'x':''))+before:before;
+        const inner=script?sample:content||sample;
+        field.setRangeText(prefix+inner+after,a,b,'end');
+        field.focus();field.setSelectionRange(a+prefix.length,a+prefix.length+inner.length);
+        update();
+      };
+      $('#edSymbols').append(button);
+    }
+    $('#edMath').onclick=()=>{
+      if(edActive?.type!=='tex'||ta.disabled)return toast('请先打开可编辑的 .tex 文件',{icon:'info'});
+      anchor=edSnapshot();
+      field.value=anchor.text.slice(anchor.start,anchor.end);
+      update();modal.showModal();field.focus();field.select();
+    };
+    form.onchange=e=>{
+      update();
+      if(e.target.name==='layout')window.AverisMotion?.enter($('#edExpression'),'translateY(3px)',145);
+    };
+    field.oninput=update;
+    field.onkeydown=e=>{
+      if(!e.isComposing&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){
+        e.preventDefault();if(!$('#edApply').disabled)form.requestSubmit();
+      }
+    };
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const mode=form.elements.layout.value,[start,end]=delimiters[mode];
+      const nl=mode==='inline'?'':'\n';
+      modal.close();restoreSelection();
+      edInsert(start+nl,nl+end,field.value,true);
+    };
+    for(const b of $$('[data-cancel]',modal))b.onclick=()=>modal.close();
+    modal.onclose=restoreSelection;
+    modal.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation();});
   }
-  function edPdfFrame(src) { return '<iframe src="' + src + '" title="PDF 预览"></iframe>'; }
-  function edPdfSrc(filePath) {
-    var p = String(filePath || edPdf).replace(/\\/g, '/').replace(/#/g, '%23').replace(/\?/g, '%3F');
-    return encodeURI('file:///' + p) + '#toolbar=0&navpanes=0&view=FitH&t=' + Date.now();
+  // Native PDF viewers expose a target page, not a live scroll position or SyncTeX.
+  var edPage=1, edLimit=0, edContents=new Map(), edPins=new Map(), edPreviewFile='', edLocalName='';
+  function edClearPages(){
+    edPage=1;edLimit=0;edContents.clear();edPins.clear();
+    for(const s of edSections)delete s.page;
+    $('#edPaging').hidden=$('#edPdfNote').hidden=true;
+    $('#edPin').disabled=true;
   }
-  function edPdfStatusLabel() {
-    if (edPdfStatus === 'stale') return '源文件有未编译修改 · 显示最近一次成功的 PDF';
-    if (edPdfStatus === 'compiled') return '最近一次编译成功 · PDF 为只读预览';
-    return '项目已有 PDF · 只读预览；修改源文件后需重新编译';
+  function edResetPaper(){
+    clearTimeout(edEditTimer);edOlSeq++;edPdfRenderSeq++;edRoot=null;edSections=[];edHere=null;
+    if(edLocalName)URL.revokeObjectURL(edPdf);
+    edActive=null;edLocalName=edPreviewFile=edPdf='';
+    edClearPages();
+    $('#edFind').value='';$('#edLocation').hidden=true;
+    edDrawOutline();
   }
-  function edPdfMarkup(filePath) {
-    return '<div class="ed-preview-stack"><div class="ed-preview-status">' + esc(edPdfStatusLabel()) + '</div>' + edPdfFrame(edPdfSrc(filePath)) + '</div>';
+  function edMapSections(){
+    const seen=new Set(),duplicates=new Set();
+    for(const s of edSections){
+      if(seen.has(s.key))duplicates.add(s.key);
+      seen.add(s.key);
+    }
+    for(const s of edSections){
+      s.pin=s.node.rel+'|'+s.key+(duplicates.has(s.key)?'|'+s.line:'');
+      s.page=edPins.get(s.pin)||(!duplicates.has(s.key)&&edContents.get(s.key))||0;
+    }
   }
-  // 全屏预览：焦点存还 + Esc 关闭（统一 Esc 栈在下方注册）
-  var edFullReturnFocus = null;
+  function edReadToc(source) {
+    edContents.clear();
+    edLimit=Number(source.match(/\\@abspage@last\s*\{(\d+)\}/)?.[1]||0);
+    // Only unambiguous titles and positive decimal page labels can be matched.
+    if(!/\\(?:pagenumbering\b|setcounter\s*\{page\}|frontmatter\b)/.test($('#editorText').value)){
+      for(const m of source.matchAll(/\\contentsline\s*\{(chapter|section|subsection|subsubsection)\}\s*\{\s*(?:\\numberline\s*\{[^}]*\})?((?:[^{}]|\{[^{}]*\})*)\}\s*\{([1-9]\d*)\}/g)){
+        const key=m[1]+'|'+m[2].trim();
+        edContents.set(key,edContents.has(key)?0:Number(m[3]));
+      }
+    }
+    edMapSections();
+    if($('#edFollow').checked&&edHere?.page)edPage=edHere.page;
+    if(edLimit&&edPage>edLimit)edPage=1;
+    edDrawOutline();
+  }
+  function edPageBar(){
+    const input=$('#edPage');
+    input.value=edPage;
+    input.max=edLimit||'';
+    $('#edPaging [data-step="-1"]').disabled=edPage<=1;
+    $('#edPaging [data-step="1"]').disabled=!!edLimit&&edPage>=edLimit;
+    const pin=$('#edPin'),linked=edHere?.page===edPage;
+    const manual=linked&&edPins.has(edHere.pin);
+    pin.textContent=manual?'解除':linked?'已关联':'关联';
+    pin.disabled=!edHere||linked&&!manual;
+    pin.title=manual?'取消本次手动关联':linked?'目录已关联到第 '+edPage+' 页':'先输入页码，再将当前章节关联到该页';
+  }
+  function edNote(){
+    const note=$('#edPdfNote');
+    note.hidden=false;
+    note.classList.toggle('stale',edPdfStatus==='stale');
+    note.textContent=edLocalName?'本地对照 · '+edLocalName:edPdfStatus==='stale'?'源码已修改 · 预览为上次生成的 PDF':
+      edPdfStatus==='compiled'?'编译成功 · '+edPdf.split(/[\\/]/).pop():'项目 PDF · 只读预览';
+  }
+  function edShowPage(){
+    const expanded=!$('#edFull').hidden;
+    const pane=$(expanded?'#edFullPane':'#editorPreview'), frame=document.createElement('iframe');
+    const path=edPdf.replace(/\\/g,'/');
+    const url=edLocalName?edPdf:encodeURI('file:///'+path).replace(/#/g,'%23').replace(/\?/g,'%3F');
+    frame.title='PDF 预览';
+    pane.setAttribute('aria-busy','true');
+    frame.onload=()=>{
+      if(!frame.isConnected)return;
+      pane.removeAttribute('aria-busy');
+      window.AverisMotion?.enter(frame,'translateY(2px)',155);
+    };
+    frame.src=url+'#page='+edPage+'&toolbar=0&navpanes=0&'+(expanded&&innerWidth>=980?'zoom=115':'view=FitH');
+    // A fragment-only navigation is ignored by Chromium's embedded PDF viewer.
+    pane.replaceChildren(frame);
+    $('#edPaging').hidden=false;edNote();edPageBar();
+  }
+  function edGoPage(page,reverse=false){
+    if(!edPdf||$('#edPaging').hidden)return;
+    if(!Number.isSafeInteger(page)||page<1||edLimit&&page>edLimit){
+      edPageBar();return toast('请输入有效的 PDF 页码'+(edLimit?'（1–'+edLimit+'）':''),{icon:'info'});
+    }
+    if(page!==edPage||reverse){edPage=page;edShowPage();}
+    if(reverse&&$('#edFollow').checked&&$('#edFull').hidden){
+      const s=edSections.find(item=>item.page===page);
+      if(s){
+        const control=document.activeElement;
+        edVisit(s);
+        if($('#edPaging').contains(control))control.focus({preventScroll:true});
+      }
+    }
+    edPageBar();
+  }
+  function edBindPaging(){
+    const input=$('#edPage'),picker=$('#edLocalPdf');
+    input.oninput=()=>{$('#edPin').textContent='关联';$('#edPin').disabled=!edHere;};
+    input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();edGoPage(input.valueAsNumber,true);}};
+    for(const b of $$('#edPaging [data-step]'))b.onclick=()=>edGoPage(edPage+Number(b.dataset.step),true);
+    $('#edFollow').onchange=e=>{if(e.target.checked&&edHere?.page)edGoPage(edHere.page);};
+    $('#edPin').onclick=()=>{
+      if(!edHere)return;
+      const page=input.valueAsNumber;
+      if(!input.validity.valid||!page)return edGoPage(page);
+      if(edPins.get(edHere.pin)===page)edPins.delete(edHere.pin);
+      else edPins.set(edHere.pin,page);
+      edGoPage(page);edMapSections();edDrawOutline();edPageBar();
+    };
+    $('#edPick').hidden=edLive;
+    $('#edPick').onclick=()=>picker.click();
+    picker.onchange=async()=>{
+      const files=Array.from(picker.files),pdfs=files.filter(f=>/\.pdf$/i.test(f.name));
+      picker.value='';
+      if(!files.length)return;
+      if(pdfs.length!==1)return toast('请选择一份 PDF，可同时选择同名 .aux 或 .toc 文件',{tone:'error'});
+      const pdf=pdfs[0],seq=++edPdfRenderSeq;
+      const meta=files.find(f=>/\.(aux|toc)$/i.test(f.name)&&f.name.slice(0,-4)===pdf.name.slice(0,-4));
+      try{
+        const signature=await pdf.slice(0,5).text(),tail=await pdf.slice(-1024).text();
+        const toc=meta&&meta.size<=2000000?await meta.text():'';
+        if(seq!==edPdfRenderSeq)return;
+        if(signature!=='%PDF-'||!tail.includes('%%EOF'))return toast('PDF 文件不完整，请重新选择。',{tone:'error'});
+        if(edLocalName)URL.revokeObjectURL(edPdf);
+        edClearPages();$('#edPdfFull').disabled=false;edLocalName=pdf.name;edPdf=URL.createObjectURL(pdf);
+        edReadToc(toc);edShowPage();
+        if(files.length>1&&!edContents.size)toast('没有可匹配的目录，可输入页码后手动关联。',{icon:'info'});
+      }catch(err){toast('无法读取文件，请重新选择。',{tone:'error'});}
+    };
+  }
   function edOpenFull() {
-    $('#edFullTitle').textContent = 'PDF 预览 · ' + edPdf.split(/[\\/]/).pop();
-    $('#edFullPane').innerHTML = edPdfMarkup(edPdf);
-    edFullReturnFocus = document.activeElement;
-    $('#edFull').hidden = false;
-    var c = $('#edFullClose'); if (c) c.focus();
+    $('#edFullTitle').textContent=edLocalName||edPdf.split(/[\\/]/).pop();
+    $('#edFull').hidden=false;
+    // FitH resizes the preceding page's visible tail too. Keep the side reader intact.
+    $('#editorPreview').hidden=true;
+    $('#edFullPane').hidden=false;
+    $('#edPreviewCol').classList.add('ed-expanded');
+    edShowPage();
+    for(const el of $$('#view-editor .ed-side,#view-editor .ed-main,#view-editor .av-split'))el.inert=true;
+    $('#edFullClose').focus();
   }
   function edCloseFull() {
-    $('#edFull').hidden = true; $('#edFullPane').innerHTML = '';
-    if (edFullReturnFocus && document.contains(edFullReturnFocus)) { try { edFullReturnFocus.focus(); } catch (e) {} }
-    edFullReturnFocus = null;
+    $('#edFull').hidden=true;
+    $('#edFullPane').replaceChildren();
+    $('#edFullPane').hidden=true;
+    $('#editorPreview').hidden=false;
+    $('#edPreviewCol').classList.remove('ed-expanded');
+    for(const el of $$('#view-editor .ed-side,#view-editor .ed-main,#view-editor .av-split'))el.inert=false;
+    if(!$('#editorPreview iframe')?.src.includes('#page='+edPage+'&'))edGoPage(edPage,true);
+    $('#edPdfFull').focus();
   }
-  function edRenderPdf() {
-    var pane = $('#editorPreview'), seq = ++edPdfRenderSeq, filePath = edPdf;
-    if (!edLive) { pane.innerHTML = '<div class="preview-empty"><span>' + svg('file', 30) + '</span>浏览器可以编辑并保存 LaTeX 草稿<br>PDF 预览、编译和 Word 导出需要桌面版</div>'; return; }
-    if (!filePath) { pane.innerHTML = '<div class="preview-empty"><span>' + svg('file', 30) + '</span>编译后 PDF 将在此显示</div>'; return; }
-    window.electronAPI.checkPdfValid(filePath).then(function (ok) {
-      if (seq !== edPdfRenderSeq || filePath !== edPdf) return;
-      if (!ok) { pane.innerHTML = '<div class="preview-empty"><span>' + svg('info', 30) + '</span>PDF 不完整（可能编译中断）<br>请重新编译后再预览</div>'; return; }
-      pane.innerHTML = edPdfMarkup(filePath);
-      if (!$('#edFull').hidden) $('#edFullPane').innerHTML = edPdfMarkup(filePath);
-    }).catch(function () { if (seq === edPdfRenderSeq && filePath === edPdf) pane.innerHTML = edPdfMarkup(filePath); });
+  async function edRenderPdf(compiled=false) {
+    const pane=$('#editorPreview'), seq=++edPdfRenderSeq, filePath=edPdf;
+    if(!edLive){
+      if(edLocalName)return;
+      $('#edPdfFull').disabled=true;
+      pane.innerHTML='<div class="preview-empty"><span>'+svg('file',30)+'</span><b>对照已有 PDF</b><button class="av-ghost" type="button">选择本地 PDF</button><small>可一同选择同名 .aux 或 .toc 关联章节<br>仅本次查看，不上传。编译和导出需桌面版。</small></div>';
+      $('button',pane).onclick=()=>$('#edPick').click();
+      return;
+    }
+    if(!filePath||edPreviewFile!==filePath||compiled){
+      const target=compiled&&edPreviewFile===filePath?edPage:1;
+      edClearPages();edPage=target;edPreviewFile=filePath;
+      pane.innerHTML='<div class="preview-empty">'+(filePath?'正在检查 PDF…':'编译后 PDF 将在此显示')+'</div>';
+    }
+    $('#edPdfRefresh').disabled=!filePath;
+    $('#edPdfFull').disabled=$('#edPdfDownload').disabled=true;
+    if(!filePath)return;
+    try{
+      const valid=await window.electronAPI.checkPdfValid(filePath);
+      if(seq!==edPdfRenderSeq)return;
+      if(!valid)throw Error('PDF 不完整，请重新编译');
+    }catch(err){
+      if(seq!==edPdfRenderSeq)return;
+      $('#edPaging').hidden=$('#edPdfNote').hidden=true;
+      pane.innerHTML='<div class="preview-empty">PDF 无法读取，请刷新或重新编译</div>';return;
+    }
+    // Resolve the chapter target before mounting the reader, including after a recompile.
+    const main=edRoot?.node||edActive;
+    const stem=main?.type==='tex'&&main.rel.slice(0,-4).toLowerCase();
+    if(stem&&(compiled||edNodes.some(n=>n.path===filePath&&n.rel.toLowerCase()===stem+'.pdf'))){
+      const sibling=ext=>edNodes.find(n=>n.rel.toLowerCase()===stem+ext);
+      const meta=sibling('.aux')||sibling('.toc');
+      if(meta||compiled){
+        try{
+          const r=await window.electronAPI.readFileContent(meta?.path||filePath.replace(/\.pdf$/i,'.aux'));
+          if(seq===edPdfRenderSeq&&r?.success)edReadToc(String(r.text??r.content??''));
+        }catch(_){/* The directory file is optional. */}
+      }
+    }
+    if(seq!==edPdfRenderSeq)return;
+    $('#edPdfFull').disabled=$('#edPdfDownload').disabled=false;
+    edShowPage();
   }
   function edCompile() {
     if (edCompiling || edLoading || edWordBusy) return;
@@ -1777,14 +2074,14 @@
     const engine=$('#edEngine').value,single=$('#edSinglePass').checked,t0=Date.now();
     edLog('开始编译 · 引擎 '+engine+(single?' · 单轮':' · 双轮')+' · '+source.rel);
     const finish=()=>{edCompiling=false;if(textarea)textarea.disabled=false;if(compileButton)compileButton.classList.remove('busy');edUpdateCompileAvailability();};
-    const markStale=()=>{if(edPdf){edPdfStatus='stale';edRenderPdf();}};
+    const markStale=()=>{if(edPdf&&edActive===source){edPdfStatus='stale';edNote();}};
     const go=()=>window.electronAPI.directCompile(sourcePath,projectPath,single,engine).then(r=>{
       const sec=((Date.now()-t0)/1000).toFixed(1);
       if(edProject!==project||edActive!==source){edLog('编译结果已到达，但编辑上下文已改变；未切换当前预览。','lg-err');return;}
       if(r&&r.success&&typeof r.pdfPath==='string'&&r.pdfPath){
         edPdf=r.pdfPath;edPdfStatus='compiled';
         edLog('编译成功 · 耗时 '+sec+'s · 生成 '+r.pdfPath.split(/[\\/]/).pop(),'lg-ok');
-        edSetStatus('ok','成功');edRenderPdf();toast('编译成功，PDF 已更新到右侧预览',{icon:'check'});
+        edSetStatus('ok','成功');edRenderPdf(true);toast('编译成功，正在检查 PDF',{icon:'check'});
       }else{
         const err=(r&&r.error)||'编译未返回有效 PDF';err.split(/\r?\n/).slice(-40).forEach(ln=>edLog(ln,'lg-err'));
         edLog('编译失败 · 耗时 '+sec+'s'+(edPdf?'，保留上次成功的预览。':''),'lg-err');edSetStatus('err','失败');markStale();
@@ -1859,6 +2156,7 @@
   }
   function edAttachProject(p) {
     if (edDirty || edSavePending || edLoading || edCompiling || edWordBusy) { toast('请先保存并等待编辑器操作完成，再切换项目', { icon: 'info' }); return; }
+    edResetPaper();
     edOpenSeq++; edActive = null; edPdf = null; edPdfStatus = 'none'; edNodes = [];
     var manualActions = $('#edManualActions'); if (manualActions) manualActions.hidden = true;
     var compileButton = $('#edCompile'); if (compileButton) { compileButton.disabled = true; compileButton.title = '请先打开论文主 .tex 文件再编译'; }
@@ -1922,7 +2220,7 @@
         if (!texNodes.length && edPdf) toast('当前只有只读 PDF。手动改稿需要原始 .tex 源文件。', { icon: 'info' });
         else if (texNodes.length) toast('请选择论文主 .tex 文件；章节文件不能自动判断主文档。', { icon: 'info' });
       }
-      if (edPdf) edRenderPdf();
+      if (!node && edPdf) edRenderPdf();
     });
   }
   function edInit() {
@@ -1933,17 +2231,57 @@
     $$('[data-ico]').forEach(function (el) { el.insertAdjacentHTML('afterbegin', svg(el.dataset.ico, +(el.dataset.icoSize || 15))); });
     $('#edDemoBadge').hidden = edLive;
     var ta = $('#editorText');
+    const headings=$('#edHeadings'),find=$('#edFind');
+    headings.onclick=e=>edVisit(edSections[e.target.closest('button')?.dataset.k]);
+    $('#edPrev').onclick=()=>edVisit(edSections[edSections.indexOf(edHere)-1]);
+    $('#edNext').onclick=()=>edVisit(edSections[edSections.indexOf(edHere)+1]);
+    $('#edChapter').onclick=()=>{
+      if($('#edOutline').hidden)$('#edTabOutline').click();
+      find.focus();find.select();
+    };
+    find.oninput=edFilter;
+    $('#edOutline').onkeydown=e=>{
+      if(e.isComposing)return;
+      const links=Array.from(headings.querySelectorAll('button:not([hidden])'));
+      const i=links.indexOf(e.target);
+      if(e.key==='Escape'){e.stopPropagation();find.value='';edFilter();ta.focus();}
+      else if(e.key==='ArrowDown')links[Math.min(i+1,links.length-1)]?.focus();
+      else if(e.key==='ArrowUp')(links[i-1]||find).focus();
+      else if(e.key==='Enter'&&e.target===find)links[0]?.click();
+      else return;
+      e.preventDefault();
+    };
+    ta.addEventListener('selectionchange',edPosition);
+    new ResizeObserver(()=>{if(ta.clientWidth)edGutter(true);}).observe(ta);
+    edBindMath();
+    edBindPaging();
+    ta.addEventListener('beforeinput', function () {
+      if (Date.now() - edLastPushTs > 500) edPushUndo(edSnapshot());
+    });
     ta.addEventListener('input', function () {
-      // undo 合批：500ms 内的连续键入算一步，避免每字符一条占满 200 上限
-      if (Date.now() - edLastPushTs > 500) edPushUndo(edLastVal);
       edLastPushTs = Date.now();
-      edLastVal = ta.value; edAfterEdit();
+      edAfterEdit();
     });
     ta.addEventListener('blur', function () { edLastPushTs = 0; });
     ta.addEventListener('scroll', function () { $('#edGutter').scrollTop = ta.scrollTop; });
+    // Wait until scrolling settles. A visible caret always wins over the viewport.
+    ta.addEventListener('scrollend',()=>{
+      const gutter=$('#edGutter'),line=$('.current',gutter);
+      if(!line||!edActive||!ta.clientHeight)return;
+      const y=line.offsetTop-ta.scrollTop;
+      if(y<ta.clientHeight&&y+line.offsetHeight>0)return edPosition();
+      edMarkSection(edSections.findLast(s=>s.node.rel===edActive.rel&&gutter.children[s.line]?.offsetTop<=ta.scrollTop+48));
+    });
     ta.addEventListener('keydown', function (e) {
+      if(e.isComposing)return;
+      if(e.altKey&&['ArrowUp','ArrowDown','='].includes(e.key)){
+        e.preventDefault();
+        $(e.key==='='?'#edMath':e.key==='ArrowUp'?'#edPrev':'#edNext').click();
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey)) return;
       var k = e.key.toLowerCase();
+      if(k==='o'&&e.shiftKey){e.preventDefault();$('#edChapter').click();return;}
       if (k === 's') { e.preventDefault(); edSave(); }
       else if (k === 'b') { e.preventDefault(); edCompile(); }
       else if (k === 'z' && !e.shiftKey) { e.preventDefault(); edUndo(); }
@@ -2026,12 +2364,13 @@
       this.classList.add('active'); this.setAttribute('aria-selected', 'true');
       $('#edTabFiles').classList.remove('active'); $('#edTabFiles').setAttribute('aria-selected', 'false');
       $('#fileTree').hidden = true; $('#edOutline').hidden = false; $('#edSideTitle').textContent = '大纲';
-      edOutline();
+      edFilter();
+      $('#edHeadings [aria-current]')?.scrollIntoView({block:'nearest'});
       window.AverisMotion?.tabs(previous, this.parentElement, $('#edOutline'));
     });
     $('#edPdfRefresh').addEventListener('click', function () {
       if (!edPdf) { toast(edLive ? '先编译生成 PDF，再刷新预览' : '浏览器演示模式无 PDF 可刷新', { icon: 'info' }); return; }
-      edRenderPdf(); edLog('预览已刷新');
+      edRenderPdf();
     });
     $('#edPdfFull').addEventListener('click', function () {
       if (!edPdf) { toast(edLive ? '先编译生成 PDF，再全屏预览' : '浏览器演示模式无 PDF 可全屏', { icon: 'info' }); return; }
@@ -2062,7 +2401,7 @@
       edSetStatus('na', '本地草稿');
       $('#edDemoBadge').textContent = '草稿';
       $('#edEngine').disabled = $('#edSinglePass').disabled = true;
-      ['btnEditorExport','edPdfDownload','edPdfFull','edPdfRefresh'].forEach(function (id) {
+      ['btnEditorExport','edPdfDownload','edPdfRefresh'].forEach(function (id) {
         $('#' + id).disabled = true; $('#' + id).title = '请在桌面端编译和导出';
       });
       edRenderPdf();
@@ -3385,7 +3724,7 @@
       if(edDirty||edSavePending||edLoading||edCompiling||edWordBusy){toast('请先保存修改并等待编辑器操作完成，再返回项目',{icon:'info'});return false;}
       if(edReturnToNext&&window.AverisNextWorkbench&&typeof window.AverisNextWorkbench.returnFromEditor==='function'){
         const returned=window.AverisNextWorkbench.returnFromEditor();
-        if(returned!==false){edReturnToNext=false;return true;}
+        if(returned!==false){if(edLocalName){edResetPaper();$('#editorPreview').replaceChildren();}edReturnToNext=false;return true;}
       }
       edReturnToNext=false;switchView('workbench');return true;
     },

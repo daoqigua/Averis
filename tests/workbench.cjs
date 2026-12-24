@@ -1153,8 +1153,115 @@ async function charts({p,click,act,desktop}){
   console.log(desktop?'Electron':'Chrome','linked chart, gaps, duplicate X, anchor, panning, keyboard, legend, library and usage OK');
 }
 
+// A fixed, locally compiled three-page paper. Never run TeX on project inputs.
+async function writing({p,act,click,desktop}){
+  const cwd=path.join(dir,'paper'),stem='proof-'+process.pid;
+  const source='\\documentclass{article}\n\\begin{document}\n\\section{Data}\nSample\n\\newpage\n\\section{Model}\n\\subsection{Loss}\nError\n\\newpage\n\\section{Checks}\nTest\n\\end{document}';
+  fs.writeFileSync(path.join(cwd,stem+'.tex'),source);
+  execFileSync('tectonic',['--untrusted','--only-cached','--keep-intermediates',stem+'.tex'],
+    {cwd,windowsHide:true,timeout:20000,env:{...process.env,TECTONIC_CACHE_DIR:cwd}});
+  const pdf=path.join(cwd,stem+'.pdf'),aux=path.join(cwd,stem+'.aux');
+  const toc=fs.readFileSync(aux,'utf8');
+  assert.match(toc,/\\@abspage@last\{3\}/);
+  await p.addInitScript(fixture,true);await p.goto(url);await click('.av-continue .av-primary');
+  await p.waitForSelector('#avInput');
+  await p.evaluate(({source,pdf,toc})=>{
+    qa.contents['论文/main.tex']=source;qa.contents['论文/main.aux']=toc;
+    electronAPI.writeGetFileTree=async path=>({success:true,tree:{children:[{type:'directory',name:'论文',children:[
+      {name:'main.tex',path:path+'/论文/main.tex'},{name:'main.pdf',path:pdf},{name:'main.aux',path:path+'/论文/main.aux'},
+      {name:'part.tex',path:path+'/论文/part.tex'}]}]}});
+    electronAPI.checkPdfValid=async()=>true;
+    qa.contents['论文/part.tex']='\\subsection{Imported}\n\\input{main}';
+  },{source,pdf,toc});
+  await act('editor');await p.waitForSelector('#edPage[max="3"]');
+  const ta=p.locator('#editorText'),page=()=>p.inputValue('#edPage'),heading=()=>p.innerText('#edChapter');
+  const frame=()=>p.getAttribute('#editorPreview iframe','src');
+  const select=async term=>ta.evaluate((el,term)=>{el.focus();const i=el.value.indexOf(term);el.setSelectionRange(i,i+term.length);},term);
+  await click('#edTabOutline');await click('.ol-item:has-text("Loss")');
+  assert.equal(await page(),'2');assert.match(await frame(),/#page=2&/);
+  await p.keyboard.press('Alt+ArrowDown');assert.equal(await heading(),'Checks');assert.equal(await page(),'3');
+  await click('#edPaging [data-step="-1"]');assert.equal(await heading(),'Model');
+  await click('#edFollow');await click('.ol-item:has-text("Checks")');assert.equal(await page(),'2');
+  await click('#edFollow');assert.equal(await page(),'3');
+  await click('#edChapter');await p.fill('#edFind','loss');await p.keyboard.press('Enter');
+  assert.equal(await heading(),'Loss');assert.equal(await page(),'2');
+  await p.evaluate(pdf=>{
+    const fail=electronAPI.directCompile;
+    electronAPI.directCompile=async()=>{electronAPI.directCompile=fail;return {success:true,pdfPath:pdf};};
+    qa.frames=[];
+    const observer=new MutationObserver(records=>records.forEach(r=>r.addedNodes.forEach(el=>{
+      if(el.tagName==='IFRAME')qa.frames.push(el.src);
+    })));
+    observer.observe(document.querySelector('#editorPreview'),{childList:true});
+  },pdf);
+  await click('#edCompile');await p.waitForFunction(()=>qa.frames.length);
+  assert.deepEqual(await p.evaluate(()=>qa.frames),[await frame()]);assert.match(await frame(),/#page=2&/);
+  await click('#edConsoleToggle');
+  await p.evaluate(()=>qa.frame=document.querySelector('#editorPreview iframe'));
+  await click('#edPdfFull');assert.match(await p.getAttribute('#edFullPane iframe','src'),/#page=2&/);
+  await p.keyboard.press('Escape');
+  assert(await p.isHidden('#edFull'));
+  await select('Error');await p.keyboard.press('Alt+=');
+  assert.equal(await p.inputValue('#edMathInput'),'Error');await p.keyboard.press('Escape');
+  assert.equal(await ta.inputValue(),source);assert.equal(await p.evaluate(()=>document.activeElement.id),'editorText');
+  await click('#edMath');await click('.ed-modes label:nth-child(3)');await click('#edSymbols button:first-child');
+  assert.equal(await p.inputValue('#edMathInput'),'\\frac{Error}{b}');
+  await p.keyboard.press('Control+Enter');
+  assert((await ta.inputValue()).includes('\\begin{equation}\n\\frac{Error}{b}\n\\end{equation}'));
+  assert.match(await p.innerText('#edPdfNote'),/源码已修改/);
+  await ta.press('Control+z');assert.equal(await ta.inputValue(),source);
+  assert.equal(await ta.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),'Error');
+  await ta.press('Control+y');assert.match(await ta.inputValue(),/\\frac/);
+  await click('#edCompile');await p.waitForSelector('#edLog .lg-err button');
+  assert(await p.evaluate(()=>qa.frame===document.querySelector('#editorPreview iframe')));
+  await click('#edLog .lg-err button');assert.match(await p.innerText('#edCursor'),/^3 行/);
+  await click('#edConsoleToggle');await p.fill('#edFind','');
+  await ta.fill('A test paragraph. '.repeat(260)+'\n\\section{End}\n'+'line\n'.repeat(100));
+  await click('.ol-item:has-text("End")');
+  assert(await ta.evaluate(el=>el.scrollTop>0&&Math.abs(el.scrollHeight-document.querySelector('#edGutter').scrollHeight)<2));
+  await ta.fill('\\section{Intro}\n\\input{part}\n\\section{Last}');
+  await p.waitForSelector('.ol-item:has-text("Imported")');
+  assert.deepEqual(await p.locator('.ol-item span').allTextContents(),['Intro','Imported','Last']);
+  await click('.ol-item:has-text("Imported")');assert.match(await ta.inputValue(),/Intro/);
+  await ta.press('Control+s');await p.waitForFunction(()=>document.querySelector('#edSaveState').textContent==='已保存');
+  await click('.ol-item:has-text("Imported")');await p.waitForFunction(()=>document.querySelector('#editorText').value.includes('Imported'));
+  assert.equal(await p.locator('.ol-item').count(),3);
+  console.log(desktop?'Electron':'Chrome','navigation, wrapped lines, included files, math history, PDF targeting and failed compile OK');
+}
+
+async function paperPreview({p,act,click}){
+  const file=path.join(dir,'paper','proof-'+process.pid);
+  await p.goto(url);await p.waitForSelector('.av-intro');await act('editor');
+  const ta=p.locator('#editorText'),picker=p.locator('#edLocalPdf'),page=()=>p.inputValue('#edPage');
+  const source='\\section{Data}\n'+'observations\n'.repeat(80)+'\\section{Checks}\n'+'results\n'.repeat(30);
+  await ta.fill(source);await ta.press('Control+Home');await click('#edTabOutline');
+  await p.waitForSelector('.ol-item:has-text("Checks")');
+  await picker.setInputFiles([file+'.pdf',file+'.aux']);await p.waitForSelector('#edPage[max="3"]');
+  await ta.evaluate(el=>el.scrollTop=el.scrollHeight);
+  await p.waitForFunction(()=>document.querySelector('#edPage').value==='3');
+  assert.equal(await ta.evaluate(el=>el.selectionStart),0);
+  const src=()=>p.getAttribute('#editorPreview iframe','src'),before=await src();
+  await picker.setInputFiles({name:'bad.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-bad')});
+  await p.waitForSelector('.av-notice:has-text("PDF 文件不完整")');assert.equal(await src(),before);
+  await picker.setInputFiles(file+'.pdf');
+  await p.waitForFunction(()=>document.querySelector('#edPage').value==='1');
+  await click('.ol-item:has-text("Checks")');await p.fill('#edPage','3');await click('#edPin');
+  await click('#edPaging [data-step="-1"]');assert.equal(await page(),'2');
+  await click('.ol-item:has-text("Checks")');assert.equal(await page(),'3');
+  await ta.press('Control+End');await ta.press('Alt+=');
+  await p.fill('#edMathInput','a-b');await click('#edApply');
+  assert.equal(await ta.inputValue(),source+'\\(a-b\\)');
+  await ta.press('Control+End');await ta.press('Alt+=');await click('.ed-modes label:nth-child(2)');
+  await p.fill('#edMathInput','x^2');await click('#edApply');assert((await ta.inputValue()).endsWith('\\[\nx^2\n\\]'));
+  await ta.press('Control+s');await click('#edBackToProject');await act('editor');
+  assert.equal(await p.locator('#editorPreview iframe').count(),0);
+  assert((await ta.inputValue()).endsWith('\\[\nx^2\n\\]'));
+  console.log('Chrome local PDF, bad file, manual link, scroll, formula at end and draft OK');
+}
+
 (async()=>{
   for(const desktop of [false,true]){
+    if(process.argv.includes('--paper')){await run(desktop,writing);if(!desktop)await run(false,paperPreview);continue;}
     if(process.argv.includes('--charts')){await run(desktop,charts);continue;}
     if(process.argv.includes('--panels')){await run(desktop,panels);continue;}
     if(process.argv.includes('--design')){await run(desktop,navigation);await run(desktop,collections);await run(desktop,design);continue;}

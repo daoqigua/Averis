@@ -477,7 +477,7 @@ body.av-next :is(.av-list-tools,.av-file-filter,.av-composer-tools,.av-solve,.av
 /* Keep a single focus edge on fields and on compound controls. */
 @media(forced-colors:none) {
   body.av-next :is(#avShell,#view-editor,#chartLibrary,.cfg-drawer)
-  :is(input:not([type=checkbox],[type=radio],[type=color],[type=range],[type=file],#avSearch),textarea:not(#avInput,#editorText),select) {
+  :is(input:not([type=checkbox],[type=radio],[type=color],[type=range],[type=file],#avSearch),textarea:not(#avInput,#editorText,#edMathInput),select) {
     caret-color:var(--av-blue);
     transition:border-color var(--av-field-ease),box-shadow var(--av-field-ease),background-color var(--av-field-ease);
     &:where(:enabled:hover) { border-color:color-mix(in srgb,var(--av-muted) 54%,var(--av-surface)); }
@@ -944,13 +944,14 @@ body.av-next #view-editor.av-editor-surface .ed-layout { padding:0;gap:0; }
   scrollbar-width:thin;overscroll-behavior-x:contain;scroll-padding-inline:6px;
 }
 #view-editor .ed-tb-sep { height:16px;margin:0 6px;background:var(--av-border-strong); }
-#view-editor :is(#edImage,#edTable) { gap:5px;width:auto;padding:0 8px; }
+#view-editor :is(#edMath,#edImage,#edTable) { gap:5px;width:auto;padding:0 8px; }
 #view-editor .ed-tb-scroll .ed-format { width:96px;padding-inline:8px;background-color:var(--av-surface-2); }
 #view-editor [role=toolbar] :is(.ed-tb-btn,.ed-format):enabled:hover { color:var(--av-blue);background-color:var(--av-blue-soft); }
-@container (max-width:460px) {
+@container (max-width:520px) {
   #view-editor :is(#edTable,#edImage) span { display:none; }
 }
 @container (max-width:390px) {
+  #view-editor #edMath span { display:none; }
   #view-editor .ed-tb-scroll .ed-tb-btn { min-width:28px;padding-inline:4px; }
   #view-editor .ed-tb-scroll .ed-format { width:90px; }
   #view-editor .ed-tb-sep { margin-inline:1px; }
@@ -962,7 +963,75 @@ body.av-next #view-editor.av-editor-surface .ed-layout { padding:0;gap:0; }
 #view-editor .ed-console-log { font-size:var(--av-caption); }
 #view-editor #edSaveState { font-size:var(--av-caption);color:var(--av-muted); }
 #view-editor .lg-err button { border:0;background:transparent;color:var(--av-blue);text-decoration:underline; }
-#view-editor #editorText { font-family:var(--av-font-code); }
+#view-editor #edMath i { font:italic 600 16px Cambria,serif;color:var(--av-blue); }
+#view-editor :is(#editorText,#edGutter) { font:calc(13px * var(--av-font-scale))/1.78 var(--av-font-code);tab-size:2; }
+#view-editor #editorText {
+  background:linear-gradient(color-mix(in srgb,var(--av-blue) 5%,transparent) 0 0) 0 var(--line-y,12px) / 100% var(--line-h,0px) no-repeat local var(--av-canvas);
+  caret-color:var(--av-blue);outline-offset:-2px;
+}
+#view-editor #editorText:focus-visible { outline:0;box-shadow:inset 0 2px var(--av-blue-soft); }
+#edGutter { position:relative;background:var(--av-surface);color:var(--av-muted); }
+#edGutter div { position:relative;visibility:hidden;box-sizing:border-box;width:var(--text-width);padding-inline:14px;white-space:pre-wrap;overflow-wrap:break-word;text-align:left; }
+#edGutter div::before { content:attr(data-line);position:absolute;left:0;top:0;text-align:right;width:36px;font-size:var(--av-caption);line-height:inherit;visibility:visible; }
+#edGutter .current::before { color:var(--av-blue);font-weight:700;box-shadow:inset 2px 0 var(--av-blue); }
+#edLocation,#edPaging,.ed-symbols,.ed-modes { display:flex;align-items:center;gap:4px; }
+#edLocation { padding:3px 12px;border-bottom:var(--av-line);background:var(--av-surface);font-size:var(--av-caption); }
+#edLocation button,#edPaging button,.ed-symbols button,.ed-modes label { color:var(--av-muted);background:transparent;border:none;min-width:26px;min-height:26px;border-radius:var(--av-radius);font-size:var(--av-caption); }
+#view-editor :is(#edLocation,#edPaging,.ed-symbols) button:enabled:hover { color:var(--av-blue);background:var(--av-blue-soft); }
+#edLocation #edChapter { text-align:left;color:var(--av-text);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline:6px; }
+#edCursor { margin-left:auto;color:var(--av-muted);white-space:pre;font-variant-numeric:tabular-nums; }
+#view-editor:has(#edTabOutline.active) .ed-side-head { display:none; }
+#edOutline { margin-top:10px;scroll-padding-top:44px; }
+#edFind { position:sticky;top:0;z-index:1;width:100%;height:32px;padding:0 9px;margin-bottom:8px;color:var(--av-text);border:var(--av-line);background:var(--av-canvas);border-radius:var(--av-radius); }
+#edFind:focus-visible { outline-offset:-2px; }
+#edHeadings .ol-item { display:flex;align-items:baseline;gap:6px;line-height:1.7;font-size:var(--av-caption); }
+#edHeadings .ol-item span { flex:1;overflow:hidden;text-overflow:ellipsis; }
+#edHeadings :is(.lv0,.lv1) { font-weight:650;color:var(--av-text); }
+#edHeadings :is(.lv2,.lv3) { color:var(--av-muted); }
+#edHeadings small { font:11px var(--av-font-code);color:var(--av-muted); }
+#edHeadings .ol-item[aria-current] { background:var(--av-blue-soft);color:var(--av-blue);box-shadow:inset 2px 0 var(--av-blue); }
+#edHeadings .ol-item:focus-visible { outline-offset:-2px; }
+#edMathDialog { width:min(460px,94vw); }
+#edMathDialog header { justify-content:space-between; }
+#edMathDialog footer small { margin-right:auto; }
+.ed-modes { border-radius:var(--av-radius);padding:3px;background:var(--av-surface-2); }
+.ed-modes label { position:relative;flex:1;display:grid;place-items:center;cursor:pointer;height:31px;font-weight:550; }
+.ed-modes input { position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer; }
+.ed-modes label:has(:checked) { color:var(--av-blue);background:var(--av-canvas);box-shadow:0 1px 3px #10294b16; }
+.ed-modes label:has(:focus-visible) { outline:2px solid var(--av-focus); }
+.ed-symbols button { flex:1;padding:4px 0; }
+.ed-symbols button::before { content:attr(data-symbol);display:block;font:italic 20px/28px 'Cambria Math',serif;color:var(--av-text); }
+#edExpression { display:grid;gap:4px;background:var(--av-surface);border:var(--av-line);border-radius:var(--av-radius);padding:10px 12px; }
+#edExpression:focus-within { border-color:var(--av-focus);box-shadow:0 0 0 3px var(--av-blue-soft); }
+#edExpression code { color:var(--av-blue);font:var(--av-caption) var(--av-font-code); }
+#edMathDialog #edMathInput { width:100%;outline:0;box-shadow:none;border:0;padding:2px;background:none;color:var(--av-text);font:15px/1.55 var(--av-font-code);resize:vertical; }
+#edPreviewCol { flex-direction:column; }
+#view-editor #edPreviewCol.ed-expanded { position:fixed;inset:0;z-index:95;width:100%;padding:0;background:var(--av-canvas); }
+#edPreviewCol.ed-expanded :is(.ed-preview-head,#edPin,#edPaging label:last-child) { display:none; }
+#edPreviewCol.ed-expanded #edPaging { justify-content:center; }
+#edFullTitle { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+#edFullClose { flex:none; }
+#edPreviewCol .ed-preview-head>span { color:var(--av-text);font-size:var(--av-caption);font-weight:650;margin-right:auto; }
+#edPaging { justify-content:space-between;flex-wrap:wrap;padding:5px 8px;font-size:var(--av-caption);color:var(--av-muted); }
+#edPaging [data-step] { font-size:18px; }
+#edPaging label { display:inline-flex;align-items:center;gap:4px;cursor:pointer; }
+#edPage { width:42px;padding:3px;text-align:center;background:var(--av-surface);color:var(--av-text);border:var(--av-line);border-radius:var(--av-radius);font:inherit; }
+#edPage::-webkit-inner-spin-button { appearance:none; }
+#edPaging #edPin { color:var(--av-blue);padding-inline:5px; }
+#edPaging input { accent-color:var(--av-blue); }
+#edPdfNote { text-align:left;padding:5px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--av-caption);color:var(--av-muted); }
+#edPdfNote.stale { color:var(--av-amber); }
+#view-editor .ed-preview-pane { scrollbar-gutter:auto; }
+#editorPreview .preview-empty { color:var(--av-muted);font-size:var(--av-body-size); }
+#editorPreview .preview-empty span { color:var(--av-blue); }
+#editorPreview .preview-empty button { border:var(--av-line);background:var(--av-canvas);color:var(--av-blue); }
+#editorPreview .preview-empty button:hover { background:var(--av-blue-soft);border-color:var(--av-blue); }
+#editorPreview .preview-empty small { font-size:var(--av-caption); }
+@media(prefers-reduced-motion:no-preference) {
+  body.av-next:not([data-material=performance]) :is(#edHeadings button,#edLocation button,#edPaging button,.ed-symbols button,.ed-modes label,#edPdfNote,#edExpression) {
+    transition:background-color var(--av-field-ease),color var(--av-field-ease),box-shadow var(--av-field-ease);
+  }
+}
 body.av-next #chartLibrary .primary-btn { background:var(--av-blue);color:var(--av-on-accent); }
 body.av-next #chartLibrary .chart-tile .chart-sheet { border:0; }
 @media(min-width:821px) and (min-height:500px) {
