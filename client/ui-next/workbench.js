@@ -1500,7 +1500,7 @@
     const welcome=`<section class="av-intro" aria-label="选择项目类型">
       ${[['math','数学建模','导入赛题与数据','建模、求解与验证'],['survey','市场调查','整理问卷与样本','分析数据与团队审核']].map(([type,title,material,goal])=>`
         <button class="av-start-type" data-action="new" data-type="${type}">
-          <img src="ui-next/${type}.svg?v=12" alt="">
+          <img src="ui-next/${type}.svg?v=24" alt="">
           <strong>${title}</strong><span>${material}<br>${goal}</span>
           <b>创建项目 ${icon('arrow',17)}</b>
         </button>`).join('')}</section>`;

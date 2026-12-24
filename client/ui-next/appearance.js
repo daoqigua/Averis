@@ -27,7 +27,7 @@
   const DEFAULT_MATERIAL = 'solid';
   const PRESETS = {
     light: [
-      { id: 'pure', label: '纯白', background: '#ffffff', foreground: '#192436', accent: '#2055c8' },
+      { id: 'pure', label: '晴空 · 澄蓝', background: '#ffffff', foreground: '#0c2240', accent: '#114fb0' },
       { id: 'paper', label: '暖纸', background: '#fffaf0', foreground: '#29251f', accent: '#7048a8' }
     ],
     dark: [
@@ -40,7 +40,7 @@
     mode: 'light',
     contrast: 'default',
     font: 'system',
-    light: { preset: 'pure', background: '#ffffff', foreground: '#192436', accent: '#2055c8' },
+    light: { preset: 'pure', background: '#ffffff', foreground: '#0c2240', accent: '#114fb0' },
     dark: { preset: 'graphite', background: '#0f1115', foreground: '#f1f3f4', accent: '#8ab4f8' }
   };
   const FONT_IDS = FONTS.map(font => font.id);
@@ -94,7 +94,7 @@
     if (mode === 'light' && presetId === 'pure' && source.background === '#ffffff' &&
         ((['#111111', '#202124'].includes(source.foreground) && source.accent === '#2563eb') ||
          (source.foreground === '#20211f' && source.accent === '#262724') ||
-         (source.foreground === '#10213e' && source.accent === '#2055c8'))) return { ...fallback };
+         (['#10213e', '#192436'].includes(source.foreground) && source.accent === '#2055c8'))) return { ...fallback };
     let customized = presetId === 'custom';
     const result = {};
     ['background', 'foreground', 'accent'].forEach(key => {
@@ -146,7 +146,7 @@
   }
 
   // Keep stored colors intact. Check secondary text and links against every reading surface.
-  function tones({background:bg, foreground:ink, accent}, strong) {
+  function tones({background:bg, foreground:ink, accent, preset}, strong) {
     const dark = contrast(bg, '#ffffff') > contrast(bg, '#000000');
     const end = dark ? '#ffffff' : '#000000';
     if (contrast(bg,ink)<4.5) ink=end; // The settings form must stay legible during an invalid preview.
@@ -154,9 +154,10 @@
       const shade = mix(bg, color, weight);
       return contrast(shade, ink) >= 4.5 ? shade : bg;
     };
-    const panel = surface(ink, dark ? .055 : .025);
-    const raised = surface(ink, dark ? .115 : .06);
-    const selection = surface(accent, dark ? .16 : .075);
+    const sky = preset === 'pure';
+    const panel = sky ? '#f9fbfe' : surface(ink, dark ? .055 : .025);
+    const raised = sky ? '#f1f5fb' : surface(ink, dark ? .115 : .06);
+    const selection = sky ? '#e4eeff' : surface(accent, dark ? .16 : .075);
     const readable = color => {
       for (let i=0;i<=20;i++) {
         const tone = mix(color, end, i/20);
@@ -167,8 +168,8 @@
     const blue = readable(accent);
     return {
       '--av-text':ink, '--av-surface':panel, '--av-surface-2':raised, '--av-surface-raised':dark ? raised : bg,
-      '--av-muted':readable(mix(bg,ink,strong ? .92 : .76)),
-      '--av-faint':readable(mix(bg,ink,strong ? .92 : .68)),
+      '--av-muted':readable(sky && !strong ? '#465f7b' : mix(bg,ink,strong ? .92 : .76)),
+      '--av-faint':readable(sky && !strong ? '#4f657f' : mix(bg,ink,strong ? .92 : .68)),
       '--av-blue':blue, '--av-blue-soft':selection,
       '--av-on-accent':contrast(blue,'#ffffff') >= 4.5 ? '#ffffff' : '#000000',
       '--av-green':readable(dark ? '#74d6aa' : '#086649'),

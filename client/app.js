@@ -2472,10 +2472,19 @@
     $('#edDemoBadge').hidden = edLive;
     var ta = $('#editorText');
     const headings=$('#edHeadings'),find=$('#edFind');
+    const side=$('#edSide'),sideToggle=$('#edSideToggle');
+    function showSide(open) {
+      side.hidden=!open;
+      sideToggle.setAttribute('aria-expanded',String(open));
+      sideToggle.title=(open?'收起':'展开')+'文件与大纲';
+      sideToggle.setAttribute('aria-label',sideToggle.title);
+    }
+    sideToggle.onclick=()=>showSide(side.hidden);
     headings.onclick=e=>edVisit(edSections[e.target.closest('button')?.dataset.k]);
     $('#edPrev').onclick=()=>edVisit(edSections[edSections.indexOf(edHere)-1]);
     $('#edNext').onclick=()=>edVisit(edSections[edSections.indexOf(edHere)+1]);
     $('#edChapter').onclick=()=>{
+      if(side.hidden)showSide(true);
       if($('#edOutline').hidden)$('#edTabOutline').click();
       find.focus();find.select();
     };

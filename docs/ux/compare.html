@@ -29,7 +29,7 @@
   @media(max-width:960px) { main { grid-template-columns:1fr } }
 </style>
 <header><h1><img src="../../client/ui-next/mark-v2-convergence.svg?v=12" alt="">Averis · 界面对比</h1>
-  <a href="../../client/index.html?v=5.1.0-r23">打开浏览器工作台 ↗</a></header>
+  <a href="../../client/index.html?v=5.1.0-r24">打开浏览器工作台 ↗</a></header>
 <p>Chrome 同一视口 1366 × 768。桌面功能使用隔离测试项目，未连接模型。点击截图查看原图。</p>
 <details id="motion">
   <summary>查看图片插入、三线表编辑、文献与交叉引用 · 约 33 秒</summary>
@@ -49,6 +49,7 @@
   <figure id="after"><figcaption>改造后 <small>5.1 · 中性灰阶与动效</small></figcaption><a><img alt=""></a></figure>
 </main>
 <aside><b>新增场景</b>
+  <a href="sky/after-folded.png">收起论文文件与大纲</a>
   <a href="build/after-choose.png">导出 PDF 版本确认</a>
   <a href="controls/cell.png">表格右键菜单</a><a href="controls/dark.png">深色菜单</a>
   <a href="feedback/final-loading.png">读取项目</a><a href="feedback/final-query.png">搜索无结果</a>
@@ -63,6 +64,12 @@
 </aside>
 <script>
   if(location.hash==='#motion')document.getElementById('motion').open=true;
+  const sky={
+    start:['澄蓝 · 开始新项目','首次打开时，浅蓝侧栏标明当前位置。两张卡片保留项目类型说明，悬停或键盘聚焦时突出创建入口。'],
+    overview:['澄蓝 · 项目概览','最近项目卡片内突出“打开项目”，侧栏的“新建项目”改为次要操作。'],
+    workspace:['澄蓝 · 求解工作台','当前项目与建模步骤分别高亮。运行信息使用浅底，深蓝按钮用于检查并求解。'],
+    writing:['澄蓝 · 论文编辑','工具栏左端可独立收放文件与大纲。收起后点击当前章节，或在源码区按 Ctrl+Shift+O，可展开并查找章节。']
+  };
   const insert={
     image:['论文插图','选取项目图片，拖动滑块预览相对正文宽度。确认图注、标签和文件路径后再插入。'],
     grid:['三线表编辑','将四列样例数据粘贴进网格，可逐列调整对齐。光标放在已有的三线表内再点表格，可直接修改原表。'],
@@ -108,6 +115,7 @@
     cards:['图表卡片','鼠标停在第二张卡片，第一张仍处于选中状态。宽屏滚动中栏时，左侧分类和右侧预览留在原位。']
   };
   const pages={
+    ...sky,
     ...insert,
     ...build,
     ...paper,
@@ -134,9 +142,9 @@
   function update() {
     const [label,text]=pages[menu.value];
     document.querySelector('#description').textContent=text;
-    const group=Object.hasOwn(insert,menu.value)?'insert':Object.hasOwn(build,menu.value)?'build':Object.hasOwn(paper,menu.value)?'paper':Object.hasOwn(plots,menu.value)?'plots':Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
+    const group=Object.hasOwn(sky,menu.value)?'sky':Object.hasOwn(insert,menu.value)?'insert':Object.hasOwn(build,menu.value)?'build':Object.hasOwn(paper,menu.value)?'paper':Object.hasOwn(plots,menu.value)?'plots':Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
     baseline.parentElement.hidden=!!group;
-    const [before,after]=group==='insert'?['5dc8a22 · r22','5.1 · r23']:group==='build'?['e993c24 · r21','5.1 · r22']:group==='paper'?['52d408e · r20','5.1 · r21']:group==='plots'?['f0e9d01 · r19','5.1 · r20']:group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
+    const [before,after]=group==='sky'?['9738b4b · r23','5.1 · r24']:group==='insert'?['5dc8a22 · r22','5.1 · r23']:group==='build'?['e993c24 · r21','5.1 · r22']:group==='paper'?['52d408e · r20','5.1 · r21']:group==='plots'?['f0e9d01 · r19','5.1 · r20']:group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
       [baseline.value==='previous'?'3178ae2 · 石墨色':'80701af · 最初版','5.1 · 中性灰阶与动效'];
     document.querySelector('#before small').textContent=before;
     document.querySelector('#after small').textContent=after;
@@ -149,7 +157,7 @@
   }
   function selectPage() {
     const key=location.hash.slice(1);
-    menu.value=Object.hasOwn(pages,key)?key:'image';
+    menu.value=Object.hasOwn(pages,key)?key:'start';
     update();
   }
   baseline.onchange=update;
