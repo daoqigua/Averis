@@ -320,7 +320,7 @@ async function preview({p,act,click,txt,desktop}){
   await act('editor');
   assert(await p.isDisabled('#edCompile'));
   assert(await p.isDisabled('#btnEditorExport'));
-  await click('#edSettingsBtn');await click('#edAutosave');await click('#edSettingsBtn');
+  await click('#edAutosave');
   await p.fill('#editorText','论文甲');
   await p.waitForFunction(()=>Object.values(localStorage).includes('论文甲'));
   await click('#edBackToProject');
@@ -812,6 +812,10 @@ async function design({p,act,click,desktop}) {
   assert.equal(await p.inputValue('#avInput'),'任务说明');
   await p.emulateMedia({reducedMotion:'reduce'});
   await act('editor');await p.waitForSelector('#editorText');await sample('editor');
+  await click('#edConsoleToggle');
+  await p.locator('#edLogFile').setInputFiles({name:'main.log',mimeType:'text/plain',buffer:Buffer.from('error: main.tex:3: Undefined control sequence\n! Undefined control sequence.\nl.3 \\bad')});
+  await click('#edIssues button');assert.equal(await p.locator('#edIssues button').count(),1);
+  await sample('compile errors');await click('#edConsoleToggle');
   await click('#edSettingsBtn');await click('#edEngine');await p.keyboard.press('Escape');
   assert(await p.isVisible('#edSettings'));
   await p.keyboard.press('Escape');assert.equal(await p.evaluate(()=>document.activeElement.id),'edSettingsBtn');
@@ -1229,6 +1233,94 @@ async function writing({p,act,click,desktop}){
   console.log(desktop?'Electron':'Chrome','navigation, wrapped lines, included files, math history, PDF targeting and failed compile OK');
 }
 
+async function publishing({p,click,act,desktop}){
+  await p.addInitScript(fixture,true);await p.goto(url);
+  await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
+  await p.evaluate(()=>{
+    qa.events=[];qa.contents['论文/part.tex']='Heading\nIncluded text';
+    const tree=electronAPI.writeGetFileTree;
+    electronAPI.writeGetFileTree=async path=>{
+      const r=await tree(path);
+      r.tree.children[0].children.push({name:'part.tex',path:path+'/论文/part.tex'});
+      return r;
+    };
+    electronAPI.writeFileContent=async(path,text)=>{
+      qa.events.push('write');
+      if(qa.hold)await new Promise(r=>qa.release=r);
+      qa.contents['论文/main.tex']=text;
+      return {success:true};
+    };
+    electronAPI.directCompile=async(...args)=>{
+      qa.events.push('compile');qa.args=args;
+      return {success:false,error:'./main.tex:3: Undefined control sequence.\nl.3 \\bad\n! Missing $ inserted.\nl.4 x_y\nerror: part.tex:2: Error in included file\n'+'detail\n'.repeat(50)};
+    };
+  });
+  await act('editor');const ta=p.locator('#editorText'),summary=()=>p.innerText('#edSummary');
+  await p.waitForFunction(()=>document.querySelector('#editorText').value.includes('Methods'));
+  const status=text=>p.waitForFunction(s=>document.querySelector('#edStatus').textContent===s,text);
+  const events=()=>p.evaluate(()=>qa.events);
+  await p.evaluate(()=>qa.hold=true);
+  await ta.fill(paper);await ta.press('Control+s');await p.waitForFunction(()=>qa.release);
+  await ta.press('Control+b');await ta.press('Control+b');
+  assert(await p.isDisabled('#btnEditorExport'));assert(await p.isDisabled('#edCompile'));
+  await p.evaluate(()=>{qa.hold=false;qa.release()});await status('编译失败');
+  assert.deepEqual(await events(),['write','compile']);
+  assert.deepEqual(await p.evaluate(()=>qa.args),['D:/QA/traffic/论文/main.tex','D:/QA/traffic',false,'xelatex']);
+  assert.equal(await p.locator('#edIssues button').count(),3);
+  await ta.press('F8');assert.match(await p.innerText('#edCursor'),/^3 行/);
+  await ta.press('F8');assert.match(await p.innerText('#edCursor'),/^4 行/);
+  await ta.press('Shift+F8');assert.match(await p.innerText('#edCursor'),/^3 行/);
+  await click('#edRawToggle');assert.match(await p.innerText('#edHistory'),/detail/);
+  await click('#edRawToggle');await click('#edIssues button[data-line="2"]');
+  await p.waitForFunction(()=>document.querySelector('#editorText').value.includes('Included text'));
+  assert.match(await p.innerText('#edCursor'),/^2 行/);
+  assert.equal(await p.innerText('#edReportAction'),'返回主文件');
+  await click('#edReportAction');await status('主文件已打开');
+  await p.evaluate(()=>{qa.events=[];qa.hold=true;qa.release=null});
+  await ta.fill(paper+' A');await ta.press('Control+s');await p.waitForFunction(()=>qa.release);
+  await ta.fill(paper+' B');await p.evaluate(()=>{qa.hold=false;qa.release()});
+  await p.waitForFunction(()=>qa.contents['论文/main.tex'].endsWith(' A'));
+  assert.equal(await p.innerText('#edSaveState'),'未保存');
+  await p.evaluate(()=>{electronAPI.averisCreateRevision=async()=>({success:false,error:'快照失败'})});
+  await click('#edCompile');await status('保存失败');
+  assert.deepEqual(await events(),['write']);assert.equal(await ta.inputValue(),paper+' B');
+  await p.evaluate(()=>{electronAPI.averisCreateRevision=async()=>({success:true})});
+  await click('#edRetrySave');await p.waitForFunction(()=>qa.contents['论文/main.tex'].endsWith(' B'));
+  await status('已保存');assert.equal(await summary(),'源码已保存');
+  assert.match(await p.innerText('#edSavedAt'),/^\d\d:\d\d:\d\d$/);
+  await p.evaluate(pdfPath=>{
+    qa.events=[];
+    electronAPI.directCompile=async()=>{qa.events.push('compile');return {success:true,pdfPath}};
+    electronAPI.checkPdfValid=async()=>{qa.events.push('check');return !qa.invalid};
+    electronAPI.averisDownloadPdf=async()=>{qa.events.push('copy');return {success:true,path:'D:/QA/main.pdf'}};
+    electronAPI.openInFinder=async path=>{qa.opened=path};
+  },path.join(dir,'paper','proof-'+process.pid+'.pdf'));
+  await click('#edCompile');await status('编译成功');
+  await p.evaluate(()=>{qa.old=document.querySelector('#editorPreview iframe');qa.invalid=true});
+  await click('#edCompile');await status('编译失败');
+  assert(await p.evaluate(()=>qa.old&&qa.old===document.querySelector('#editorPreview iframe')));
+  assert.match(await summary(),/编译失败/);
+  await click('#edPdfDownload');await p.keyboard.press('Escape');
+  await click('#edPdfDownload');await click('#edStaleDialog [value=previous]');await status('PDF 导出失败');
+  assert.deepEqual(await events(),['compile','check','compile','check','check']);
+  await p.evaluate(()=>{qa.invalid=false;qa.events=[]});await ta.fill(paper+' C');
+  await click('#edPdfDownload');await click('#edStaleDialog [value=update]');await status('PDF 已导出');
+  assert.deepEqual(await events(),['write','compile','check','copy']);
+  await click('#edReportAction');assert.equal(await p.evaluate(()=>qa.opened),'D:/QA/main.pdf');
+  await p.evaluate(()=>{
+    qa.events=[];
+    electronAPI.averisExportWord=async()=>{qa.events.push('word');throw Error('文件正被使用')};
+  });
+  await ta.fill(paper+' D');await click('#btnEditorExport');await status('Word 导出失败');
+  await p.evaluate(()=>electronAPI.averisExportWord=async()=>{qa.events.push('word');return {success:true,path:'D:/QA/out.docx'}});
+  await click('#edReportAction');await status('Word 已导出');await click('#edReportAction');
+  assert.equal(await p.evaluate(()=>qa.opened),'D:/QA/out.docx');
+  assert.deepEqual(await events(),['write','word','word']);
+  await click('#edAutosave');await ta.fill(paper+' E');await click('#edBackToProject');
+  await p.waitForSelector('#avInput');assert.equal(await p.evaluate(()=>qa.contents['论文/main.tex']),paper+' E');
+  console.log(desktop?'Electron':'Chrome','save ordering, snapshot guard, F8, cross-file errors, PDF validation and Word retry OK');
+}
+
 async function paperPreview({p,act,click}){
   const file=path.join(dir,'paper','proof-'+process.pid);
   await p.goto(url);await p.waitForSelector('.av-intro');await act('editor');
@@ -1256,12 +1348,20 @@ async function paperPreview({p,act,click}){
   await ta.press('Control+s');await click('#edBackToProject');await act('editor');
   assert.equal(await p.locator('#editorPreview iframe').count(),0);
   assert((await ta.inputValue()).endsWith('\\[\nx^2\n\\]'));
-  console.log('Chrome local PDF, bad file, manual link, scroll, formula at end and draft OK');
+  await click('#edConsoleToggle');
+  await p.locator('#edLogFile').setInputFiles({name:'sample.log',mimeType:'text/plain',buffer:Buffer.from('main.tex:2: Missing $ inserted.\nother.tex:3: error')});
+  await p.waitForSelector('#edIssues button:disabled');await ta.press('F8');
+  assert.match(await p.innerText('#edCursor'),/^2 行/);
+  await click('#edAutosave');await ta.fill(source);
+  assert.equal(await p.innerText('#edSaveState'),'等待保存');
+  await p.waitForFunction(()=>document.querySelector('#edSaveState').textContent==='已保存到浏览器');
+  assert(await p.evaluate(src=>Object.values(localStorage).includes(src),source));
+  console.log('Chrome local PDF, bad file, manual link, scroll, formula at end, local errors and autosave OK');
 }
 
 (async()=>{
   for(const desktop of [false,true]){
-    if(process.argv.includes('--paper')){await run(desktop,writing);if(!desktop)await run(false,paperPreview);continue;}
+    if(process.argv.includes('--paper')){await run(desktop,writing);await run(desktop,publishing);if(!desktop)await run(false,paperPreview);continue;}
     if(process.argv.includes('--charts')){await run(desktop,charts);continue;}
     if(process.argv.includes('--panels')){await run(desktop,panels);continue;}
     if(process.argv.includes('--design')){await run(desktop,navigation);await run(desktop,collections);await run(desktop,design);continue;}

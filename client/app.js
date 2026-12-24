@@ -475,6 +475,7 @@
   }
   function prepareAppClose() {
     if (appClosing) return Promise.resolve(false);
+    if(edCompiling||edExporting){toast('请等待论文编译或导出完成后再关闭',{icon:'info'});return Promise.resolve(false);}
     if (running || pending || stopping) { toast('任务正在准备、运行或收尾，请先停止并等待结束', { icon: 'info' }); return Promise.resolve(false); }
     appClosing = true; syncSend();
     var pendingChats = sessions.filter(function (s) {
@@ -659,14 +660,14 @@
     }).catch(function () {});
   }
   function openTaskInEditor(s) {
-    if (edDirty || edSavePending || edLoading || edCompiling || edWordBusy) { toast('请先保存并等待编辑器操作完成，再打开其他项目', { icon: 'info' }); return false; }
+    if (edDirty || edSavePending || edLoading || edCompiling || edExporting) { toast('请先保存并等待编辑器操作完成，再打开其他项目', { icon: 'info' }); return false; }
     if (busy()) { toast('任务运行或收尾期间不能进入手动论文编辑，请结束当前任务后再试', { icon: 'info' }); return false; }
     if (!s || typeof s.path !== 'string' || !s.path) { toast('当前项目没有可打开的本机路径', { icon: 'info' }); return false; }
     edReturnToNext = true;
     switchView('editor');
     edInit();
     edAttachProject({ name: s.title || s.name || '项目', path: s.path, texFile: null, pdfFile: s.pdfFile || null, manualPaperEdit: !!s.manualPaperEdit });
-    toast(s.pdfFile ? '已打开只读 PDF 预览；如需手动修改，请创建或导入 LaTeX 源稿。' : '已打开论文编辑工作区；修改 LaTeX 源文件后可保存并重新编译。', { icon: 'check' });
+    if(s.pdfFile)toast('已打开只读 PDF 预览。如需手动修改，请创建或导入 LaTeX 源稿。',{icon:'info'});
     return true;
   }
   loadRealSessions();
@@ -1363,7 +1364,7 @@
   // ---------- 编辑器：LaTeX 工作台 ----------
   // exe：内核写作项目（真实磁盘文件 + TinyTeX 编译 + pandoc 导出 Word）；浏览器：内存演示样例，诚实标注。
   var edInited = false, edLive = false, edProject = null, edNodes = [], edActive = null;
-  var edDirty = false, edUndoStack = [], edRedoStack = [], edPdf = '', edPdfStatus = 'none', edPdfRenderSeq = 0, edCanCompile = false, edCompiling = false, edWordBusy = false, edLoading = false;
+  var edDirty = false, edUndoStack = [], edRedoStack = [], edPdf = '', edPdfStatus = 'none', edPdfRenderSeq = 0, edCanCompile = false, edCompiling = false, edExporting = false, edLoading = false;
   var edLastPushTs = 0, edEditTimer = null, edReturnToNext = false;
   var edAutoTimer, edBrowserKey = 'averis.ed.draft.';
   var edDemo = {};
@@ -1392,37 +1393,111 @@
   }
   function edSetStatus(cls, text) { var p = $('#edStatus'); p.className = 'ed-pill ' + cls + (cls === 'run' ? ' av-loading' : ''); p.textContent = text; }
   function edLog(msg, cls) {
-    var box = $('#edLog');
-    var t = new Date(); var hh = ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2);
-    var line = document.createElement('div');
-    if (cls) line.className = cls;
-    line.innerHTML = '<span class="lg-t">[' + hh + ']</span> ' + esc(msg);
-    var match = cls === 'lg-err' && String(msg).match(/(?:^|\s)(?:(.+?\.tex):|l\.|line\s+)(\d+)\b/i);
-    if (match && edActive) {
-      var source = edActive, row = Number(match[2]) - 1;
-      if (match[1]) {
-        var rel = match[1].replace(/\\/g, '/').replace(/^\.\//, '');
-        var files = edNodes.filter(function (n) { return n.rel === rel || n.path.replace(/\\/g, '/') === rel || n.name === rel; });
-        source = files.length === 1 ? files[0] : null;
-      }
-      if (source && row >= 0) {
-        var jump = document.createElement('button');
-        jump.type = 'button'; jump.textContent = '定位到 ' + source.name + ' 第 ' + (row + 1) + ' 行';
-        jump.onclick = function () {
-          if (edNodes.indexOf(source) < 0) return toast('请查看当前项目的编译记录');
-          if (edActive === source) edJumpLine(row); else edOpen(source, row);
-        };
-        line.appendChild(jump);
-      }
-    }
+    const box=$('#edHistory'),line=document.createElement('div');
+    const follow=box.scrollTop+box.clientHeight>=box.scrollHeight-8;
+    if(cls)line.className=cls;
+    line.innerHTML='<span class="lg-t">'+new Date().toTimeString().slice(0,8)+'</span> '+esc(msg);
     box.appendChild(line);
-    while (box.children.length > 400) box.removeChild(box.firstChild);
-    box.scrollTop = box.scrollHeight;
+    while(box.children.length>400)box.firstChild.remove();
+    if(follow)box.scrollTop=box.scrollHeight;
   }
   function edLogOpen(open) {
-    $('#edLog').hidden = !open;
-    $('#edConsoleToggle').setAttribute('aria-expanded', String(open));
-    $('#edConsoleToggle').style.transform = open ? 'rotate(180deg)' : '';
+    $('#edLog').hidden=!open;
+    $('#edConsoleToggle').setAttribute('aria-expanded',String(open));
+    if(open&&!$('#edHistory').hidden)$('#edHistory').scrollTop=$('#edHistory').scrollHeight;
+  }
+  function edRaw(show){
+    $('#edIssues').hidden=show;
+    $('#edHistory').hidden=!show;
+    $('#edRawToggle').textContent=show?'返回摘要':'原始日志';
+    if(show)$('#edHistory').scrollTop=$('#edHistory').scrollHeight;
+    window.AverisMotion?.enter($(show?'#edHistory':'#edIssues'),'translateY(3px)',145);
+  }
+  function edReport(title,detail,action,run){
+    $('#edKeys').hidden=true;
+    delete $('#edReport').dataset.main;
+    delete $('#edReport').dataset.blocked;
+    $('#edSummary').textContent=title;
+    const button=$('#edReportAction');
+    button.hidden=!action;button.textContent=action||'';button.onclick=run||null;
+    $('#edIssues').textContent=detail;
+    $('#edIssues').scrollTop=0;
+    delete $('#edIssues').dataset.edited;
+    edMarkIssues();
+    $('#edRawToggle').hidden=false;
+    edRaw(false);
+  }
+  // Only jump to a unique project file. Never open a path supplied by a compiler log.
+  function edIssueFile(name){
+    if(!name)return edActive;
+    const path=name.replace(/\\/g,'/').replace(/^\.\//,'');
+    const tex=edNodes.filter(n=>n.type==='tex');
+    const files=tex.filter(n=>n.rel===path||n.path.replace(/\\/g,'/')===path);
+    if(!files.length)files.push(...tex.filter(n=>n.rel.endsWith('/'+path)));
+    return files.length===1?files[0]:null;
+  }
+  function edDiagnostics(text){
+    const issues=$('#edIssues'),seen=new Set();
+    let pending='',lastRef;
+    for(const line of text.split(/\r?\n/)){
+      const ref=line.match(/^\s*(?:error:\s*)?(.+?\.tex):(\d+):\s*(.*)/i);
+      const loc=line.match(/^\s*(?:l\.|line\s+)(\d+)\b/i);
+      if(/^!/.test(line)){pending=line.slice(1).trim();continue;}
+      if(!ref&&!loc)continue;
+      // TeX can echo the same error as both file:line and l.N.
+      const row=Number(ref?ref[2]:loc[1]),file=edIssueFile(ref?.[1]);
+      const message=ref?.[3]||pending||line.trim(),normalized=message.replace(/\.$/,'');
+      if(loc&&lastRef?.row===row&&(!pending||lastRef.normalized===normalized)){
+        lastRef=null;pending='';continue;
+      }
+      lastRef=ref?{row,normalized}:null;pending='';
+      const name=file?.rel||ref?.[1]||'未知文件',key=name+':'+row+':'+message;
+      if(!row||seen.has(key))continue;
+      seen.add(key);
+      let hint='';
+      if(/Undefined control sequence/i.test(message))hint='检查命令拼写和导言区引入的宏包';
+      else if(/Missing \$ inserted/i.test(message))hint='检查数学模式的起止符及下划线';
+      else if(/Missing \}|Extra \}|Runaway argument/i.test(message))hint='检查本行及前文的花括号是否配对';
+      const item=document.createElement('div');
+      item.className='lg-err';
+      item.innerHTML='<button type="button"><span></span><span>'+esc(message)+(hint?'<small>'+hint+'</small>':'')+'</span></button>';
+      const jump=item.firstChild;
+      jump.firstChild.textContent=name+' · '+row+' 行';
+      if(!file){
+        jump.disabled=true;jump.lastChild.append('（未匹配到唯一源文件）');
+      }else{
+        jump.dataset.rel=file.rel;jump.dataset.line=row;
+        jump.onclick=()=>{
+          const source=edNodes.find(n=>n.rel===file.rel);
+          if(!source)return toast('当前项目未找到该文件');
+          if(edLoading)return;
+          if(edActive?.rel!==source.rel&&(edDirty||edSavePending))return toast('请先保存当前文件，再跳转到其他章节。',{icon:'info'});
+          if($('#edIssues').hidden)edRaw(false);
+          issues.querySelector('[aria-current]')?.removeAttribute('aria-current');
+          jump.setAttribute('aria-current','true');
+          jump.scrollIntoView({block:'nearest'});
+          if(edActive?.rel===source.rel)edJumpLine(row-1);else edOpen(source,row-1);
+        };
+      }
+      issues.append(item);
+    }
+    edMarkIssues();
+    return seen.size;
+  }
+  function edMarkIssues(){
+    for(const line of $$('#edGutter .has-error'))line.classList.remove('has-error');
+    if($('#edIssues').hasAttribute('data-edited'))return;
+    for(const b of $$('#edIssues button[data-line]')){
+      if(edActive?.rel===b.dataset.rel)$('#edGutter').children[b.dataset.line-1]?.classList.add('has-error');
+    }
+  }
+  function edShowErrors(raw,imported=false){
+    edReport(imported?'本地日志':'编译失败','',imported?'':'重新编译',imported?null:edCompile);
+    if(!imported)$('#edReport').dataset.main=edActive.rel;
+    const count=edDiagnostics(raw);
+    if(count)$('#edSummary').textContent+=' · '+count+' 处';
+    $('#edKeys').hidden=!$('#edIssues button:enabled');
+    if(!count)$('#edIssues').textContent=imported?'未识别到文件或行号，请查看原始日志。':raw.slice(0,600);
   }
   function edPathLabel() {
     $('#editorPath').innerHTML = edActive ? esc(edActive.rel) + (edDirty ? ' <span class="dirty-dot">●</span>' : '') : '—';
@@ -1433,6 +1508,7 @@
     const ta=$('#editorText'), gutter=$('#edGutter');
     gutter.style.setProperty('--text-width',ta.clientWidth+'px');
     if(!resize)gutter.innerHTML=ta.value.split('\n').map((s,i)=>'<div data-line="'+(i+1)+'">'+(esc(s)||'&#8203;')+'</div>').join('');
+    if(!resize)edMarkIssues();
     gutter.scrollTop=ta.scrollTop;
     if(resize)edPosition();
   }
@@ -1481,7 +1557,7 @@
     if(target)ta.scrollTop=Math.max(0,target.offsetTop-Math.min(96,ta.clientHeight/4));
   }
   function edVisit(section){
-    if(!section||edCompiling||edLoading)return;
+    if(!section||edCompiling||edExporting||edLoading)return;
     if(section.node.rel!==edActive.rel)return edOpen(section.node,section.line);
     edJumpLine(section.line);
     if($('#edFollow').checked&&section.page)edGoPage(section.page);
@@ -1598,25 +1674,54 @@
   function edSyncDirty() { if (edLive && window.electronAPI && typeof window.electronAPI.setPaperDirty === 'function') { try { window.electronAPI.setPaperDirty(edDirty); } catch (e) {} } }
   function edHasDocumentClass(content) { return /\\documentclass(?:\[[^\]]*\])?\s*\{/.test(String(content || '')); }
   function edUpdateCompileAvailability() {
+    const busy=edLoading||edCompiling||edExporting;
+    $('#btnEditorExport').disabled=busy||!edLive||!edProject;
+    $('#btnEditorSave').disabled=busy||!edActive;
+    $('#edPdfRefresh').disabled=busy||!edLive||!edPdf;
+    $('#edPdfDownload').disabled=busy||!edLive||!edPdf||$('#edPdfFull').disabled;
+    $('#edRetrySave').disabled=busy;
     var textarea = $('#editorText'), compileButton = $('#edCompile');
     edCanCompile = !!(edActive && edActive.type === 'tex' && textarea && edHasDocumentClass(textarea.value));
     if (compileButton) {
-      compileButton.disabled = !edLive || !edCanCompile || edLoading || edCompiling || edWordBusy;
+      compileButton.disabled = !edLive || !edCanCompile || busy;
       compileButton.title = !edLive ? '桌面端可编译 PDF' : edCanCompile ? '编译 Ctrl+B（本机 TinyTeX）' : '这是章节或文本文件；请打开含 \\documentclass 的论文主 .tex 文件';
     }
     return edCanCompile;
   }
+  var edQueuedText=null;
+  function edSaveState(text,failed=false){
+    const state=$('#edSaveState');
+    if(state.textContent!==text){
+      state.textContent=text;
+      window.AverisMotion?.enter(state,'translateY(2px)',135);
+    }
+    state.classList.toggle('failed',failed);
+    state.classList.toggle('av-loading',text==='保存中');
+    $('#edRetrySave').hidden=!failed;
+    $('#edSavedAt').textContent=text.startsWith('已保存')?new Date().toTimeString().slice(0,8):'';
+  }
   function schedulePaperSave() {
     clearTimeout(edAutoTimer);
-    if (!edDirty || !$('#edAutosave').checked || edActive?.type !== 'tex') return;
-    var node = edActive;
-    edAutoTimer = setTimeout(function () {
-      if (edActive === node && edDirty && !edLoading && !edCompiling && !edWordBusy) edSave(true);
-    }, 3000);
+    const node=edActive,enabled=$('#edAutosave').checked&&node?.type==='tex';
+    if(!edDirty)return;
+    if(edSavePending&&$('#editorText').value===edQueuedText)return edSaveState('保存中');
+    edSaveState(enabled?'等待保存':'未保存');
+    if(enabled)edAutoTimer=setTimeout(()=>{
+      if(edActive===node&&edDirty&&!edLoading&&!edCompiling&&!edExporting)edSave(true);
+    },3000);
   }
   function edAfterEdit() {
     edDirty = true; edPathLabel(); edSyncDirty();
-    $('#edSaveState').textContent = '未保存';
+    const issues=$('#edIssues');
+    if(edPdfStatus==='compiled'&&$('#edSummary').textContent==='编译成功'){
+      $('#edSummary').textContent='上次编译成功';
+      edSetStatus('ready','待编译');
+    }
+    if(!issues.hasAttribute('data-edited')&&issues.querySelector('button[data-line]')){
+      issues.dataset.edited='';
+      $('#edSummary').textContent='上次错误 · 行号可能已变化';
+      edMarkIssues();
+    }
     schedulePaperSave();
     edUpdateCompileAvailability();
     if (edActive?.type === 'tex' && edPdf && !edLocalName && edPdfStatus !== 'stale') {
@@ -1649,7 +1754,7 @@
   }
   function edOpenPdf(node) {
     if (!node || node.type !== 'pdf') return;
-    if (edCompiling) { toast('编译完成后再切换 PDF 预览', { icon: 'info' }); return; }
+    if (edCompiling||edExporting) { toast('请等待编译或导出完成再切换 PDF 预览', { icon: 'info' }); return; }
     edPdf = node.path; edPdfStatus = edDirty && edActive?.type === 'tex' ? 'stale' : 'existing'; edRenderPdf();
     edLog('已切换到 PDF 只读预览：' + node.rel);
   }
@@ -1657,10 +1762,11 @@
     if (!n) return;
     if (edLive && /\.(docx|xlsx|xls|pdf|png|jpe?g|gif|zip|exe)$/i.test(n.name)) { toast('二进制文件不在代码编辑器中打开：' + n.rel, { icon: 'info' }); return; }
     if (edLoading) { toast('请等待当前文件读取完成，再切换文件', { icon: 'info' }); return; }
-    if (edCompiling) { toast('编译期间不能切换编辑文件', { icon: 'info' }); return; }
+    if (edCompiling||edExporting) { toast('请等待编译或导出完成再切换文件', { icon: 'info' }); return; }
     if (edDirty || edSavePending) { toast('请先保存当前修改并等待保存完成，再切换文件', { icon: 'info' }); return; }
     var seq = ++edOpenSeq, textarea = $('#editorText'), compileButton = $('#edCompile');
     edLoading = true;
+    edUpdateCompileAvailability();
     if (textarea) textarea.disabled = true;
     if (compileButton) { compileButton.disabled = true; compileButton.title = '正在读取文件…'; }
     edSetStatus('run', '读取中');
@@ -1681,7 +1787,16 @@
         }
         if (edProject && edProject.pdfFile) edProject.pdfFile = null;
       }
-      $('#edSaveState').textContent = '';
+      edSaveState('');
+      $('#edAutosave').disabled=n.type!=='tex';
+      const main=$('#edReport').dataset.main;
+      if(main){
+        const action=$('#edReportAction');
+        action.textContent=n.rel===main?'重新编译':'返回主文件';
+        action.onclick=n.rel===main?edCompile:async()=>{
+          if(await edFlushAutosave())edOpen(edNodes.find(file=>file.rel===main));
+        };
+      }
       edSetStatus('ready', !edLive ? '本地草稿' : edCanCompile ? '主文件已打开' : '章节 · 不可编译');
       edPathLabel(); edGutter(); edOutline(); edRenderTree();
       if(!edLive||edPreviewFile!==edPdf)edRenderPdf();
@@ -1707,51 +1822,60 @@
       fill(draft != null ? draft : (edDemo[n.rel] || ''));
     }
   }
+  async function edFlushAutosave(){
+    if(edLoading||edCompiling||edExporting)return true;
+    if(edDirty&&edActive?.type==='tex'&&$('#edAutosave').checked)return edSave(true);
+    return edSavePending?edSavePromise:true;
+  }
   function edSave(silent) {
-    var node = edActive;   // 快照：回调只操作发起时的文件，保存途中切文件不串写/不清新文件 dirty
-    if (!node) { if (!silent) toast('先打开一个文件再保存', { icon: 'info' }); return Promise.resolve(false); }
-    var val = $('#editorText').value;
+    const node=edActive,val=$('#editorText').value;
+    if(!node||edLoading){if(!silent)toast('先打开一个文件再保存',{icon:'info'});return Promise.resolve(false);}
     clearTimeout(edAutoTimer);
-    var label = $('#edSaveState');
-    if (!edLive) {
-      try {
-        localStorage.setItem(edBrowserKey + node.rel, val);
-        edDemo[node.rel] = val; edDirty = false; edPathLabel();
-        label.textContent = '已保存到浏览器';
-        if (!silent) toast('论文源码已保存到此浏览器。', { icon: 'check' });
-        return Promise.resolve(true);
-      } catch (error) {
-        label.textContent = '保存失败';
-        toast('浏览器未能保存，请复制源码备份。', { tone: 'error' });
-        edLog('浏览器存储不可用，请复制源码备份。', 'lg-err'); edLogOpen(true);
-        return Promise.resolve(false);
+    if(edSavePending&&edQueuedText===val){edSaveState('保存中');return edSavePromise;}
+    edLastPushTs=0;
+    const fail=message=>{
+      edLog('保存失败 · '+message,'lg-err');
+      if(node===edActive&&$('#editorText').value===val){
+        edSaveState('保存失败',true);
+        toast(message,{tone:'error'});
       }
-    }
-    label.textContent = '保存中…';
-    var needsPaperSnapshot = edDirty && /\.tex$/i.test(node.name || node.rel);
-    edLastPushTs = 0;      // 保存强制结束 undo 合批
-    var run = async function () {
-      if (needsPaperSnapshot) {
-        if (typeof window.electronAPI.averisCreateRevision !== 'function') throw new Error('当前版本缺少论文修改前快照保护，未写入文件');
-        var snapshot = await window.electronAPI.averisCreateRevision(edProject && edProject.path, '手动编辑论文前自动快照');
-        if (!snapshot || !snapshot.success) throw new Error((snapshot && snapshot.error) || '论文修改前快照失败，未写入文件');
-        edLog('已创建修改前安全快照 ' + ((snapshot.revision && snapshot.revision.id) || ''), 'lg-ok');
-      }
-      return window.electronAPI.writeFileContent(node.path, val);
+      return false;
     };
-    var request = edSavePending++ ? Promise.resolve(edSavePromise).then(run) : Promise.resolve().then(run);
-    var operation = request.then(function (r) {
-      if (!r || !r.success) { toast('保存失败：' + ((r && r.error) || '未知错误'), { tone: 'error' }); edLog('保存失败：' + ((r && r.error) || ''), 'lg-err'); return false; }
-      if (edActive === node && $('#editorText').value === val) { edDirty = false; edPathLabel(); edSyncDirty(); }
-      edLog('已保存 ' + node.rel);
-      if (!silent) toast('已保存到磁盘：' + node.rel, { icon: 'check' });
+    if(!edLive){
+      try{
+        localStorage.setItem(edBrowserKey+node.rel,val);
+        edDemo[node.rel]=val;edDirty=false;edPathLabel();edSaveState('已保存到浏览器');
+        return Promise.resolve(true);
+      }catch(_){return Promise.resolve(fail('浏览器未能保存，请先复制源码备份。'));}
+    }
+    edSaveState('保存中');
+    edQueuedText=val;
+    const snapshot=edDirty&&node.type==='tex',project=edProject?.path;
+    edSavePending++;
+    const operation=Promise.resolve(edSavePromise).then(async()=>{
+      if(snapshot){
+        const rev=await window.electronAPI.averisCreateRevision?.(project,'手动编辑论文前自动快照');
+        if(!rev?.success)throw Error(rev?.error||'未能创建修改前快照，未写入文件');
+        edLog('已创建修改前安全快照 '+(rev.revision?.id||''),'lg-ok');
+      }
+      const result=await window.electronAPI.writeFileContent(node.path,val);
+      if(!result?.success)throw Error(result?.error||'写入失败，请检查文件权限后重试。');
+      edLog('已保存 '+node.rel);
+      if(edSavePromise===operation&&edActive===node&&$('#editorText').value===val){
+        edDirty=false;edPathLabel();edSyncDirty();edSaveState('已保存');
+        if($('#edReport').dataset.blocked){
+          edSetStatus('ready','已保存');
+          $('#edSummary').textContent='源码已保存';
+          $('#edIssues').textContent='可以继续刚才的'+$('#edReport').dataset.blocked+'操作。';
+          delete $('#edReport').dataset.blocked;
+        }
+      }
       return true;
-    }).catch(function (e) { toast('保存异常：' + e.message, { tone: 'error' }); edLog('保存异常：' + e.message, 'lg-err'); return false; }).finally(function () {
-      if (edActive === node && $('#editorText').value === val) label.textContent = edDirty ? '保存失败，按 Ctrl+S 重试' : '已保存';
+    }).catch(err=>fail(err.message)).finally(()=>{
       edSavePending--;
-      if (!edSavePending && edSavePromise === operation) edSavePromise = null;
+      if(edSavePromise===operation){edSavePromise=null;edQueuedText=null;}
     });
-    edSavePromise = operation;
+    edSavePromise=operation;
     return operation;
   }
   function sameEditorProject(projectPath) {
@@ -1760,6 +1884,7 @@
   }
   function prepareEditorRestore(projectPath) {
     if (!sameEditorProject(projectPath)) return Promise.resolve();
+    if(edCompiling||edExporting)return Promise.reject(new Error('请等待论文编译或导出完成后再恢复版本'));
     if (!edSavePending) return edDirty ? Promise.reject(new Error('编辑器有未保存的修改，请先保存后再恢复版本')) : Promise.resolve();
     return Promise.resolve(edSavePromise).then(function (r) {
       if (r !== true) throw new Error('编辑器保存尚未成功，请重试保存后再恢复版本');
@@ -1781,7 +1906,7 @@
   }
   function edInsert(before, after, ph, replace=false) {
     const ta=$('#editorText');
-    if(!edActive||ta.disabled){toast('请先打开可编辑文件',{icon:'info'});return;}
+    if(!edActive||ta.disabled||ta.readOnly){toast('请先打开可编辑文件',{icon:'info'});return;}
     const snapshot=edSnapshot(),{start,end,text,top}=snapshot;
     const body=replace?ph:text.slice(start,end)||ph;
     edPushUndo(snapshot);edLastPushTs=0;
@@ -1794,7 +1919,7 @@
   function edEnv(env, ph) { edInsert('\\begin{' + env + '}\n', '\n\\end{' + env + '}\n', ph || '内容'); }
   function edHistory(from,to) {
     const ta=$('#editorText');
-    if(!from.length||ta.disabled)return;
+    if(!from.length||ta.disabled||ta.readOnly)return;
     to.push(edSnapshot());
     const prev=from.pop();
     ta.value=prev.text;
@@ -1874,6 +1999,10 @@
     $('#edPin').disabled=true;
   }
   function edResetPaper(){
+    clearTimeout(edAutoTimer);edSaveState('');edLogOpen(false);
+    $('#edHistory').replaceChildren();
+    $('#edElapsed').textContent='';
+    edReport('编译输出',edLive?'保存后按 Ctrl+B 编译当前主文件。':'浏览器可导入本地 .log 检查问题。编译与导出需桌面版。');
     clearTimeout(edEditTimer);edOlSeq++;edPdfRenderSeq++;edRoot=null;edSections=[];edHere=null;
     if(edLocalName)URL.revokeObjectURL(edPdf);
     edActive=null;edLocalName=edPreviewFile=edPdf='';
@@ -2029,11 +2158,11 @@
       edClearPages();edPage=target;edPreviewFile=filePath;
       pane.innerHTML='<div class="preview-empty">'+(filePath?'正在检查 PDF…':'编译后 PDF 将在此显示')+'</div>';
     }
-    $('#edPdfRefresh').disabled=!filePath;
+    $('#edPdfRefresh').disabled=!filePath||edCompiling||edExporting;
     $('#edPdfFull').disabled=$('#edPdfDownload').disabled=true;
     if(!filePath)return;
     try{
-      const valid=await window.electronAPI.checkPdfValid(filePath);
+      const valid=compiled||await window.electronAPI.checkPdfValid(filePath);
       if(seq!==edPdfRenderSeq)return;
       if(!valid)throw Error('PDF 不完整，请重新编译');
     }catch(err){
@@ -2055,62 +2184,126 @@
       }
     }
     if(seq!==edPdfRenderSeq)return;
-    $('#edPdfFull').disabled=$('#edPdfDownload').disabled=false;
+    $('#edPdfFull').disabled=false;
+    edUpdateCompileAvailability();
     edShowPage();
   }
-  function edCompile() {
-    if (edCompiling || edLoading || edWordBusy) return;
-    if (!edLive) {
-      edLogOpen(true); edLog('浏览器演示模式无法调用本机 TinyTeX：请打开 Averis.exe，在编辑器中编译真实项目。', 'lg-err');
-      edSetStatus('na', '不可用'); toast('浏览器演示模式不支持编译，请使用 Averis.exe', { icon: 'info' }); return;
-    }
-    if (!edUpdateCompileAvailability() || !edProject?.path) { toast('请先打开含 \\documentclass 的论文主 .tex 文件再编译', { icon: 'info' }); return; }
-    const source=edActive, project=edProject, sourcePath=source.path, projectPath=project.path;
-    const textarea=$('#editorText'), compileButton=$('#edCompile');
-    edCompiling=true;
-    if(compileButton){compileButton.classList.add('busy');compileButton.disabled=true;}
-    if(textarea)textarea.disabled=true;
-    edSetStatus('run','编译中');edLogOpen(true);
-    const engine=$('#edEngine').value,single=$('#edSinglePass').checked,t0=Date.now();
-    edLog('开始编译 · 引擎 '+engine+(single?' · 单轮':' · 双轮')+' · '+source.rel);
-    const finish=()=>{edCompiling=false;if(textarea)textarea.disabled=false;if(compileButton)compileButton.classList.remove('busy');edUpdateCompileAvailability();};
-    const markStale=()=>{if(edPdf&&edActive===source){edPdfStatus='stale';edNote();}};
-    const go=()=>window.electronAPI.directCompile(sourcePath,projectPath,single,engine).then(r=>{
-      const sec=((Date.now()-t0)/1000).toFixed(1);
-      if(edProject!==project||edActive!==source){edLog('编译结果已到达，但编辑上下文已改变；未切换当前预览。','lg-err');return;}
-      if(r&&r.success&&typeof r.pdfPath==='string'&&r.pdfPath){
-        edPdf=r.pdfPath;edPdfStatus='compiled';
-        edLog('编译成功 · 耗时 '+sec+'s · 生成 '+r.pdfPath.split(/[\\/]/).pop(),'lg-ok');
-        edSetStatus('ok','成功');edRenderPdf(true);toast('编译成功，正在检查 PDF',{icon:'check'});
-      }else{
-        const err=(r&&r.error)||'编译未返回有效 PDF';err.split(/\r?\n/).slice(-40).forEach(ln=>edLog(ln,'lg-err'));
-        edLog('编译失败 · 耗时 '+sec+'s'+(edPdf?'，保留上次成功的预览。':''),'lg-err');edSetStatus('err','失败');markStale();
-        toast('编译失败，请在编译输出中查看错误位置。',{tone: 'error'});
-      }
-    }).catch(e=>{edLog('编译异常：'+e.message+(edPdf?'，保留上次成功的预览。':''),'lg-err');edSetStatus('err','失败');markStale();toast('编译异常，请检查编译输出。',{tone:'error'});}).finally(finish);
-    if(edDirty)edSave(true).then(ok=>{if(ok===false){edSetStatus('err','失败');edLog('源码保存失败，已中止编译；PDF 未改变。','lg-err');finish();toast('保存失败，已中止编译',{tone: 'error'});return;}go();}).catch(e=>{edSetStatus('err','失败');edLog('源码保存异常：'+e.message+'；已中止编译。','lg-err');finish();});
-    else go();
-  }
-  function edExportWord() {
-    if (edWordBusy || edCompiling || edLoading) return;
-    if (!edLive) {
-      edLogOpen(true); edLog('浏览器演示模式无法调用 pandoc：Word 导出请在 Averis.exe 中使用。', 'lg-err');
-      edSetStatus('na', '不可用'); toast('浏览器演示模式不支持 Word 导出，请使用 Averis.exe', { icon: 'info' }); return;
-    }
-    if (!edProject) { toast('写作项目未就绪', { icon: 'info' }); return; }
-    edWordBusy = true; edSetStatus('run', '导出中'); edLogOpen(true);
-    edLog('开始导出 Word · 项目 ' + edProject.name + '（免对话框，输出到 导出/论文.docx）');
-    var go = function () {
-      window.electronAPI.averisExportWord(edProject.path).then(function (r) {
-        if (r && r.success) { edLog('Word 导出完成：' + (r.path || ''), 'lg-ok'); edSetStatus('ok', '成功'); toast('Word 已导出：' + (r.path || '导出/论文.docx'), { icon: 'check' }); }
-        else { edLog('Word 导出失败：' + ((r && r.error) || '未知错误'), 'lg-err'); edSetStatus('err', '失败'); toast('Word 导出失败：详见编译输出', { tone: 'error' }); }
-      }).catch(function (e) { edLog('Word 导出异常：' + e.message, 'lg-err'); edSetStatus('err', '失败'); toast('Word 导出异常，请检查编译输出。', { tone: 'error' }); })
-        .then(function () { edWordBusy = false; });
+  function edCompile(){return edRun('compile');}
+  function edDownload(){
+    if(!edLive||!edPdf||edCompiling||edExporting||edLoading)return;
+    if(edPdfStatus==='compiled'||(edPdfStatus==='existing'&&!edActive))return edRun('pdf');
+    const dialog=$('#edStaleDialog'),canCompile=edUpdateCompileAvailability();
+    $('#edStaleText').textContent=edPdf.split(/[\\/]/).pop()+
+      (edPdfStatus==='stale'?' 尚未同步最新源码。':' 是项目已有文件，未核对源码版本。')+
+      (canCompile?'重新编译会先保存修改，检查通过后再导出到下载目录。':'要生成新版，请先打开论文主文件。');
+    $('button[value=update]',dialog).hidden=!canCompile;
+    dialog.returnValue='';
+    dialog.onclose=()=>{
+      if(dialog.returnValue==='update')edRun('update');
+      if(dialog.returnValue==='previous')edRun('pdf');
     };
-    if (edDirty) edSave(true).then(function (ok) { if (ok === false) { edWordBusy = false; edSetStatus('err', '失败'); toast('保存失败，已中止导出', { tone: 'error' }); return; } go(); }); else go();
+    dialog.showModal();
+  }
+  function edExportResult(word,path){
+    const title=word?'Word 导出完成':'PDF 已复制到下载目录';
+    const canOpen=typeof window.electronAPI.openInFinder==='function'&&(word?/\.docx$/i:/\.pdf$/i).test(path);
+    edLog(title+' '+(path||''),'lg-ok');
+    edSetStatus('ok',word?'Word 已导出':'PDF 已导出');
+    edReport(title,path||(word?'请在项目的导出目录查看。':'请在系统下载目录查看。'),canOpen?'打开文件':'',async()=>{
+      try{
+        const result=await window.electronAPI.openInFinder(path);
+        if(result===false||result?.success===false)throw Error(result?.error);
+      }catch(_){toast('无法打开，请按下方路径查看文件。',{tone:'error'});}
+    });
+  }
+  async function edRun(kind){
+    if(edCompiling||edExporting||edLoading)return;
+    if(!edLive){
+      edLogOpen(true);
+      toast('编译与导出需桌面版。可导入本地日志定位问题。',{icon:'info'});return;
+    }
+    const compile=kind==='compile'||kind==='update',word=kind==='word',source=edActive,project=edProject;
+    if(!project?.path)return toast('写作项目未就绪',{icon:'info'});
+    if(compile&&!edUpdateCompileAvailability())return toast('请打开含 \\documentclass 的论文主文件',{icon:'info'});
+    const api=window.electronAPI,ta=$('#editorText'),engine=$('#edEngine').value,single=$('#edSinglePass').checked;
+    const start=performance.now(),elapsed=$('#edElapsed');
+    const tick=()=>{
+      const ms=performance.now()-start;
+      elapsed.textContent=ms<100?'＜0.1 s':(ms/1000).toFixed(1)+' s';
+    };
+    const timer=setInterval(tick,250);
+    const phase=(title,detail)=>{
+      edSetStatus('run',title);
+      edReport(title,detail);
+      edLog(title+' · '+detail);
+    };
+    let stage=kind==='pdf'?'PDF 导出':'保存';
+    edCompiling=compile;edExporting=!compile;
+    ta.readOnly=true;
+    $('.ed-tb-scroll').inert=true;
+    $('#edSettings').hidden=true;
+    $('#edSettingsBtn').disabled=true;
+    if($('#view-editor').classList.contains('preview-open'))$('#edPreviewToggle').click();
+    edUpdateCompileAvailability();
+    edLogOpen(true);tick();
+    try{
+      if(kind!=='pdf'&&(edDirty||edSavePending)){
+        phase('保存中',source.rel);
+        const saved=await (edDirty?edSave(true):edSavePromise);
+        if(!saved||edDirty)throw Error('源码未保存，已停止本次操作。请重试保存后继续。');
+      }
+      if(compile){
+        stage='编译';
+        phase('编译中',source.rel+'  ·  '+engine+'  ·  '+(single?'单轮':'双轮'));
+        const r=await api.directCompile(source.path,project.path,single,engine);
+        if(!r?.success||typeof r.pdfPath!=='string'||!r.pdfPath)throw Error(r?.error||'编译未返回有效 PDF');
+        phase('检查 PDF',r.pdfPath);
+        if(!await api.checkPdfValid(r.pdfPath))throw Error('生成的 PDF 不完整，请检查编译日志后重试。');
+        if(project!==edProject||source!==edActive)return;
+        edPdf=r.pdfPath;edPdfStatus='compiled';
+        await edRenderPdf(true);
+        edLog('编译成功 · '+edPdf,'lg-ok');
+        if(kind==='compile'){
+          edSetStatus('ok','编译成功');
+          edReport('编译成功',edPdf,'导出 PDF',edDownload);
+          return;
+        }
+      }
+      stage=word?'Word 导出':'PDF 导出';
+      phase(stage+'中',word?project.name+'  ·  导出/论文.docx':edPdf+'  →  系统下载目录');
+      if(kind==='pdf'&&!await api.checkPdfValid(edPdf))throw Error('PDF 无法读取，请先刷新预览或重新编译。');
+      const result=word?await api.averisExportWord(project.path):await api.averisDownloadPdf(edPdf);
+      if(result?.canceled||result?.cancelled){
+        edSetStatus('ready','已取消');edReport(stage+'已取消','未完成导出。');return;
+      }
+      if(!result?.success)throw Error(result?.error||'请检查输出目录是否可写，关闭正在使用文件的程序后重试。');
+      edExportResult(word,result.path);
+    }catch(err){
+      const message=String(err?.message||err),title=stage+'失败';
+      edLog(title+' · '+message,'lg-err');
+      edSetStatus('err',title);
+      if(stage==='编译'){
+        if(edPdf){edPdfStatus='stale';edNote();}
+        edShowErrors(message);
+      }else{
+        const label=word?'Word 导出':kind==='update'?'编译并导出':'编译';
+        edReport(title,message,stage==='保存'?'重试'+label:'重试导出',stage==='PDF 导出'?edDownload:()=>edRun(kind));
+        if(stage==='保存')$('#edReport').dataset.blocked=label;
+      }
+      edLogOpen(true);
+    }finally{
+      clearInterval(timer);tick();
+      edCompiling=edExporting=false;
+      ta.readOnly=false;
+      $('.ed-tb-scroll').inert=false;
+      $('#edSettingsBtn').disabled=false;
+      edUpdateCompileAvailability();
+      if(kind==='pdf'&&edDirty)schedulePaperSave();
+      if(document.activeElement===document.body&&source)ta.focus({preventScroll:true});
+    }
   }
   function edNewFile() {
-    if (edDirty || edLoading || edCompiling || edWordBusy || edSavePending) { toast('请先保存修改并等待当前操作结束', { icon: 'info' }); return; }
+    if (edDirty || edLoading || edCompiling || edExporting || edSavePending) { toast('请先保存修改并等待当前操作结束', { icon: 'info' }); return; }
     var name = ($('#edNewName').value || '').trim().replace(/[<>:"/\\|?*]/g, '_');
     if (!name) { toast('请输入文件名', { icon: 'info' }); return; }
     if (name.indexOf('.') < 0) name += '.tex';
@@ -2155,7 +2348,7 @@
     }
   }
   function edAttachProject(p) {
-    if (edDirty || edSavePending || edLoading || edCompiling || edWordBusy) { toast('请先保存并等待编辑器操作完成，再切换项目', { icon: 'info' }); return; }
+    if (edDirty || edSavePending || edLoading || edCompiling || edExporting) { toast('请先保存并等待编辑器操作完成，再切换项目', { icon: 'info' }); return; }
     edResetPaper();
     edOpenSeq++; edActive = null; edPdf = null; edPdfStatus = 'none'; edNodes = [];
     var manualActions = $('#edManualActions'); if (manualActions) manualActions.hidden = true;
@@ -2164,7 +2357,7 @@
     edCanCompile = false;
     $('#editorText').value = ''; $('#edCode').hidden = true; $('#edEmpty').hidden = false;
     edRenderTree(); edRenderPdf();
-    edProject = p; var paperProjectName=$('#edPaperProjectName'); if(paperProjectName) paperProjectName.textContent=p.name||'当前项目'; edLog('打开写作项目：' + p.name, 'lg-ok');
+    edProject = p; edUpdateCompileAvailability(); var paperProjectName=$('#edPaperProjectName'); if(paperProjectName) paperProjectName.textContent=p.name||'当前项目'; edLog('打开写作项目：' + p.name, 'lg-ok');
     edRefreshTree().then(function () {
       if (edProject !== p) return;
       var texNodes = edNodes.filter(function (x) { return x.type === 'tex'; });
@@ -2274,6 +2467,14 @@
     });
     ta.addEventListener('keydown', function (e) {
       if(e.isComposing)return;
+      if(e.key==='F8'){
+        const links=$$('#edIssues button:enabled');
+        if(!links.length)return;
+        e.preventDefault();edLogOpen(true);
+        const current=links.findIndex(b=>b.hasAttribute('aria-current'));
+        links[(current<0?(e.shiftKey?links.length-1:0):current+(e.shiftKey?-1:1)+links.length)%links.length].click();
+        return;
+      }
       if(e.altKey&&['ArrowUp','ArrowDown','='].includes(e.key)){
         e.preventDefault();
         $(e.key==='='?'#edMath':e.key==='ArrowUp'?'#edPrev':'#edNext').click();
@@ -2282,13 +2483,17 @@
       if (!(e.ctrlKey || e.metaKey)) return;
       var k = e.key.toLowerCase();
       if(k==='o'&&e.shiftKey){e.preventDefault();$('#edChapter').click();return;}
-      if (k === 's') { e.preventDefault(); edSave(); }
+      if (k === 's') { e.preventDefault(); if(!ta.readOnly)edSave(); }
       else if (k === 'b') { e.preventDefault(); edCompile(); }
       else if (k === 'z' && !e.shiftKey) { e.preventDefault(); edUndo(); }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); edRedo(); }
     });
     var backToProject = $('#edBackToProject');
-    if (backToProject) backToProject.addEventListener('click', function () { window.AverisApp?.returnFromEditor?.(); });
+    if(backToProject)backToProject.addEventListener('click',async()=>{
+      backToProject.disabled=true;
+      if(await edFlushAutosave())window.AverisApp?.returnFromEditor?.();
+      backToProject.disabled=false;
+    });
     $('#edUndo').addEventListener('click', edUndo);
     $('#edRedo').addEventListener('click', edRedo);
     $('#edBold').addEventListener('click', function () { edInsert('\\textbf{', '}', '加粗文字'); });
@@ -2308,8 +2513,23 @@
     });
     $('#btnEditorSave').addEventListener('click', function () { edSave(); });
     $('#edCompile').addEventListener('click', edCompile);
-    $('#btnEditorExport').addEventListener('click', edExportWord);
+    $('#btnEditorExport').addEventListener('click',()=>edRun('word'));
     $('#edAutosave').addEventListener('change', schedulePaperSave);
+    $('#edRetrySave').onclick=()=>edSave();
+    $('#edRawToggle').onclick=()=>edRaw($('#edHistory').hidden);
+    $('#edReadLog').hidden=edLive;
+    $('#edReadLog').onclick=()=>$('#edLogFile').click();
+    $('#edLogFile').onchange=async e=>{
+      const file=e.target.files[0],node=edActive;
+      e.target.value='';
+      if(!file||!node)return;
+      try{
+        const raw=await file.text();
+        if(node!==edActive)return;
+        edLog(file.name+'\n'+raw);edShowErrors(raw,true);
+        edLogOpen(true);
+      }catch(_){toast('无法读取日志，请重新选择文本文件。',{tone:'error'});}
+    };
     $('#edManualImportTex').disabled = typeof window.electronAPI?.averisImportPaperSource !== 'function';
     if ($('#edManualImportTex').disabled) $('#edManualImportTex').title = '当前客户端缺少源文件导入接口，可在工作目录放入 .tex 文件后重开';
     $('#edConsoleToggle').addEventListener('click', function () { edLogOpen($('#edLog').hidden); });
@@ -2318,7 +2538,7 @@
     var importManualPaper=$('#edManualImportTex');
      if(importManualPaper)importManualPaper.addEventListener('click',async function(){
        if(!edProject||!edLive)return toast('请在 Averis.exe 的真实项目中导入 LaTeX 源文件。',{icon:'info'});
-       if(busy()||edDirty||edSavePending||edLoading||edCompiling||edWordBusy)return toast('请先保存并等待当前操作完成。',{icon:'info'});
+       if(busy()||edDirty||edSavePending||edLoading||edCompiling||edExporting)return toast('请先保存并等待当前操作完成。',{icon:'info'});
        if(typeof window.electronAPI?.averisImportPaperSource!=='function')return toast('当前版本暂不支持导入 LaTeX 源文件。',{icon:'info'});
        importManualPaper.disabled=true;
        try{
@@ -2335,7 +2555,7 @@
     if(createManualPaper)createManualPaper.addEventListener('click',function(){
       if(!edProject||!edLive)return toast('请在 Averis.exe 的真实项目中创建 LaTeX 草稿。',{icon:'info'});
       if(busy())return toast('请先结束当前项目任务，再创建论文草稿。',{icon:'info'});
-      if(edDirty||edSavePending||edLoading||edCompiling||edWordBusy)return toast('请先保存并等待编辑器操作完成。',{icon:'info'});
+      if(edDirty||edSavePending||edLoading||edCompiling||edExporting)return toast('请先保存并等待编辑器操作完成。',{icon:'info'});
       $('#edNewPop').hidden=false;$('#edSettings').hidden=true;$('#edNewName').value='论文.tex';$('#edNewName').focus();
     });
     $('#edNewOk').addEventListener('click', edNewFile);
@@ -2377,16 +2597,7 @@
       edOpenFull();
     });
     $('#edFullClose').addEventListener('click', edCloseFull);
-    $('#edPdfDownload').addEventListener('click', function () {
-      if (!edLive || !edPdf) { toast(edLive ? '先编译生成 PDF，再下载' : '浏览器没有可下载的 PDF', { icon: 'info' }); return; }
-      if (edPdfStatus === 'stale' && !confirm('PDF 尚未包含最近的修改，仍要下载上一版吗？')) return;
-      $('#edPdfDownload').disabled = true;
-      window.electronAPI.averisDownloadPdf(edPdf).then(function (r) {
-        if (r && r.success) { toast('已下载到：' + r.path, { icon: 'check' }); edLog('PDF 已复制到下载目录：' + r.path, 'lg-ok'); }
-        else toast('下载失败：' + ((r && r.error) || ''), { tone: 'error' });
-      }).catch(function (e) { edLog('PDF 下载失败：' + e.message, 'lg-err'); edLogOpen(true); })
-        .finally(function () { $('#edPdfDownload').disabled = false; });
-    });
+    $('#edPdfDownload').addEventListener('click',edDownload);
     if (edLive) {
       if (typeof window.electronAPI.onWordExportLog === 'function') window.electronAPI.onWordExportLog(function (m) { edLog('[word] ' + m); });
       edSetStatus('ready', '就绪');
@@ -3721,7 +3932,7 @@
     submit:send,
     refreshConfig:function(){renderApiStatus();renderApiChip();renderCfgStrip();},
     returnFromEditor:function(){
-      if(edDirty||edSavePending||edLoading||edCompiling||edWordBusy){toast('请先保存修改并等待编辑器操作完成，再返回项目',{icon:'info'});return false;}
+      if(edDirty||edSavePending||edLoading||edCompiling||edExporting){toast('请先保存修改并等待编辑器操作完成，再返回项目',{icon:'info'});return false;}
       if(edReturnToNext&&window.AverisNextWorkbench&&typeof window.AverisNextWorkbench.returnFromEditor==='function'){
         const returned=window.AverisNextWorkbench.returnFromEditor();
         if(returned!==false){if(edLocalName){edResetPaper();$('#editorPreview').replaceChildren();}edReturnToNext=false;return true;}

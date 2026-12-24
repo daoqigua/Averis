@@ -29,12 +29,12 @@
   @media(max-width:960px) { main { grid-template-columns:1fr } }
 </style>
 <header><h1><img src="../../client/ui-next/mark-v2-convergence.svg?v=12" alt="">Averis · 界面对比</h1>
-  <a href="../../client/index.html?v=5.1.0-r21">打开浏览器工作台 ↗</a></header>
+  <a href="../../client/index.html?v=5.1.0-r22">打开浏览器工作台 ↗</a></header>
 <p>Chrome 同一视口 1366 × 768。桌面功能使用隔离测试项目，未连接模型。点击截图查看原图。</p>
 <details id="motion">
-  <summary>查看章节定位、公式插入和 PDF 联动 · 约 31 秒</summary>
-  <video controls playsinline preload="none" poster="paper/after-outline.png" src="motion.mp4?v=21" aria-label="从章节跳到对应页，插入公式并撤销，全屏校对，搜索章节"></video>
-  <p>用本机编译的三页英文样稿演示章节与 PDF 定位。Chrome 实屏，模拟桌面接口，1366 × 768，60 帧/秒。<a href="motion.mp4?v=21">单独打开视频</a></p>
+  <summary>查看自动保存、错误定位和 Word / PDF 导出 · 约 26 秒</summary>
+  <video controls playsinline preload="none" poster="build/after-issues.png" src="motion.mp4?v=22" aria-label="自动保存，修正第 18 行错误，重新编译并导出 PDF 和 Word"></video>
+  <p>三页 LaTeX 测试稿，Chrome 实屏和模拟桌面接口，使用本机 Tectonic 与 Pandoc 处理文件。1366 × 768，30 帧/秒。<a href="motion.mp4?v=22">单独打开视频</a></p>
 </details>
 <nav aria-label="截图选择">
   <label>页面 <select id="page"></select></label>
@@ -49,6 +49,7 @@
   <figure id="after"><figcaption>改造后 <small>5.1 · 中性灰阶与动效</small></figcaption><a><img alt=""></a></figure>
 </main>
 <aside><b>新增场景</b>
+  <a href="build/after-choose.png">导出 PDF 版本确认</a>
   <a href="controls/cell.png">表格右键菜单</a><a href="controls/dark.png">深色菜单</a>
   <a href="feedback/final-loading.png">读取项目</a><a href="feedback/final-query.png">搜索无结果</a>
   <a href="feedback/final-readerror.png">重新读取</a><a href="feedback/final-saveerror.png">保留输入</a><a href="feedback/final-saved.png">重试成功</a>
@@ -62,6 +63,12 @@
 </aside>
 <script>
   if(location.hash==='#motion')document.getElementById('motion').open=true;
+  const build={
+    issues:['编译错误定位','第 18、25 行报错后还有 42 行日志。新版显示两处位置与检查建议，点击问题行即可定位，原始日志可以单独查看。'],
+    auto:['自动保存','开启自动保存后修改公式。底栏显示等待状态，停止输入 3 秒后写入，完成后显示保存时间。'],
+    running:['编译过程','保存尚未完成就按 Ctrl+B。新版共用同一次写入，随后显示编译引擎、轮次选项和实际耗时。'],
+    retry:['导出失败与重试','模拟无效的编译产物和被占用的 Word 文件。新版保留先前可读的 PDF，失败原因和重试入口留在输出区。']
+  };
   const paper={
     outline:['章节定位','点击 Objective function。大纲标出当前节，中间定位到第 14 行，右侧根据编译目录打开第 2 页。'],
     write:['论文编辑器','在同一份 LaTeX 样稿中查看公式入口、章节导航、光标位置和 PDF 定位控件。'],
@@ -95,6 +102,7 @@
     cards:['图表卡片','鼠标停在第二张卡片，第一张仍处于选中状态。宽屏滚动中栏时，左侧分类和右侧预览留在原位。']
   };
   const pages={
+    ...build,
     ...paper,
     ...plots,
     ...panels,
@@ -119,9 +127,9 @@
   function update() {
     const [label,text]=pages[menu.value];
     document.querySelector('#description').textContent=text;
-    const group=Object.hasOwn(paper,menu.value)?'paper':Object.hasOwn(plots,menu.value)?'plots':Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
+    const group=Object.hasOwn(build,menu.value)?'build':Object.hasOwn(paper,menu.value)?'paper':Object.hasOwn(plots,menu.value)?'plots':Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
     baseline.parentElement.hidden=!!group;
-    const [before,after]=group==='paper'?['52d408e · r20','5.1 · r21']:group==='plots'?['f0e9d01 · r19','5.1 · r20']:group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
+    const [before,after]=group==='build'?['e993c24 · r21','5.1 · r22']:group==='paper'?['52d408e · r20','5.1 · r21']:group==='plots'?['f0e9d01 · r19','5.1 · r20']:group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
       [baseline.value==='previous'?'3178ae2 · 石墨色':'80701af · 最初版','5.1 · 中性灰阶与动效'];
     document.querySelector('#before small').textContent=before;
     document.querySelector('#after small').textContent=after;
@@ -134,7 +142,7 @@
   }
   function selectPage() {
     const key=location.hash.slice(1);
-    menu.value=Object.hasOwn(pages,key)?key:'outline';
+    menu.value=Object.hasOwn(pages,key)?key:'issues';
     update();
   }
   baseline.onchange=update;

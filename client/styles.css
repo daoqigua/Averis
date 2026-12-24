@@ -481,7 +481,6 @@ svg{flex-shrink:0;display:block}
 .ed-tb-btn.save:hover{background:var(--run-line)}
 .ed-tb-btn.compile{background:var(--ok-bg);color:var(--ok)}
 .ed-tb-btn.compile:hover{background:var(--ok-line)}
-.ed-tb-btn.compile.busy{opacity:.55;cursor:wait}
 .ed-format{height:26px;width:64px;border:0;background:transparent;font-size:11.5px;color:var(--text-2);cursor:pointer;border-radius:6px;padding:0 2px;flex-shrink:0}
 .ed-format:hover{background:var(--surface-3)}
 .ed-body{flex:1;min-height:0;display:flex;position:relative}
@@ -496,7 +495,6 @@ svg{flex-shrink:0;display:block}
 #editorText{flex:1;min-width:0;height:100%;resize:none;border:0;outline:none;padding:12px 14px;font-family:var(--mono);font-size:12.5px;line-height:1.75;color:var(--text-1);background:var(--surface);tab-size:2;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
 .ed-console{flex-shrink:0;border-top:1px solid var(--line);position:relative;background:var(--surface)}
 .ed-console-bar{display:flex;align-items:center;gap:7px;height:40px;padding:0 8px}
-.ed-console-ico{color:var(--text-3);display:flex}
 .ed-console-title{font-size:12px;font-weight:500;color:var(--text-2)}
 .ed-console-path{flex:1;min-width:0;font-family:var(--mono);font-size:11px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ed-console-path .dirty-dot{color:var(--warn);font-weight:700}

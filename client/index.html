@@ -5,13 +5,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Averis · 数学建模工作台</title>
-<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r21">
-<link rel="stylesheet" href="styles.css?v=5.1.0-r21">
-<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r21">
-  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r21">
-<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r21">
-<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r21">
-<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r21">
+<link rel="icon" type="image/svg+xml" href="ui-next/mark-v2-convergence.svg?v=5.1.0-r22">
+<link rel="stylesheet" href="styles.css?v=5.1.0-r22">
+<link rel="stylesheet" href="ui/workbench.css?v=5.1.0-r22">
+  <link rel="stylesheet" href="ui-next/workbench.css?v=5.1.0-r22">
+<link rel="stylesheet" href="ui-next/inspector.css?v=5.1.0-r22">
+<link rel="stylesheet" href="ui-next/settings.css?v=5.1.0-r22">
+<link rel="stylesheet" href="ui-next/visual-tokens.css?v=5.1.0-r22">
 </head>
 <body>
 <div class="app-shell">
@@ -343,7 +343,19 @@
               </div>
             </div>
             <div class="ed-console">
-              <div class="ed-console-log" role="log" id="edLog" hidden></div>
+              <div class="ed-console-log" id="edLog" hidden>
+                <div id="edReport">
+                  <strong id="edSummary">编译输出</strong>
+                  <span id="edElapsed"></span>
+                  <span id="edKeys" hidden>上一个 ⇧ F8　下一个 F8</span>
+                  <button type="button" id="edReportAction" hidden></button>
+                  <input type="file" accept=".log,.txt" id="edLogFile" hidden>
+                  <button type="button" id="edReadLog" title="选择本地 .log 或 .txt，仅在本次编辑中检查" hidden>导入日志</button>
+                  <button type="button" id="edRawToggle" aria-controls="edHistory" hidden>原始日志</button>
+                </div>
+                <div id="edIssues" aria-label="本次编译问题" hidden></div>
+                <div id="edHistory" role="log" tabindex="0" aria-label="操作和编译日志"></div>
+              </div>
               <div class="ed-settings" id="edSettings" hidden>
                 <label>编译引擎
                   <select id="edEngine">
@@ -352,17 +364,18 @@
                     <option value="latexmk">latexmk（自动多轮）</option>
                   </select>
                 </label>
-                <label class="ed-check"><span>自动保存<small>停止输入 3 秒后保存论文</small></span><input type="checkbox" role="switch" id="edAutosave"></label>
                 <label class="ed-check"><span>快速编译<small>桌面版仅运行一轮编译</small></span><input type="checkbox" role="switch" id="edSinglePass"></label>
               </div>
               <div class="ed-console-bar">
-                <span id="edSaveState" role="status"></span>
-                <button class="ed-tb-btn" id="edSettingsBtn" type="button" data-ico="gear" title="编译设置：引擎 / 快速编译"></button>
-                <span class="ed-console-ico" data-ico="terminal" data-ico-size="13"></span>
-                <span class="ed-console-title">编译输出</span>
+                <label class="ed-auto" title="停止输入 3 秒后保存当前 .tex 文件">自动保存<input type="checkbox" role="switch" id="edAutosave"></label>
+                <span id="edSaveState" role="status"></span><time id="edSavedAt"></time>
+                <button type="button" id="edRetrySave" hidden>重试保存</button>
                 <span class="ed-console-path" id="editorPath">—</span>
+                <button class="ed-tb-btn" id="edSettingsBtn" type="button" data-ico="gear" title="编译设置 · 引擎与快速编译"></button>
+                <button id="edConsoleToggle" type="button" aria-label="编译输出" title="展开或收起编译输出" aria-controls="edLog" aria-expanded="false">
+                  <span class="ed-console-title">编译输出</span><span data-ico="chev" data-ico-size="14"></span>
+                </button>
                 <span class="ed-pill ready" id="edStatus" role="status">就绪</span>
-                <button class="ed-tb-btn" id="edConsoleToggle" type="button" data-ico="chev" title="展开 / 收起编译输出" aria-controls="edLog" aria-expanded="false"></button>
               </div>
             </div>
           </section>
@@ -376,7 +389,7 @@
                 <button class="ed-word-btn" id="btnEditorExport" type="button" title="导出 Word（pandoc 管线，输出到项目 导出/论文.docx）"><span class="w-badge">W</span>Word</button>
                 <button class="ed-tb-btn" id="edPdfRefresh" type="button" data-ico="refresh" title="刷新预览"></button>
                 <button class="ed-tb-btn" id="edPdfFull" type="button" data-ico="expand" title="全屏预览"></button>
-                <button class="ed-tb-btn" id="edPdfDownload" type="button" data-ico="download" title="下载 PDF 到系统下载目录"></button>
+                <button class="ed-tb-btn" id="edPdfDownload" type="button" data-ico="download" title="导出 PDF 到系统下载目录"></button>
                 <button class="ed-tb-btn ed-narrow-preview" id="edPreviewClose" type="button" title="收起预览 Esc">×</button>
               </div>
               <div id="edPaging" hidden>
@@ -394,6 +407,17 @@
             </div>
           </aside>
         </div>
+        <dialog id="edStaleDialog" class="av-dialog" aria-labelledby="edStaleTitle" aria-describedby="edStaleText">
+          <form method="dialog">
+            <h2 id="edStaleTitle">导出哪一版 PDF？</h2>
+            <p id="edStaleText"></p>
+            <footer>
+              <button class="av-ghost" value="cancel" autofocus>取消</button>
+              <button class="av-ghost" value="previous">仅导出已有 PDF</button>
+              <button class="av-primary" value="update">重新编译并导出</button>
+            </footer>
+          </form>
+        </dialog>
         <dialog id="edMathDialog" class="av-dialog" aria-labelledby="edMathTitle">
           <form method="dialog">
             <header class="av-row"><h2 id="edMathTitle">插入公式</h2><button class="av-icon" type="button" data-cancel aria-label="关闭">×</button></header>
@@ -666,19 +690,19 @@
   <button type="submit" class="primary-btn">创建项目</button>
 </form></dialog>
 
-<script src="ui/state.js?v=5.1.0-r21"></script>
-<script src="ui/workbench.js?v=5.1.0-r21"></script>
-<script src="bridge.js?v=5.1.0-r21"></script>
-<script src="app.js?v=5.1.0-r21"></script>
-<script src="chart-library.js?v=5.1.0-r21" defer></script>
-<script src="ui-next/results.js?v=5.1.0-r21"></script>
-<script src="ui-next/inspector.js?v=5.1.0-r21"></script>
-<script src="ui-next/appearance.js?v=5.1.0-r21"></script>
-<script src="vendor/anime.waapi.min.js?v=5.1.0-r21"></script>
-<script src="ui-next/motion.js?v=5.1.0-r21"></script>
-<script src="ui-next/controls.js?v=5.1.0-r21"></script>
-<script src="ui-next/settings.js?v=5.1.0-r21"></script>
-<script src="ui-next/preflight.js?v=5.1.0-r21"></script>
-<script src="ui-next/workbench.js?v=5.1.0-r21"></script>
+<script src="ui/state.js?v=5.1.0-r22"></script>
+<script src="ui/workbench.js?v=5.1.0-r22"></script>
+<script src="bridge.js?v=5.1.0-r22"></script>
+<script src="app.js?v=5.1.0-r22"></script>
+<script src="chart-library.js?v=5.1.0-r22" defer></script>
+<script src="ui-next/results.js?v=5.1.0-r22"></script>
+<script src="ui-next/inspector.js?v=5.1.0-r22"></script>
+<script src="ui-next/appearance.js?v=5.1.0-r22"></script>
+<script src="vendor/anime.waapi.min.js?v=5.1.0-r22"></script>
+<script src="ui-next/motion.js?v=5.1.0-r22"></script>
+<script src="ui-next/controls.js?v=5.1.0-r22"></script>
+<script src="ui-next/settings.js?v=5.1.0-r22"></script>
+<script src="ui-next/preflight.js?v=5.1.0-r22"></script>
+<script src="ui-next/workbench.js?v=5.1.0-r22"></script>
 </body>
 </html>
