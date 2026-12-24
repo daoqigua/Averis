@@ -1896,7 +1896,8 @@
     if(state.busy || projectStatusKey(project?.status)==='running')return notice('任务正在执行，请等待结束后再编辑论文。','warning');
     state.beforeEditor=state.view;
     if(!desktop) {
-      if(bridge.openBrowserPaper(project))detachEditorSurface();
+      const files=(project&&state.snapshot?.files||[]).map(f=>({rel:f.relative,path:project.path+'/'+f.relative}));
+      if(bridge.openBrowserPaper(project,{files,read:fileApi.readFileContent}))detachEditorSurface();
       return;
     }
     if(project?.path&&typeof bridge?.openProjectInEditor==='function'){

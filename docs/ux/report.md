@@ -40,6 +40,38 @@
 
 主样式见 [visual-tokens.css](../../client/ui-next/visual-tokens.css)，偏好加载和主题校验沿用 [appearance.js](../../client/ui-next/appearance.js)。首次使用为实色浅色主题。完整匹配旧版纯白默认预设时应用新配色，保留自定义颜色与深色主题。
 
+### 图表、文献与交叉引用 · r23
+
+在 [5dc8a22](https://github.com/daoqigua/Averis/tree/5dc8a22) 的 Chrome 实屏中，从项目进入论文编辑，分别点击图片、表格和“更多插入”中的文献及引用。工作台将原编辑器挂载到新界面。`app.js` 的四个入口都调用 `edInsert` 写入固定片段，`controls.js` 负责工具栏键盘操作。现有文件树、资料预览、章节缓存、源码撤销与保存各有明确职责。
+
+|优先级|改前观察与影响|处理方式|
+|---|---|---|
+|P0|点击图片即写入 `figures/example.png`，样稿目录无此文件，编译时才发现。|从项目选择并预览，明确路径基准和本地文件处理方式，确认后写入。|
+|P0|表格固定为三列示例，在旧表中点工具会嵌套第二张表，选中文字还可能被替换。|先识别所在环境，支持单元格编辑、成块粘贴和回填，复杂结构保留源码。|
+|P1|已有文献仍插入“文献键”，插入文献条目也不检查所在环境。|检索正文条目和引用库，管理正文文献，检查重复和使用情况。|
+|P1|已有章节和公式标签仍插入“标签”，需要手工翻找复制。|按标题、类型或键查找，标出文件和行号，能回到定义。|
+
+[约 33 秒实屏演示](compare.html?v=23#motion) · [插图](compare.html?v=23#image) · [三线表](compare.html?v=23#grid) · [文献](compare.html?v=23#cite) · [交叉引用](compare.html?v=23#ref)
+
+#### 在论文里完成一次插入
+
+四个工具共用轻量面板，主体用于编辑，底部左边展开 LaTeX，右边取消或确认。键盘按 Ctrl+Enter 提交，Esc 返回，源码变更可用一次 Ctrl+Z 撤销。删除含内容的行、列或未用正文文献时，底部先显示确认，焦点默认停在“保留”。删除确认中按 Esc 只取消本次删除。
+
+|任务|从正文开始的路径|操作和边界|
+|---|---|---|
+|插图|图片 → 选择项目图片或拖入本地文件 → 调整宽度、写图注 → 插入|PNG 和 JPEG 可预览，限制 8 MB。自动给出相对主文件的路径。桌面端在确认后调用已有附件接口，撤销源码保留已添加的文件。网页本地选择仅预览与写入引用，需自行保留对应文件。|
+|改表|光标进入标准三线表 → 表格 → 粘贴、调整列对齐 → 更新|空白新表在首格粘贴时按数据范围调整，首行作表头。已有表只覆盖粘贴范围。Enter 向下，Shift+Enter 向上。复杂自定义表格提示返回源码，避免覆盖原排版。|
+|文献|文献 → 搜索作者、题名或键 → 多选 → 插入|简单单行正文条目可新建、修改及删除未用项。可读取关联的 BibTeX 文件，也可手动读取本地 .bib 检索，单文件上限 512 KB。仅引用键名，用户需自行关联外部库。|
+|交叉引用|交叉引用 → 搜索图表、章节、公式 → 选择编号类型 → 插入|支持编号、页码和公式编号，公式编号需 amsmath。点文件行号回到来源，重复或缺失的目标无法直接插入。光标进入已有引用可更新它。|
+
+#### r23 验收证据
+
+- 在 Chrome 与隔离 Electron 中用模拟桌面接口验证编辑回填、撤销和重做、附件确认及取消、重复标签校验、子文件引用和 BibTeX 检索。两列粘贴曾残留空表头，切换列曾保留前一列的对齐值，已修复并添加回归。
+- 窄屏 390 × 768、笔记本 1024 × 660 和深色 1366 × 768 下检查四个面板、工具栏和底部确认按钮。四套主题的界面回归各端共采样 5,560 次，最低文字对比度 4.72∶1。抽样不覆盖用户自定义色彩的全部组合。
+- 在 Chrome 操作样稿生成源码，另用本机 Tectonic 离线编译。回读三页 PDF，第二页含 1 张图、4 列三线表、2.53% 和解析后的文献 [1]、Figure 1、Table 1。用本机 Pandoc 导出并检查 DOCX 的图片、可编辑表格和公式节点，未验证 Word 原生域自动更新。测试数据仅用于排版检查。
+- 用网页草稿复测项目图片、本地文件投放、LaTeX 预览、多选引用、定位与删除确认。点击展开后等候浏览器的展开事件再读预览内容。删除确认页在明暗模式各抽样 37 次，最低对比度分别为 5.21∶1 和 6.73∶1。
+- 线上体验沿用网页能力。未连接真实模型，未以完整桌面安装包验收。文献与标签索引使用已载入的主文件和包含文件，复杂宏、动态生成的键、多行条目仍需核对源码。后续优先验证更多竞赛模板及完整桌面附件流程。
+
 ### 编译、修错与交稿 · r22
 
 在 [e993c24](https://github.com/daoqigua/Averis/tree/e993c24) 用 Chrome、隔离桌面接口和三页样稿走查。入口为项目的论文编辑器。保存、编译、日志、预览和导出由 `client/app.js` 的同一组编辑状态驱动。公开仓库没有预加载和主进程实现，沿用现有参数、文件路径和快照机制。
@@ -51,7 +83,7 @@
 |P1|两个报错后追加 42 行编译输出，定位按钮从两个变成零。旧实现只取末 40 行。|先分析完整报错再显示摘要，保留原文，按文件与行号跳转。|
 |P1|自动保存开关藏在设置里，等待期间只显示未保存。Word 失败只有日志和短暂消息，PDF 下载期间还能重新编译。|把开关移到编辑区底栏，区分待保存、写入、落盘及失败。编译与导出共用操作反馈和互斥保护。|
 
-[约 26 秒操作演示](compare.html?v=22#motion) · [四组同视口对比](compare.html?v=22#issues) · [导出 PDF 版本确认](build/after-choose.png)
+[约 26 秒操作演示](https://github.com/daoqigua/Averis/blob/5dc8a227f8b3f3b465f29a4338e69327991efe15/docs/ux/motion.mp4) · [四组同视口对比](compare.html?v=22#issues) · [导出 PDF 版本确认](build/after-choose.png)
 
 #### 操作与交互
 
@@ -343,12 +375,12 @@ Windows 本机，Node 24.18.0，playwright-core 1.57.0，Chrome 159，Electron 3
 |对话数据保护|模拟 A 项目历史读取失败、B 项目正常并各收到新消息。修复前两项目出现三次读取，失败项目也发出写请求。修复后两次读、一次写，仅 B 的原文和新增消息进入写入请求|两端通过|
 |表格、图表及计算|验证 CSV 引号、TSV、JSON、缺列拒画、散点横轴校验。测试列 Y 为 2、4，拟合列为 3、3，MAE 和 RMSE 均为 1。第二表 Y 为 5、7，均值由 3 到 6，差值 3。检查缩放、柱图、散点和 SVG 内容|两端通过计算和绘图，SVG 文件下载只在 Chrome 实测|
 |论文草稿|新开、再次进入、项目间独立草稿、手动保存、3 秒自动保存、Ctrl+S、浏览器禁用编译和 Word|两端通过|
-|补充交互走查|另外实测 Ctrl+J、Esc、切题后保留文件引用、插入建模建议、公式、文献条目、引用、标签、表格与插图，模拟 Word 导出失败|两端通过，图片和表格插入的是可编辑的 LaTeX 片段，用户仍需指定资源|
+|补充交互走查|另外实测 Ctrl+J、Esc、切题后保留文件引用、插入建模建议、公式、文献条目、引用、标签、表格与插图，模拟 Word 导出失败|两端通过，r23 在图片和三线表面板中编辑后写入 LaTeX，资源处理见上方说明|
 |论文错误与样稿输出|首次编译注入 main.tex 第 3 行错误，点击后核对光标行号。第二次将编辑器保存的固定源码交给独立 Tectonic 0.17.0 和 Pandoc 3.9。检查预览框、PDF 文件签名、下载副本和 Word 正文回读|两端共六套真实样稿。验证不涵盖正式 TinyTeX、中文字体、模板与系统下载对话框|
 |界面与入口|Chrome 以 1024 × 680、1366 × 768、1920 × 1080 检查首页、新建、模型、外观、个人、用量的页面横向溢出。逐组解码截图，检查前后切换、站点入口及资源库 Esc 返回|通过，未覆盖所有系统缩放率与辅助技术|
-|静态检查|客户端 14 个 JS 文件和回归脚本逐个执行 `node --check`，执行 `git diff --check`，检查文档及页面本地引用|通过|
+|静态检查|客户端 15 个 JS 文件和回归脚本逐个执行 `node --check`，执行 `git diff --check`，检查文档及页面本地引用|通过|
 
-使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的页签焦点、菜单命令、工具提示、论文工具栏、长列表、日志插入、宽表键盘操作、版本折叠、图表与模型切换、动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照、22 组两版对照和 22 张补充截图。
+使用 `node tests/workbench.cjs --documents` 运行完整回归。两端分别通过对话保护、异常恢复、控件与检查器、无桥接预览和 A / B / C 三个场景，共 14 组。额外回读六份单页 PDF、六份 DOCX 中的英文样稿正文，下载副本均与编译所得 PDF 逐字节相同。`--design` 分别复核两端的页签焦点、菜单命令、工具提示、论文工具栏、长列表、日志插入、宽表键盘操作、版本折叠、图表与模型切换、动效、快速重开、键盘选择、焦点、取消恢复、配色对比度和减少动态效果。另以 `--preview` 重测两端的无桥接文件重选、用量读取错误和恢复。截图页包含 13 组三版对照、30 组两版对照和 23 张补充截图。
 
 新增走查中，首次表单断言选中了隐藏的旧控件。现将断言限制在当前工作区。隐藏 Electron 测试窗口曾有一次在返回首页后等待点击结束超时。保留鼠标返回测试，补充 Esc 测试和首页可见性检查，测试壳的桌面操作超时改为 10 秒。Chrome 和隐藏 Electron 均在 948 × 937 下检查 18 px 字号、高对比、长项目名、Ctrl+B 和 Ctrl+K。Chrome 另查 360–1920 px 的九种视口，主容器无横向溢出。窄屏和大字号允许内容纵向滚动。
 
@@ -375,6 +407,7 @@ $env:PANDOC = (Get-Command pandoc).Source
 '\documentclass{article}\begin{document}\section{Methods}Averis interface check\end{document}' | Set-Content -Encoding ascii -LiteralPath (Join-Path $paper.FullName 'warmup.tex')
 tectonic --untrusted (Join-Path $paper.FullName 'warmup.tex')
 node tests/workbench.cjs --paper
+node tests/workbench.cjs --author
 node tests/workbench.cjs --documents
 ```
 
@@ -393,6 +426,7 @@ node tests/workbench.cjs --documents
 |[client/ui/workbench.js](../../client/ui/workbench.js)|新版挂载后跳过旧工作台初始化，避免第二套选中项目、定时器、草稿和历史写入|
 |[client/ui-next/workbench.js](../../client/ui-next/workbench.js)|路由、项目、预检、运行事件、对话保护、用量图、工作区和键盘|
 |[client/ui-next/inspector.js](../../client/ui-next/inspector.js)|资料、成果、预览、确认、版本与文件操作|
+|[client/ui-next/paper.js](../../client/ui-next/paper.js) 新增|论文图片、表格、文献、标签和引用编辑面板，校验和 LaTeX 输出|
 |[client/ui-next/results.js](../../client/ui-next/results.js) 新增|有限大小的数表解析、SVG、图表缩放、同表联动、拟合误差和同名列对照|
 |[client/ui-next/settings.js](../../client/ui-next/settings.js)、[appearance.js](../../client/ui-next/appearance.js)|分类、连接、诊断、浅色实底默认值|
 |[client/ui-next/visual-tokens.css](../../client/ui-next/visual-tokens.css)、[workbench.css](../../client/ui-next/workbench.css)、[settings.css](../../client/ui-next/settings.css)、[inspector.css](../../client/ui-next/inspector.css)、[品牌标记](../../client/ui-next/mark-v2-convergence.svg)|共用样式、导航与响应式布局，设置分组、预览操作及品牌配色|
@@ -402,7 +436,7 @@ node tests/workbench.cjs --documents
 
 ### 截图清单
 
-最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。[feedback](feedback/) 包含 3 张修改前与 5 张修改后的状态截图。[lists](lists/) 补充 4 组 r16 与 r17 的同视口截图。[controls](controls/) 补充 4 组 r17 与 r18 的对比、表格菜单和深色菜单。[panels](panels/) 补充 4 组 r18 与 r19 的投放、预览、分栏和检查器对照。[plots](plots/) 补充 5 组 r19 与 r20 的读数、图例、缩放、联动和图表库大图对照。[paper](paper/) 补充 5 组 r20 与 r21 的编辑、章节、公式、PDF 和过期状态对照。[build](build/) 补充 4 组 r21 与 r22 的自动保存、编译、定位、Word 导出重试对比及 PDF 导出确认。常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
+最初版 13 张、上一版 [3178ae2](https://github.com/daoqigua/Averis/tree/3178ae2) 13 张、改造后 28 张。截图取自本地 Chrome。[feedback](feedback/) 包含 3 张修改前与 5 张修改后的状态截图。[lists](lists/) 补充 4 组 r16 与 r17 的同视口截图。[controls](controls/) 补充 4 组 r17 与 r18 的对比、表格菜单和深色菜单。[panels](panels/) 补充 4 组 r18 与 r19 的投放、预览、分栏和检查器对照。[plots](plots/) 补充 5 组 r19 与 r20 的读数、图例、缩放、联动和图表库大图对照。[paper](paper/) 补充 5 组 r20 与 r21 的编辑、章节、公式、PDF 和过期状态对照。[build](build/) 补充 4 组 r21 与 r22 的自动保存、编译、定位、Word 导出重试对比及 PDF 导出确认。[insert](insert/) 补充 4 组 r22 与 r23 的图片、表格、文献和引用对照。常规页面沿用上次走查。桌面功能使用隔离测试项目。最初版论文入口异常时保留实际屏幕。
 
 |页面|基线|上一版|改造后|
 |---|---|---|---|

@@ -29,12 +29,12 @@
   @media(max-width:960px) { main { grid-template-columns:1fr } }
 </style>
 <header><h1><img src="../../client/ui-next/mark-v2-convergence.svg?v=12" alt="">Averis · 界面对比</h1>
-  <a href="../../client/index.html?v=5.1.0-r22">打开浏览器工作台 ↗</a></header>
+  <a href="../../client/index.html?v=5.1.0-r23">打开浏览器工作台 ↗</a></header>
 <p>Chrome 同一视口 1366 × 768。桌面功能使用隔离测试项目，未连接模型。点击截图查看原图。</p>
 <details id="motion">
-  <summary>查看自动保存、错误定位和 Word / PDF 导出 · 约 26 秒</summary>
-  <video controls playsinline preload="none" poster="build/after-issues.png" src="motion.mp4?v=22" aria-label="自动保存，修正第 18 行错误，重新编译并导出 PDF 和 Word"></video>
-  <p>三页 LaTeX 测试稿，Chrome 实屏和模拟桌面接口，使用本机 Tectonic 与 Pandoc 处理文件。1366 × 768，30 帧/秒。<a href="motion.mp4?v=22">单独打开视频</a></p>
+  <summary>查看图片插入、三线表编辑、文献与交叉引用 · 约 33 秒</summary>
+  <video controls playsinline preload="none" poster="insert/after-image.png" src="motion.mp4?v=23" aria-label="选择项目图片并调整宽度，粘贴表格，引用文献并搜索图注插入图号"></video>
+  <p>Chrome 实屏，隔离项目与模拟桌面接口。右侧保留编辑前的 PDF。1366 × 768，30 帧/秒。<a href="motion.mp4?v=23">单独打开视频</a></p>
 </details>
 <nav aria-label="截图选择">
   <label>页面 <select id="page"></select></label>
@@ -63,6 +63,12 @@
 </aside>
 <script>
   if(location.hash==='#motion')document.getElementById('motion').open=true;
+  const insert={
+    image:['论文插图','选取项目图片，拖动滑块预览相对正文宽度。确认图注、标签和文件路径后再插入。'],
+    grid:['三线表编辑','将四列样例数据粘贴进网格，可逐列调整对齐。光标放在已有的三线表内再点表格，可直接修改原表。'],
+    cite:['参考文献','按作者、标题或文献键检索，可多选引用。点击右侧行号能回到来源，简单的正文条目支持编辑。'],
+    ref:['交叉引用','从章节、图表和公式中选择目标，预览将写入的命令。可切换编号、页码或公式编号。']
+  };
   const build={
     issues:['编译错误定位','第 18、25 行报错后还有 42 行日志。新版显示两处位置与检查建议，点击问题行即可定位，原始日志可以单独查看。'],
     auto:['自动保存','开启自动保存后修改公式。底栏显示等待状态，停止输入 3 秒后写入，完成后显示保存时间。'],
@@ -102,6 +108,7 @@
     cards:['图表卡片','鼠标停在第二张卡片，第一张仍处于选中状态。宽屏滚动中栏时，左侧分类和右侧预览留在原位。']
   };
   const pages={
+    ...insert,
     ...build,
     ...paper,
     ...plots,
@@ -127,9 +134,9 @@
   function update() {
     const [label,text]=pages[menu.value];
     document.querySelector('#description').textContent=text;
-    const group=Object.hasOwn(build,menu.value)?'build':Object.hasOwn(paper,menu.value)?'paper':Object.hasOwn(plots,menu.value)?'plots':Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
+    const group=Object.hasOwn(insert,menu.value)?'insert':Object.hasOwn(build,menu.value)?'build':Object.hasOwn(paper,menu.value)?'paper':Object.hasOwn(plots,menu.value)?'plots':Object.hasOwn(panels,menu.value)?'panels':Object.hasOwn(controls,menu.value)?'controls':Object.hasOwn(lists,menu.value)?'lists':'';
     baseline.parentElement.hidden=!!group;
-    const [before,after]=group==='build'?['e993c24 · r21','5.1 · r22']:group==='paper'?['52d408e · r20','5.1 · r21']:group==='plots'?['f0e9d01 · r19','5.1 · r20']:group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
+    const [before,after]=group==='insert'?['5dc8a22 · r22','5.1 · r23']:group==='build'?['e993c24 · r21','5.1 · r22']:group==='paper'?['52d408e · r20','5.1 · r21']:group==='plots'?['f0e9d01 · r19','5.1 · r20']:group==='panels'?['feba7a3 · r18','5.1 · r19']:group==='controls'?['5e4c5da · r17','5.1 · r18']:group==='lists'?['8d40c4e · r16','5.1 · r17']:
       [baseline.value==='previous'?'3178ae2 · 石墨色':'80701af · 最初版','5.1 · 中性灰阶与动效'];
     document.querySelector('#before small').textContent=before;
     document.querySelector('#after small').textContent=after;
@@ -142,7 +149,7 @@
   }
   function selectPage() {
     const key=location.hash.slice(1);
-    menu.value=Object.hasOwn(pages,key)?key:'issues';
+    menu.value=Object.hasOwn(pages,key)?key:'image';
     update();
   }
   baseline.onchange=update;

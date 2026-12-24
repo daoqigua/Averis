@@ -812,6 +812,9 @@ async function design({p,act,click,desktop}) {
   assert.equal(await p.inputValue('#avInput'),'任务说明');
   await p.emulateMedia({reducedMotion:'reduce'});
   await act('editor');await p.waitForSelector('#editorText');await sample('editor');
+  for(const id of ['edImage','edTable','edCite','edRef']){
+    await click('#'+id);await sample(id);await p.keyboard.press('Escape');
+  }
   await click('#edConsoleToggle');
   await p.locator('#edLogFile').setInputFiles({name:'main.log',mimeType:'text/plain',buffer:Buffer.from('error: main.tex:3: Undefined control sequence\n! Undefined control sequence.\nl.3 \\bad')});
   await click('#edIssues button');assert.equal(await p.locator('#edIssues button').count(),1);
@@ -890,6 +893,8 @@ async function navigation({p,click,act,desktop}){
   await press('Escape');await act('editor');await p.waitForSelector('#editorText');
   await p.locator('#edTabFiles').focus();await press('ArrowRight');await active('.ed-side-tabs','大纲');
   await p.locator('#editorText').focus();await press('Alt+F10');await press('End');
+  assert.equal(await p.evaluate(()=>document.activeElement.id),'edRef');
+  await press('ArrowLeft');await press('ArrowLeft');
   assert.equal(await p.evaluate(()=>document.activeElement.id),'edImage');
   assert.equal(await p.locator('.ed-tb-scroll button[tabindex="0"]').count(),1);
   await tip.waitFor();assert.match(await tip.innerText(),/图片/);
@@ -1233,6 +1238,91 @@ async function writing({p,act,click,desktop}){
   console.log(desktop?'Electron':'Chrome','navigation, wrapped lines, included files, math history, PDF targeting and failed compile OK');
 }
 
+async function authoring({p,desktop,click,act}){
+  await p.addInitScript(fixture,true);await p.goto(url);
+  await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
+  await p.evaluate(image=>{
+    const read=electronAPI.readFileContent,tree=electronAPI.writeGetFileTree;
+    electronAPI.writeGetFileTree=async path=>{
+      const r=await tree(path),files=r.tree.children[0].children;
+      for(const name of ['plot.png','refs.bib','part.tex'])files.push({name,path:path+'/论文/'+name});
+      r.tree.children.push({type:'directory',name:'数据',children:qa.snap[path].files.filter(f=>f.name==='logo.png').map(f=>({name:f.name,path:path+'/'+f.relative}))});
+      return r;
+    };
+    qa.contents['论文/refs.bib']='@article{test, title={Series {A}}, author="Test Author", year=2024}';
+    qa.contents['论文/part.tex']='\\section{Next}\\label{sec:part}';
+    electronAPI.readFileContent=(file,options)=>file.endsWith('.png')?Promise.resolve({success:true,dataUrl:image}):read(file,options);
+  },'data:image/png;base64,'+fs.readFileSync('assets/logo.png').toString('base64'));
+  await act('editor');await p.waitForFunction(()=>document.querySelector('#editorText').value.includes('Methods'));
+  const ta=p.locator('#editorText'),modal=p.locator('#edObject'),value=()=>ta.inputValue();
+  const place=async (term,offset=0)=>ta.evaluate((el,[term,offset])=>{
+    const i=el.value.indexOf(term);if(i<0)throw Error(term);
+    el.focus();el.setSelectionRange(i+offset,i+offset);
+  },[term,offset]);
+  const cancel=async()=>{await p.keyboard.press('Escape');await modal.waitFor({state:'hidden'})};
+  const done=async()=>{await click('#edConfirm');await modal.waitFor({state:'hidden'})};
+  const cell=(r,c)=>p.locator('#edGrid input[data-r="'+r+'"][data-c="'+c+'"]');
+  const draft=paper.replace('Averis','\\input{part}\n% \\label{ignore}\n\\label{sec:intro}\nAveris');
+  await ta.fill(draft);await place('Averis');await click('#edImage');await p.selectOption('#edPickImage','0');
+  await p.waitForSelector('#edFrame img');await p.fill('#edCaption','Loss & error');await p.fill('#edLabel','sec:intro');
+  await click('#edConfirm');assert.match(await p.innerText('#edWarning'),/已存在/);
+  await p.fill('#edLabel','fig:loss');await p.locator('#edWidth').press('ArrowLeft');await done();
+  const withFigure=await value();
+  assert(withFigure.includes('\\usepackage{graphicx}'));assert(withFigure.includes('width=0.79\\linewidth]{plot.png}'));
+  assert(withFigure.includes('Loss \\& error'));await ta.press('Control+z');assert.equal(await value(),draft);
+  await ta.press('Control+y');await place('Loss');await click('#edImage');
+  assert.equal(await p.inputValue('#edCaption'),'Loss & error');await p.fill('#edCaption','Plot');await done();
+  assert.equal((await value()).split('\\begin{figure}').length,2);
+  await place('Averis');await click('#edTable');await click('#edConfirm');assert.match(await p.innerText('#edWarning'),/表头/);
+  const paste=async text=>cell(0,0).evaluate((el,text)=>{
+    const data=new DataTransfer();data.setData('text/plain',text);
+    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+  },text);
+  await paste('A\tB\n3\t5%');assert.equal(await p.innerText('#edDimensions'),'2 行 × 2 列');
+  await click('#edLessCol');assert.equal(await p.evaluate(()=>document.activeElement.id),'edKeep');
+  await p.keyboard.press('Escape');assert(await modal.isVisible());assert.equal(await cell(0,0).inputValue(),'A');
+  await click('#edLessCol');await click('#edRemove');assert.equal(await cell(0,0).inputValue(),'B');
+  await done();await ta.press('Control+z');assert.equal(await value(),withFigure.replace('Loss \\& error','Plot'));
+  await click('#edTable');await paste('A\tB\tC\tD\n3\t5%\tQ&R\t6\n1\t2\t3\t4');
+  await cell(1,1).focus();assert.equal(await p.inputValue('#edColumn'),'c');
+  await p.selectOption('#edColumn','r');await cell(2,3).fill('7');await click('#edMoreRow');await click('#edLessRow');
+  await click('#edMoreCol');await click('#edLessCol');await p.fill('#edCaption','Data');
+  await p.keyboard.press('Control+Enter');await modal.waitFor({state:'hidden'});
+  const t=await value();assert(t.includes('{lrcc}'));assert(t.includes('3 & 5\\% & Q\\&R & 6'));assert(t.includes('1 & 2 & 3 & 7'));
+  await place('5\\%');await click('#edTable');assert.equal(await cell(1,1).inputValue(),'5%');
+  await cell(1,1).fill('9%');await done();assert((await value()).includes('3 & 9\\% & Q\\&R'));
+  await place('Averis');await click('#edCite');await click('#edAdd');await p.fill('#edKey','unused');
+  await p.fill('#edBook','Unused item');await p.uncheck('#edAlso');await done();
+  await click('#edCite');await click('[data-edit]');await click('#edDelete');await click('#edKeep');
+  assert.equal(await p.inputValue('#edKey'),'unused');await click('#edDelete');await click('#edRemove');
+  await modal.waitFor({state:'hidden'});assert(!(await value()).includes('thebibliography'));
+  await place('\\end{document}');await click('#edCite');await click('#edAdd');await p.fill('#edKey','first');
+  await p.fill('#edBook','First item');await done();
+  assert((await value()).includes('\\cite{first}\n\\begin{thebibliography}'));await ta.press('Control+z');
+  await place('Averis');await click('#edCite');await click('#edAdd');await p.fill('#edKey','alpha');
+  await p.fill('#edBook','Example source, 2024.');await done();
+  assert((await value()).includes('\\cite{alpha}Averis'));assert((await value()).includes('\\bibitem{alpha} Example source'));
+  await ta.press('Control+z');assert(!(await value()).includes('alpha'));await ta.press('Control+y');
+  await place('Averis');await click('#edCite');await click('[data-edit]');assert(await p.isHidden('#edDelete'));
+  await p.fill('#edBook','Updated source');await done();assert((await value()).includes('\\bibitem{alpha} Updated source'));
+  await place('Averis');await click('#edRef');assert.equal(await p.locator('[data-choose]:has-text("ignore")').count(),0);
+  await p.fill('#edSearch','fig:loss');await p.keyboard.press('Enter');await p.selectOption('#edCommand','pageref');await done();
+  assert((await value()).includes('\\pageref{fig:loss}Averis'));
+  await place('fig:loss}Averis');await click('#edRef');await click('[data-choose]:has-text("sec:part")');await done();
+  assert((await value()).includes('\\pageref{sec:part}Averis'));
+  await ta.fill(paper.replace('\\end{document}','\\bibliography{refs}\n\\end{document}'));
+  await place('Averis');await click('#edCite');await click('[data-choose]:has-text("Test Author")');await done();
+  assert((await value()).includes('\\cite{test}Averis'));
+  await place('Averis');await click('#edImage');await p.locator('#edUpload').setInputFiles('assets/logo.png');
+  await p.waitForSelector('#edFrame img');await cancel();assert(!(await p.evaluate(()=>qa.calls.includes('projectAttach'))));
+  await click('#edImage');await p.locator('#edUpload').setInputFiles('assets/logo.png');await p.waitForSelector('#edFrame img');await done();
+  assert((await value()).includes('{../数据/logo.png}'));
+  const custom='\\begin{table}\\begin{tabular}{p{5em}}custom\\end{tabular}\\end{table}';
+  await ta.fill(custom);await place('custom');await click('#edTable');
+  assert(await p.isHidden('#edConfirm'));await cancel();assert.equal(await value(),custom);
+  console.log(desktop?'Electron':'Chrome','paper figures, TSV edit, bibliography, linked BibTeX, references, attachment and custom layout guards OK');
+}
+
 async function publishing({p,click,act,desktop}){
   await p.addInitScript(fixture,true);await p.goto(url);
   await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
@@ -1361,6 +1451,7 @@ async function paperPreview({p,act,click}){
 
 (async()=>{
   for(const desktop of [false,true]){
+    if(process.argv.includes('--author')){await run(desktop,authoring);continue;}
     if(process.argv.includes('--paper')){await run(desktop,writing);await run(desktop,publishing);if(!desktop)await run(false,paperPreview);continue;}
     if(process.argv.includes('--charts')){await run(desktop,charts);continue;}
     if(process.argv.includes('--panels')){await run(desktop,panels);continue;}

@@ -23,6 +23,7 @@
     clip: '<path d="M21 11.5l-8.8 8.8a5 5 0 0 1-7.1-7.1l9.2-9.2a3.4 3.4 0 1 1 4.8 4.8l-9.2 9.2a1.8 1.8 0 0 1-2.5-2.5l8.5-8.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
     file: '<path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14 3v5h4" fill="none" stroke="currentColor" stroke-width="1.7"/>',
     code: '<path d="M8 6l-5 6 5 6M16 6l5 6-5 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    book: '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>',
     table: '<rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3 10h18M9 10v10" stroke="currentColor" stroke-width="1.7"/>',
     check: '<path d="M20 6L9 17l-5-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
     info: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 11v5M12 8h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
@@ -1368,8 +1369,10 @@
   var edLastPushTs = 0, edEditTimer = null, edReturnToNext = false;
   var edAutoTimer, edBrowserKey = 'averis.ed.draft.';
   var edDemo = {};
-  function openBrowserPaper(project) {
+  var edBrowserAssets;
+  function openBrowserPaper(project,assets={files:[]}) {
     if (edDirty || edSavePending) return false;
+    edBrowserAssets=assets;
     edReturnToNext = true;
     edResetPaper();
     edBrowserKey = 'averis.ed.draft.' + (project ? project.path + '/' : '');
@@ -1627,6 +1630,7 @@
       });
     }
     scan(root.node);
+    root.seen=seen;
     edSections=items;
     edMapSections();
     edDrawOutline();
@@ -1928,6 +1932,49 @@
   }
   function edUndo(){edHistory(edUndoStack,edRedoStack);}
   function edRedo(){edHistory(edRedoStack,edUndoStack);}
+  function edOpenObject(kind){
+    const ta=$('#editorText'),node=edActive;
+    if(node?.type!=='tex'||ta.disabled||ta.readOnly)return toast('请先打开可编辑的 .tex 文件',{icon:'info'});
+    const anchor=edSnapshot(),project=edProject,api=window.electronAPI;
+    edOutline();
+    const docs=new Map([...edRoot.files].filter(([rel])=>edRoot.seen.has(rel)));
+    function restore(){
+      if(node!==edActive)return;
+      ta.focus({preventScroll:true});
+      ta.setSelectionRange(anchor.start,anchor.end);
+      ta.scrollTop=anchor.top;
+    }
+    const canAttach=edLive&&api.getFilePath&&api.averisWorkbench;
+    window.AverisPaper.open(kind,{
+      anchor,docs,rel:node.rel,main:edRoot.node.rel,restore,
+      files:edLive?edNodes:edBrowserAssets.files,
+      read:edLive?(path,options)=>api.readFileContent(path,options):edBrowserAssets.read,
+      attach:canAttach?async file=>{
+        const path=api.getFilePath(file);
+        if(!path||project!==edProject)throw Error('无法添加图片，请先在工作台添加附件。');
+        const result=await api.averisWorkbench('projectAttach',{path:project.path,files:[{path,kind:'data'}]});
+        if(!result?.success)throw Error(result?.error||'图片添加未完成，请检查项目资料。');
+        await edRefreshTree();
+        const matches=edNodes.filter(n=>n.name===file.name&&n.rel.startsWith('数据/'));
+        if(matches.length!==1)throw Error('请重新打开图片面板，从项目中选择刚添加的图片。');
+        return matches[0].rel;
+      }:null,
+      jump(rel,line){
+        if(rel===node.rel)edJumpLine(line);else edOpen(edNodes.find(n=>n.rel===rel),line);
+      },
+      apply(text,caret){
+        if(edActive!==node||ta.value!==anchor.text||ta.readOnly)throw Error('源码已变化，请重新打开面板。');
+        if(text===anchor.text)return restore();
+        edPushUndo(anchor);edLastPushTs=0;
+        ta.value=text;ta.setSelectionRange(caret,caret);ta.focus({preventScroll:true});
+        edAfterEdit();edGutter();edPosition();
+        const line=$('#edGutter .current');
+        ta.scrollTop=anchor.top;
+        if(line&&(line.offsetTop<anchor.top||line.offsetTop+line.offsetHeight>anchor.top+ta.clientHeight))
+          ta.scrollTop=Math.max(0,line.offsetTop-ta.clientHeight*.6);
+      }
+    });
+  }
   function edBindMath(){
     const modal=$('#edMathDialog'),form=$('form',modal),field=$('#edMathInput'),ta=$('#editorText');
     let anchor;
@@ -2500,15 +2547,17 @@
     $('#edAlignL').addEventListener('click', function () { edEnv('flushleft'); });
     $('#edAlignC').addEventListener('click', function () { edEnv('center'); });
     $('#edQuote').addEventListener('click', function () { edEnv('quote'); });
-    $('#edTable').addEventListener('click', function () { edInsert('\\begin{table}[htbp]\n\\centering\n\\caption{表标题}\n\\begin{tabular}{ccc}\n\\toprule\n列一 & 列二 & 列三 \\\\\n\\midrule\n1 & 2 & 3 \\\\\n\\bottomrule\n\\end{tabular}\n\\end{table}\n', '', ''); });
-    $('#edImage').addEventListener('click', function () { edInsert('\\begin{figure}[htbp]\n\\centering\n\\includegraphics[width=0.8\\textwidth]{figures/example.png}\n\\caption{图标题}\n\\end{figure}\n', '', ''); });
+    $('#edImage').onclick=()=>edOpenObject('figure');
+    $('#edTable').onclick=()=>edOpenObject('table');
+    $('#edCite').onclick=()=>edOpenObject('cite');
+    $('#edRef').onclick=()=>edOpenObject('ref');
     $('#edFormat').addEventListener('change', function () {
       var v = this.value; this.value = '';
       if (!v) return;
       if (v === 'section' || v === 'subsection' || v === 'subsubsection') edInsert('\\' + v + '{', '}', '标题');
       else if (v === 'itemize' || v === 'enumerate') edInsert('\\begin{' + v + '}\n\\item ', '\n\\end{' + v + '}\n', '第一条');
       else if (v === 'equation') edEnv('equation', 'E = mc^2');
-      else if (['ref','label','cite','bibitem'].indexOf(v) >= 0) edInsert('\\' + v + '{', '}', v === 'cite' || v === 'bibitem' ? '文献键' : '标签');
+      else if (['ref','label','cite','bibitem'].includes(v)) edOpenObject(v);
       else if (v === 'abstract') edEnv('abstract', '摘要内容');
     });
     $('#btnEditorSave').addEventListener('click', function () { edSave(); });
