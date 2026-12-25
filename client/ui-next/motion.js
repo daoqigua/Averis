@@ -3,7 +3,7 @@
   const engine = window.AverisAnime?.waapi;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const running = new Map();
-  const enabled = () => engine && !reduced.matches && document.body.dataset.material !== 'performance';
+  const enabled = () => engine && !reduced.matches && document.body.dataset.materialPreference !== 'performance';
 
   // Animate the incoming element only. Navigation, focus and disposal never wait for a frame.
   function enter(node, from = 'translateY(8px)', duration = 185, fade = true) {

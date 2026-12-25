@@ -2394,6 +2394,10 @@
       edAfterEdit(); edSave(true);
     }
   }
+  function edShowFiles() {
+    if($('#edSide').hidden)$('#edSideToggle').click();
+    if($('#fileTree').hidden)$('#edTabFiles').click();
+  }
   function edAttachProject(p) {
     if (edDirty || edSavePending || edLoading || edCompiling || edExporting) { toast('请先保存并等待编辑器操作完成，再切换项目', { icon: 'info' }); return; }
     edResetPaper();
@@ -2441,6 +2445,7 @@
         edOpen(node);
         if (p.manualPaperEdit) edLog('已打开 LaTeX 源文件：' + node.rel + '。编辑后保存，再点击编译更新 PDF。', 'lg-ok');
       } else if (p.manualPaperEdit) {
+        if (texNodes.length || (projectPdfs.length > 1 && !edPdf)) edShowFiles();
         var manualActions = $('#edManualActions'), createButton = $('#edManualCreateTex'), manualHelp = $('#edManualHelp');
         if (manualActions) manualActions.hidden = texNodes.length > 0;
          var importButton = $('#edManualImportTex'); if(importButton) importButton.hidden = texNodes.length > 0;
@@ -2473,11 +2478,15 @@
     var ta = $('#editorText');
     const headings=$('#edHeadings'),find=$('#edFind');
     const side=$('#edSide'),sideToggle=$('#edSideToggle');
+    function revealChapter() {
+      headings.querySelector('[aria-current]:not([hidden])')?.scrollIntoView({block:'nearest'});
+    }
     function showSide(open) {
       side.hidden=!open;
       sideToggle.setAttribute('aria-expanded',String(open));
       sideToggle.title=(open?'收起':'展开')+'文件与大纲';
       sideToggle.setAttribute('aria-label',sideToggle.title);
+      if(open&&!$('#edOutline').hidden)revealChapter();
     }
     sideToggle.onclick=()=>showSide(side.hidden);
     headings.onclick=e=>edVisit(edSections[e.target.closest('button')?.dataset.k]);
@@ -2592,7 +2601,18 @@
     if ($('#edManualImportTex').disabled) $('#edManualImportTex').title = '当前客户端缺少源文件导入接口，可在工作目录放入 .tex 文件后重开';
     $('#edConsoleToggle').addEventListener('click', function () { edLogOpen($('#edLog').hidden); });
     $('#edSettingsBtn').addEventListener('click', function (e) { e.stopPropagation(); $('#edSettings').hidden = !$('#edSettings').hidden; $('#edNewPop').hidden = true; });
-    $('#btnEdNew').addEventListener('click', function (e) { e.stopPropagation(); $('#edNewPop').hidden = !$('#edNewPop').hidden; $('#edSettings').hidden = true; if (!$('#edNewPop').hidden) $('#edNewName').focus(); });
+    let newTrigger;
+    function openNewFile(e) {
+      e.stopPropagation();
+      newTrigger=e.currentTarget;
+      $('#edSettings').hidden=true;
+      $('#edNewPop').hidden=false;
+      $('#edNewName').focus();
+    }
+    $('#btnEdNew').addEventListener('click', function (e) {
+      if ($('#edNewPop').hidden) openNewFile(e);
+      else $('#edNewPop').hidden=true;
+    });
     var importManualPaper=$('#edManualImportTex');
      if(importManualPaper)importManualPaper.addEventListener('click',async function(){
        if(!edProject||!edLive)return toast('请在 Averis.exe 的真实项目中导入 LaTeX 源文件。',{icon:'info'});
@@ -2610,11 +2630,13 @@
        finally{importManualPaper.disabled=false;}
      });
      var createManualPaper=$('#edManualCreateTex');
-    if(createManualPaper)createManualPaper.addEventListener('click',function(){
+    if(createManualPaper)createManualPaper.addEventListener('click',function(e){
       if(!edProject||!edLive)return toast('请在 Averis.exe 的真实项目中创建 LaTeX 草稿。',{icon:'info'});
       if(busy())return toast('请先结束当前项目任务，再创建论文草稿。',{icon:'info'});
       if(edDirty||edSavePending||edLoading||edCompiling||edExporting)return toast('请先保存并等待编辑器操作完成。',{icon:'info'});
-      $('#edNewPop').hidden=false;$('#edSettings').hidden=true;$('#edNewName').value='论文.tex';$('#edNewName').focus();
+      edShowFiles();
+      $('#edNewName').value='论文.tex';
+      openNewFile(e);
     });
     $('#edNewOk').addEventListener('click', edNewFile);
     $('#edNewName').addEventListener('keydown', function (e) { if (e.key === 'Enter') edNewFile(); });
@@ -2622,7 +2644,7 @@
       if (event.key !== 'Escape' || event.target.matches('option')) return;
       if (!$('#edNewPop').hidden || !$('#edSettings').hidden) {
         event.stopPropagation();
-        ($('#edNewPop').hidden ? $('#edSettingsBtn') : $('#btnEdNew')).focus();
+        ($('#edNewPop').hidden ? $('#edSettingsBtn') : newTrigger).focus();
         $('#edNewPop').hidden = true; $('#edSettings').hidden = true;
       }
     });
@@ -2643,7 +2665,7 @@
       $('#edTabFiles').classList.remove('active'); $('#edTabFiles').setAttribute('aria-selected', 'false');
       $('#fileTree').hidden = true; $('#edOutline').hidden = false; $('#edSideTitle').textContent = '大纲';
       edFilter();
-      $('#edHeadings [aria-current]')?.scrollIntoView({block:'nearest'});
+      revealChapter();
       window.AverisMotion?.tabs(previous, this.parentElement, $('#edOutline'));
     });
     $('#edPdfRefresh').addEventListener('click', function () {

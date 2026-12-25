@@ -1484,8 +1484,100 @@ async function paperPreview({p,act,click}){
   console.log('Chrome local PDF, bad file, manual link, scroll, formula at end, local errors and autosave OK');
 }
 
+async function paperEntry({p,click,act,desktop}){
+  await p.addInitScript(fixture,true);
+  await p.goto(url);await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
+  await p.evaluate(()=>{
+    qa.writes=[];
+    Object.assign(electronAPI,{
+      writeGetFileTree:async path=>{
+        const files=path.endsWith('/survey')?['first.tex','second.tex']:qa.writes;
+        return {success:true,tree:{children:files.map(name=>({name,path:path+'/'+name}))}};
+      },
+      pathExists:async()=>false,createFolder:async()=>({success:true}),
+      writeFileContent:async(path,text)=>{
+        const name=path.split('\\').pop();qa.writes.push(name);qa.contents[name]=text;
+        return {success:true};
+      }
+    });
+  });
+  await act('editor');await p.waitForSelector('#edManualCreateTex');
+  const focused=()=>p.evaluate(()=>document.activeElement.id);
+  await click('#edManualCreateTex');
+  assert.equal(await focused(),'edNewName');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('#edNewName',{state:'hidden'});assert.equal(await focused(),'edManualCreateTex');
+  await click('#btnEdNew');await p.waitForSelector('#edNewName');
+  await p.keyboard.press('Escape');assert.equal(await focused(),'btnEdNew');
+  await click('#edTabOutline');await click('#edSideToggle');await p.waitForSelector('#edSide',{state:'hidden'});
+  await click('#edManualCreateTex');await p.mouse.move(0,0);
+  await p.waitForSelector('#edNewName');assert.equal(await focused(),'edNewName');
+  assert(await p.isVisible('#fileTree'));assert.equal(await p.inputValue('#edNewName'),'论文.tex');
+  await p.locator('#edSide').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished)));
+  assert.deepEqual((await p.evaluate(measureText)).low,[]);
+  await p.keyboard.press('Enter');await p.waitForSelector('#editorText');
+  assert.deepEqual(await p.evaluate(()=>qa.writes),['论文.tex']);
+  assert.match(await p.inputValue('#editorText'),/^\\documentclass/);
+  await click('#edTabOutline');await click('#edSideToggle');await click('#edBackToProject');
+  await click('#avProjects [data-project$="/survey"]');
+  await p.waitForSelector('#avProjects [data-project$="/survey"][aria-current=page]');
+  await act('editor');await p.waitForSelector('#fileTree .tree-file');
+  assert.deepEqual(await p.locator('#fileTree .tf-name').allTextContents(),['first.tex','second.tex']);
+  assert.equal(await p.getAttribute('#edSideToggle','aria-expanded'),'true');
+  console.log(desktop?'Electron':'Chrome','paper creation, escape, contrast and main file choice OK');
+}
+
+async function auditUI({p,click,desktop}){
+  await p.emulateMedia({reducedMotion:'no-preference'});
+  await p.goto(url);await p.waitForSelector('.av-intro');
+  const cta=p.locator('.av-start-type b').first();
+  assert.doesNotMatch(await cta.evaluate(e=>getComputedStyle(e).transitionProperty),/\b(all|color|background)\b/);
+  await cta.hover();
+  assert.deepEqual((await p.evaluate(measureText)).low,[]);
+  const props=await p.evaluate(()=>{
+    const original=window.matchMedia;
+    window.matchMedia=q=>q.includes('prefers-reduced-transparency')?{matches:true}:original.call(window,q);
+    const A=AverisAppearance;
+    A.apply({...A.defaults(),material:'performance'});
+    window.matchMedia=original;
+    return ['.av-start-type b','#edSide','#edPreviewCol'].map(s=>getComputedStyle(document.querySelector(s)).transitionProperty);
+  });
+  assert.deepEqual(props,['none','none','none']);
+  await p.evaluate(()=>AverisAppearance.apply(AverisAppearance.defaults()));
+  await click('.av-side-foot [data-action=editor]');
+  const editor=p.locator('#editorText'),side=p.locator('#edSideToggle');
+  await editor.fill(Array.from({length:50},(_,i)=>'\\section{Chapter '+(i+1)+'}\nText').join('\n'));
+  await editor.press('Control+s');
+  await click('#edTabOutline');await p.waitForSelector('#edHeadings button:nth-child(50)');
+  assert.match(await p.locator('#edFind').evaluate(e=>getComputedStyle(e).backgroundColor),/^rgb\(/);
+  for(const reducedMotion of ['no-preference','reduce']){
+    await p.emulateMedia({reducedMotion});
+    await editor.press('Control+Home');await p.waitForSelector('#edHeadings button:first-child[aria-current]');
+    await side.click();await p.waitForSelector('#edSide',{state:'hidden'});
+    await editor.press('Control+End');await p.waitForSelector('#edHeadings button:last-child[aria-current]',{state:'attached'});
+    await side.click();
+    await p.waitForFunction(()=>{
+      const item=document.querySelector('#edHeadings [aria-current]').getBoundingClientRect();
+      return item.top>=document.querySelector('#edFind').getBoundingClientRect().bottom&&
+        item.bottom<=document.querySelector('#edOutline').getBoundingClientRect().bottom+1;
+    });
+  }
+  await click('#edConsoleToggle');
+  for(const [width,height] of [[640,440],[568,320],[390,440],[390,768]]){
+    await p.setViewportSize({width,height});
+    assert(await editor.evaluate(e=>e.clientHeight>=40),width+' × '+height);
+    assert(await p.locator('#edConsoleToggle').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight));
+    await click('#edRawToggle');assert(await editor.evaluate(e=>e.clientHeight>=40));
+    await click('#edRawToggle');
+    await click('#edConsoleToggle');assert(!await p.isVisible('#edLog'));
+    await click('#edConsoleToggle');assert(await p.isVisible('#edLog'));
+  }
+  console.log(desktop?'Electron':'Chrome','button transitions, performance mode, long outline and short windows OK');
+}
+
 (async()=>{
   for(const desktop of [false,true]){
+    if(process.argv.includes('--audit')){await run(desktop,paperEntry);await run(desktop,auditUI);continue;}
     if(process.argv.includes('--author')){await run(desktop,authoring);continue;}
     if(process.argv.includes('--paper')){await run(desktop,writing);await run(desktop,publishing);if(!desktop)await run(false,paperPreview);continue;}
     if(process.argv.includes('--charts')){await run(desktop,charts);continue;}
