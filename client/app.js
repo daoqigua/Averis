@@ -1672,20 +1672,32 @@
       if (!r || !r.success || !r.tree) { edLog('文件树读取失败：' + ((r && r.error) || '未知错误'), 'lg-err'); return; }
       edNodes = []; edFlatten(r.tree, '', edNodes);
       edRenderTree();
+      edUpdateCompileAvailability();
     }).catch(function (e) { edLog('文件树读取异常：' + e.message, 'lg-err'); toast('文件树刷新失败', { tone: 'error' }); });
   }
   function edPushUndo(prev) { edUndoStack.push(prev); if (edUndoStack.length > 200) edUndoStack.shift(); edRedoStack = []; }
   function edSyncDirty() { if (edLive && window.electronAPI && typeof window.electronAPI.setPaperDirty === 'function') { try { window.electronAPI.setPaperDirty(edDirty); } catch (e) {} } }
-  function edHasDocumentClass(content) { return /\\documentclass(?:\[[^\]]*\])?\s*\{/.test(String(content || '')); }
+  function edHasDocumentClass(content) {
+    const uncommented = String(content || '').split(/\r?\n/).map(function (line) {
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] !== '%') continue;
+        let backslashes = 0;
+        for (let j = i - 1; j >= 0 && line[j] === '\\'; j--) backslashes++;
+        if (backslashes % 2 === 0) return line.slice(0, i);
+      }
+      return line;
+    }).join('\n');
+    return /\\documentclass(?:\[[^\]]*\])?\s*\{/.test(uncommented);
+  }
   function edUpdateCompileAvailability() {
     const busy=edLoading||edCompiling||edExporting;
-    $('#btnEditorExport').disabled=busy||!edLive||!edProject;
     $('#btnEditorSave').disabled=busy||!edActive;
     $('#edPdfRefresh').disabled=busy||!edLive||!edPdf;
     $('#edPdfDownload').disabled=busy||!edLive||!edPdf||$('#edPdfFull').disabled;
     $('#edRetrySave').disabled=busy;
     var textarea = $('#editorText'), compileButton = $('#edCompile');
     edCanCompile = !!(edActive && edActive.type === 'tex' && textarea && edHasDocumentClass(textarea.value));
+    $('#btnEditorExport').disabled=busy||!edLive||!edProject||!edCanCompile;
     if (compileButton) {
       compileButton.disabled = !edLive || !edCanCompile || busy;
       compileButton.title = !edLive ? '桌面端可编译 PDF' : edCanCompile ? '编译 Ctrl+B（本机 TinyTeX）' : '这是章节或文本文件；请打开含 \\documentclass 的论文主 .tex 文件';
@@ -2271,8 +2283,9 @@
     }
     const compile=kind==='compile'||kind==='update',word=kind==='word',source=edActive,project=edProject;
     if(!project?.path)return toast('写作项目未就绪',{icon:'info'});
-    if(compile&&!edUpdateCompileAvailability())return toast('请打开含 \\documentclass 的论文主文件',{icon:'info'});
+    if((compile||word)&&!edUpdateCompileAvailability())return toast('请打开含 \\documentclass 的论文主文件',{icon:'info'});
     const api=window.electronAPI,ta=$('#editorText'),engine=$('#edEngine').value,single=$('#edSinglePass').checked;
+    const cursor={start:ta.selectionStart,end:ta.selectionEnd,direction:ta.selectionDirection,scrollTop:ta.scrollTop};
     const start=performance.now(),elapsed=$('#edElapsed');
     const tick=()=>{
       const ms=performance.now()-start;
@@ -2309,6 +2322,7 @@
         if(project!==edProject||source!==edActive)return;
         edPdf=r.pdfPath;edPdfStatus='compiled';
         await edRenderPdf(true);
+        await edRefreshTree();
         edLog('编译成功 · '+edPdf,'lg-ok');
         if(kind==='compile'){
           edSetStatus('ok','编译成功');
@@ -2319,11 +2333,12 @@
       stage=word?'Word 导出':'PDF 导出';
       phase(stage+'中',word?project.name+'  ·  导出/论文.docx':edPdf+'  →  系统下载目录');
       if(kind==='pdf'&&!await api.checkPdfValid(edPdf))throw Error('PDF 无法读取，请先刷新预览或重新编译。');
-      const result=word?await api.averisExportWord(project.path):await api.averisDownloadPdf(edPdf);
+      const result=word?await api.averisExportWord(project.path,source.rel):await api.averisDownloadPdf(edPdf);
       if(result?.canceled||result?.cancelled){
         edSetStatus('ready','已取消');edReport(stage+'已取消','未完成导出。');return;
       }
       if(!result?.success)throw Error(result?.error||'请检查输出目录是否可写，关闭正在使用文件的程序后重试。');
+      if(word)await edRefreshTree();
       edExportResult(word,result.path);
     }catch(err){
       const message=String(err?.message||err),title=stage+'失败';
@@ -2345,6 +2360,10 @@
       $('.ed-tb-scroll').inert=false;
       $('#edSettingsBtn').disabled=false;
       edUpdateCompileAvailability();
+      if(source&&edActive===source&&typeof ta.setSelectionRange==='function'){
+        ta.setSelectionRange(cursor.start,cursor.end,cursor.direction||'none');
+        ta.scrollTop=cursor.scrollTop;
+      }
       if(kind==='pdf'&&edDirty)schedulePaperSave();
       if(document.activeElement===document.body&&source)ta.focus({preventScroll:true});
     }
@@ -3361,9 +3380,24 @@
       syncModelSelect(p, $('#setApiModel').value.trim());
       toast('自定义端点：手动填写 Base URL / 格式 / 模型', { icon: 'info' });
     }
+    resetEndpointKey(true);
     if (!$('#modelPicker').hidden) renderModelPicker();
     syncApiConfig();
   });
+  function apiOrigin() {
+    try { return new URL($('#setApiBase').value).origin; } catch (_) { return ''; }
+  }
+  var apiDraftOrigin = apiOrigin();
+  function resetEndpointKey(providerChanged) {
+    var next = apiOrigin();
+    if (!providerChanged && next && next === apiDraftOrigin) return;
+    apiDraftOrigin = next;
+    var key = $('#setApiKey'), reveal = $('#btnRevealKey');
+    key.value = ''; key.type = 'password'; key.placeholder = '粘贴 API Key';
+    if (reveal) { reveal.textContent = '显示'; reveal.setAttribute('aria-label', '显示密钥'); }
+    window.AVERIS_CONNECTION_TEST = null;
+  }
+  $('#setApiBase').addEventListener('input', function () { resetEndpointKey(false); });
   ['#setApiBase', '#setApiKey', '#setApiFormat', '#setTemplate'].forEach(function (sel) {
     $(sel).addEventListener('change', function () { syncApiConfig(); });
   });
@@ -3418,6 +3452,7 @@
   if (openModelPageBtn) openModelPageBtn.addEventListener('click', function () { switchView('models'); });
 
   loadApiConfig();
+  apiDraftOrigin = apiOrigin();
 
   // ---------- 端点探测：测延迟 / 测缓存命中（主进程发请求，避开浏览器 CORS） ----------
   function probeCfg() {

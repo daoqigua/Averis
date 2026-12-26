@@ -64,7 +64,7 @@ function createRunner(ctx) {
     // written, so request_failed and session_usage never reached the incremental
     // trail even though they existed in the final snapshot.
     const persistLedgerEvents = () => {
-      if (!modelingLedger || !workDir) return;
+      if (isDiscussion || !modelingLedger || !workDir) return;
       try {
         const fresh = modelingLedger.drain();
         if (!fresh.length) return;
@@ -111,7 +111,7 @@ function createRunner(ctx) {
     //   这两个定时器。否则旧任务的定时器会残留并持续触发，把**旧任务**的「超过180分钟无响应」误报
     //   打进**当前**窗口——表现为「刚启动新任务就报超过180分钟无响应」。
     let totalTimer = null, stuckTimer = null, _finished = false;
-    try {
+    if (!isDiscussion) try {
       const files = listFiles(workDir);
       // Only user/topic inputs are frozen.  Runtime evidence such as
       // problem-spec.json and task-lifecycle.json is written after the run
@@ -290,7 +290,7 @@ function createRunner(ctx) {
       //   代理随应用退出由 bootstrap cleanupOnExit 统一关闭。
       ctx.setTaskState(false, null);
       stopFileWatcher();
-      try { finishAttempt(workDir, { status: ok === true ? 'completed' : (_ac?.signal?.aborted ? 'stopped' : 'error'), taskId: taskLogId, attemptId: taskLogId }); } catch (e) { try { require('../../core/logger').warn('[Provenance] finish failed: ' + e.message); } catch {} }
+      if (!isDiscussion) try { finishAttempt(workDir, { status: ok === true ? 'completed' : (_ac?.signal?.aborted ? 'stopped' : 'error'), taskId: taskLogId, attemptId: taskLogId }); } catch (e) { try { require('../../core/logger').warn('[Provenance] finish failed: ' + e.message); } catch {} }
       return ok;
     }
 
@@ -660,7 +660,7 @@ function createRunner(ctx) {
         sendBlock('system', 'end', { meta: { kind: 'compact_done', ok: true, saved, message: '上下文已压缩' } });
       }
 
-      if (msg.type === 'system' && msg.subtype === 'status' && msg.session_id) {
+      if (!isDiscussion && msg.type === 'system' && msg.subtype === 'status' && msg.session_id) {
         capturedSessionId = msg.session_id;
         try {
           const _m = isModify ? 'modify' : 'solve';
@@ -927,7 +927,7 @@ function createRunner(ctx) {
             });
             persistLedgerEvents();
           }
-          if (isSessionNotFound && _transientRetryCount === 0 && _sessionRetryCount < 2) {
+          if (!isDiscussion && isSessionNotFound && _transientRetryCount === 0 && _sessionRetryCount < 2) {
             try {
               const _m = isModify ? 'modify' : 'solve';
               const _ws = (ctx.workspace && ctx.workspace.readWsState(workDir, _m)) || {};
@@ -1054,7 +1054,7 @@ function createRunner(ctx) {
         const durationMs = Date.now() - startedAt;
         try { require('../../core/logger').log('[Task] 完成 | steps=' + stepCount + ' | inputTok=' + inputTokens + ' | outputTok=' + outputTokens + ' | 耗时=' + Math.round(durationMs / 1000) + 's | outDir=' + (outputTimestampDir || '')); } catch {}
         // 修改索引：任务完成（求解或修改）时自动重建 修改索引.md，供修改模式按图索骥定位文件
-        try {
+        if (!isDiscussion) try {
           const { generateModifyIndex } = require('./index-scanner');
           generateModifyIndex(workDir);
           try { require('../../core/logger').log('[Index] 已刷新索引 | dir=' + workDir); } catch {}
@@ -1073,14 +1073,14 @@ function createRunner(ctx) {
         }, cfg.modelingCostRates || {});
         settleBilling(usageRecord.estimatedCost);
         if (isSurvey || isDiscussion) {
-          const message = '本轮市调协作结束。请核对「论文/市调交接.md」并继续确认下一阶段；此状态不代表参赛稿已验收。';
+          const message = isDiscussion ? '讨论结束，未授权模型修改文件。' : '本轮市调协作结束。请核对「论文/市调交接.md」并继续确认下一阶段；此状态不代表参赛稿已验收。';
           if (ctx.workspace && hasProject) ctx.workspace.markTaskStopped(projectPath, 'waiting_user');
           if (taskLogId && ctx.db) {
             try { ctx.db.prepare("UPDATE task_logs SET status = 'waiting_user', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(durationMs, inputTokens, outputTokens, JSON.stringify({ ...usageRecord, completionStatus: 'TEAM_REVIEW_PENDING' }), taskLogId); } catch {}
           }
           closeOpenBlocks('done');
           send('text', { content: '\n\n' + message });
-          send('state', { status: 'stopped', completionStatus: 'TEAM_REVIEW_PENDING', message: isDiscussion?'讨论结束，未授权模型修改文件。':message });
+          send('state', { status: 'stopped', completionStatus: 'TEAM_REVIEW_PENDING', message });
           finish(true);
           return;
         }
@@ -1406,7 +1406,7 @@ function createRunner(ctx) {
     }
     } finally {
       try {
-        if (modelingLedger && workDir) {
+        if (!isDiscussion && modelingLedger && workDir) {
           persistLedgerEvents();
           const solveDir = path.join(workDir, '求解');
           fs.mkdirSync(solveDir, { recursive: true });

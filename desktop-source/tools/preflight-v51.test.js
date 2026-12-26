@@ -141,6 +141,19 @@ test('preflight verifies every selected file instead of accepting a partial impo
   assert.match(importBlocker?.detail || '', /交通量\.csv/);
 });
 
+test('preflight requests exact attachment checks even when the project listing is truncated', async () => {
+  const expectedFiles = [{ name: 'paper.pdf', kind: 'problem' }];
+  const api = apiFixture({
+    averisWorkbench: async (action, args) => action === 'connectionLoad'
+      ? { success: true, connection: { hasKey: true } }
+      : { success: true, truncated: true, files: args.expectedFiles === expectedFiles
+          ? [{ relative: '题目/paper.pdf', name: 'paper.pdf', size: 18 }] : [] },
+  });
+  const result = await loadPreflight().run({ api, path: 'C:/fixture/project', source: 'local', expectedFiles, requireProblem: true });
+  assert.equal(result.success, true);
+  assert.ok(result.warnings.some(item => item.label === '项目文件扫描'));
+});
+
 test('preflight ignores explicitly hidden zero-byte files but still checks visible files', async () => {
   const api = apiFixture({
     averisWorkbench: async action => action === 'connectionLoad'

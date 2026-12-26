@@ -23,6 +23,7 @@ class MiniElement {
   addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
   fire(type) { return (this.listeners[type] || []).map(fn => fn({ target: this }))[0]; }
   setAttribute(name, value) { this.attributes[name] = String(value); }
+  removeAttribute(name) { delete this.attributes[name]; }
   getAttribute(name) { return this.attributes[name] == null ? null : this.attributes[name]; }
   focus() { this.focused = true; }
   get dataset() {
@@ -150,6 +151,32 @@ test('editing the endpoint invalidates an in-flight model catalog response', asy
   assert.equal(h.host.querySelector('[data-action="save"]').disabled, true);
 });
 
+test('credentials stay on their origin and become masked after a provider, host or protocol change', async () => {
+  const calls = [];
+  const h = fixture({ averisApiProbe: async payload => { calls.push(payload); return { success: true }; } });
+  const reveal = h.host.querySelector('[data-action="reveal-key"]');
+  const change = (name, value) => {
+    h.field(name).value = value;
+    h.field(name).fire(name === 'base' || name === 'key' ? 'input' : 'change');
+  };
+  change('base', 'https://models.example/v1');
+  change('key', 'fixture-key');
+  change('base', 'https://models.example:443/other');
+  assert.equal(h.field('key').value, 'fixture-key');
+  h.field('model').value = 'model';
+  for (const [name, value] of [['base','https://localhost/v1'], ['protocol','http:'], ['provider','openai']]) {
+    change('key', 'fixture-key');
+    reveal.fire('click');
+    change(name, value);
+    assert.equal(h.field('key').value, '');
+    assert.equal(h.field('key').type, 'password');
+    assert.equal(reveal.getAttribute('aria-pressed'), 'false');
+    await h.host.querySelector('[data-action="models"]').fire('click');
+    await h.host.querySelector('[data-action="test"]').fire('click');
+    assert.equal(calls.length, 0);
+  }
+});
+
 test('preview disables catalog fetching and explains why; it does not expose a key in markup', () => {
   const h = fixture({});
   const button = h.host.querySelector('[data-action="models"]');
@@ -183,6 +210,13 @@ test('fetching with a stored connection sends no saved key and keeps an empty mo
   assert.equal(calls[0].model, '');
   assert.equal(calls[0].useStoredConnection, true);
   assert.doesNotMatch(host.innerHTML, /localStorage|stored-secret/);
+  const base = host.querySelector('[name="base"]');
+  for (const url of ['https://other.example', 'https://stored.example/v1']) {
+    base.value = url;
+    base.fire('input');
+    await host.querySelector('[data-action="models"]').fire('click');
+  }
+  assert.equal(calls.length, 1);
 });
 
 test('stream-required test errors are explained while preserving the server message', async () => {

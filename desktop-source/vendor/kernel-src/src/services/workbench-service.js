@@ -42,19 +42,37 @@ function createStore(root, options = {}) {
     return file;
   }
   function identity(base) { return digest(Buffer.from(base.toLowerCase())).slice(0,24); }
-  function scan(base) {
+  function scan(base,expectedFiles=[]) {
     const items=[];
+    function add(file) {
+      const s=fs.statSync(file),relative=path.relative(base,file).replace(/\\/g,'/'),templateDigest=options.templateDigests?.[relative];
+      const scaffold=!!templateDigest&&s.size<=1024*1024&&templateDigest===digest(fs.readFileSync(file));
+      items.push({relative,name:path.basename(file),size:s.size,modified:s.mtime.toISOString(),scaffold});
+    }
     function walk(dir,depth) {
       if(depth>5||items.length>=800)return;
       for(const entry of fs.readdirSync(dir,{withFileTypes:true})) {
         if(entry.name.startsWith('.')||entry.name==='node_modules'||entry.isSymbolicLink())continue;
         const file=path.join(dir,entry.name);
         if(entry.isDirectory())walk(file,depth+1);
-        else if(entry.isFile()) {const s=fs.statSync(file),relative=path.relative(base,file).replace(/\\/g,'/'),templateDigest=options.templateDigests?.[relative];const scaffold=!!templateDigest&&s.size<=1024*1024&&templateDigest===digest(fs.readFileSync(file));items.push({relative,name:entry.name,size:s.size,modified:s.mtime.toISOString(),scaffold});}
+        else if(entry.isFile()) add(file);
         if(items.length>=800)break;
       }
     }
-    walk(base,0); return items;
+    walk(base,0);
+    if(items.length>=800) {
+      if(!Array.isArray(expectedFiles)||expectedFiles.length>200)throw Error('附件清单无效');
+      const seen=new Set(items.map(f=>f.relative));
+      for(const f of expectedFiles) {
+        if(!['problem','data'].includes(f?.kind)||typeof f.name!=='string'||!f.name||/^[.]|[\\/:]/.test(f.name))throw Error('附件名称无效');
+        const rel=(f.kind==='data'?'数据/':'题目/')+f.name;
+        if(seen.has(rel))continue;
+        const file=projectFile(base,rel);
+        if(fs.existsSync(file)&&fs.statSync(file).isFile())add(file);
+        seen.add(rel);
+      }
+    }
+    return items;
   }
   function approvals(base) {
     const file='project-'+identity(base)+'.json', record=read(file,{approvals:[]});
@@ -80,8 +98,10 @@ function createStore(root, options = {}) {
     write('connection.json',{apiBase:u.href.replace(/\/$/,''),apiModel:c.apiModel.trim(),apiFormat:c.apiFormat||'auto',apiProvider:c.apiProvider||'custom',secret:storage.encryptString(secret).toString('base64'),connectionRevision:revision});
     return connectionPublic();
   }
-  function connectionPrivate() {
+  function connectionPrivate(expected={}) {
     const c=read('connection.json',null);if(!c)return null;
+    if(expected.connectionRevision!=null&&expected.connectionRevision!==c.connectionRevision)throw Error('连接配置已变化，请重新检查');
+    if(expected.base&&new URL(expected.base).origin!==new URL(c.apiBase).origin)throw Error('端点来源已变化，请重新填写 API Key');
     if(!storage?.isEncryptionAvailable())throw Error('系统无法解密本机连接');
     return {apiBase:c.apiBase,apiModel:c.apiModel,apiFormat:c.apiFormat,apiProvider:c.apiProvider,apiKey:storage.decryptString(Buffer.from(c.secret,'base64')),connectionRevision:c.connectionRevision};
   }
@@ -135,7 +155,8 @@ function createStore(root, options = {}) {
       if(!Array.isArray(p.files)||!p.files.length||p.files.length>200)throw Error('请选择要保存的资料');
       const kinds={};
       const paths=p.files.map(f=>{if(!f||typeof f.path!=='string'||!['data','problem'].includes(f.kind))throw Error('附件格式无效');kinds[f.path]=f.kind;return f.path;});
-      const result=options.attach(base,paths,kinds);
+      const confirmed=new Set(p.files.filter(f=>f.replaceEmpty===true).map(f=>f.path));
+      const result=options.attach(base,paths,kinds,confirmed);
       return {success:true,...result};
     }
     if(action==='connectionLoad')return {success:true,connection:connectionPublic()};
@@ -177,7 +198,7 @@ function createStore(root, options = {}) {
       let provenance={};try {provenance=JSON.parse(fs.readFileSync(projectFile(base,'.parse-resource-provenance.json'),'utf8'));}catch{}
       let projectMeta={};try {projectMeta=JSON.parse(fs.readFileSync(projectFile(base,'.averis-project.json'),'utf8'));}catch{}
       let lifecycle=null;try{lifecycle=JSON.parse(fs.readFileSync(projectFile(base,'求解/task-lifecycle.json'),'utf8'));}catch{}
-      const files=scan(base);
+      const files=scan(base,p.expectedFiles);
       const paperTemplate=provenance.paperFormat||projectMeta.paperTemplate||projectMeta.template||'';
       return {success:true,files,truncated:files.length>=800,approvals:record.approvals,preferences:record.preferences||null,run,lifecycle,template:paperTemplate,projectType:projectMeta.template==='正大杯'?'survey':'math',paperTemplate};
     }
@@ -270,10 +291,10 @@ function register(ctx,taskService) {
     templateDigests,
     projectAllowed:p=>require('./file').isPathSafe(p),running:()=>{const s=taskService.getState();return s.isRunning||s.settling;},
     createProject:opts=>require('./file').prepareWorkspace(opts),
-    attach:(base,paths,kinds)=>{require('./task-safety').beforeTask({projectPath:base,modifyMode:true});return require('./task-attachments').ingest(base,paths,kinds);}});
+    attach:(base,paths,kinds,confirmed)=>{require('./task-safety').beforeTask({projectPath:base,modifyMode:true});return require('./task-attachments').ingest(base,paths,kinds,confirmed);}});
   ipcMain.handle('averis-workbench',async (_e,action,payload)=>{
     try{return action==='libraryAssociate'?await activeStore.associate():await activeStore.dispatch(action,payload);}
     catch(e){return {success:false,error:e.message};}
   });
 }
-module.exports={createStore,register,getPrivateConnection:()=>activeStore?.connectionPrivate(),beginRun:(...a)=>activeStore?.beginRun(...a),runEvent:(...a)=>activeStore?.runEvent(...a),endRun:(...a)=>activeStore?.endRun(...a),getReviewContext:base=>activeStore?.reviewContext(base)||'尚无本机团队确认记录，不得推断团队已确认后续阶段。',getProjectSummary:base=>activeStore?.projectSummary(base)||{}};
+module.exports={createStore,register,getPrivateConnection:expected=>activeStore?.connectionPrivate(expected),beginRun:(...a)=>activeStore?.beginRun(...a),runEvent:(...a)=>activeStore?.runEvent(...a),endRun:(...a)=>activeStore?.endRun(...a),getReviewContext:base=>activeStore?.reviewContext(base)||'尚无本机团队确认记录，不得推断团队已确认后续阶段。',getProjectSummary:base=>activeStore?.projectSummary(base)||{}};

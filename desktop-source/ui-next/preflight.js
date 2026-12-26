@@ -24,7 +24,7 @@
     }
 
     try {
-      snapshot = await api.averisWorkbench('projectRead', { path });
+      snapshot = await api.averisWorkbench('projectRead', { path, expectedFiles });
     } catch (e) {
       add(blockers, '项目快照', 'error', '读取本机项目失败：' + (e.message || '未知错误'));
     }
@@ -45,7 +45,7 @@
       });
       const hasProblem = imported.some(file => file.relative.startsWith('题目/') && !file.scaffold && Number(file.size) > 0);
       if (empty.length) {
-        add(blockers, '附件可读性', 'error', '发现空附件：' + empty.slice(0, 5).map(f => f.name || f.relative).join('、') + '。请移除或替换后重新审核。');
+        add(blockers, '附件可读性', 'error', '发现空附件：' + empty.slice(0, 5).map(f => f.relative).join('、') + '。请在“题目与资料”对应分区添加同名非空文件，确认替换后重新审核。');
       } else if (missingExpected.length) {
         add(blockers, '附件导入', 'error', '本轮选择的文件未全部出现在项目快照中：' + missingExpected.map(file => file.name).join('、') + '。项目仍保留，请补齐后重新审核。');
       } else if (fileCount > imported.length) {
@@ -127,7 +127,7 @@
       if (typeof api.averisApiProbe === 'function') {
         try {
           const selectedModel = String(model || '').trim() || connection.apiModel;
-          const probe = await api.averisApiProbe({ mode: 'latency', useStoredConnection: true, base: connection.apiBase, model: selectedModel, format: connection.apiFormat });
+          const probe = await api.averisApiProbe({ mode: 'latency', useStoredConnection: true, connectionRevision: connection.connectionRevision, base: connection.apiBase, model: selectedModel, format: connection.apiFormat });
           if (!probe?.success) add(blockers, '连接可用性', 'error', (probe?.error || '连接探针失败') + '；未提交研究任务。');
           else add(checks, '连接可用性', 'ok', `最小“ping”连接探针通过（${Number(probe.ms) || 0} ms；未发送赛题、附件或项目材料）。`);
         } catch (e) {

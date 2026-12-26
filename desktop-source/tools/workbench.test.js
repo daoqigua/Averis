@@ -11,6 +11,28 @@ function harness(t) {
   const store=createStore(path.join(base,'store'),options);
   return {base,project,options,store,dispatch:store.dispatch};
 }
+test('a truncated project scan still verifies this submission’s requested attachments on disk',t=>{
+  const h=harness(t);
+  for(let i=0;i<800;i++)fs.writeFileSync(path.join(h.project,'a'+i+'.txt'),'x');
+  const result=h.dispatch('projectRead',{path:h.project,expectedFiles:[{kind:'data',name:'a.csv'},{kind:'data',name:'missing.csv'}]});
+  assert.equal(result.truncated,true);
+  assert.equal(result.files.find(file=>file.relative==='数据/a.csv')?.size,7);
+  assert.equal(result.files.some(file=>file.name==='missing.csv'),false);
+  assert.throws(()=>h.dispatch('projectRead',{path:h.project,expectedFiles:[{kind:'data',name:'../a1.txt'}]}),/附件/);
+});
+test('the attachment service requires confirmation and only replaces an empty original',t=>{
+  const h=harness(t),source=path.join(h.base,'a.csv'),dest=path.join(h.project,'数据/a.csv');
+  const {ingest}=require('../task-attachments');
+  const store=createStore(path.join(h.base,'store'),{...h.options,attach:ingest});
+  const attach=replaceEmpty=>store.dispatch('projectAttach',{path:h.project,files:[{path:source,kind:'data',replaceEmpty}]});
+  fs.writeFileSync(source,'new');
+  assert.throws(()=>attach(true),/冲突/);
+  fs.writeFileSync(dest,'');
+  assert.throws(()=>attach(false),/确认/);
+  assert.equal(fs.statSync(dest).size,0);
+  assert.equal(attach(true).created,1);
+  assert.equal(fs.readFileSync(dest,'utf8'),'new');
+});
 test('attachment-only send and project identities are deterministic',()=>{
   assert.equal(state.canSend('',{problem:[{}]}),true);assert.equal(state.canSend(' ',{}),false);
   assert.equal(state.key('D:\\A\\B\\'),state.key('d:/a/b'));
@@ -32,6 +54,9 @@ test('credentials are encrypted, public config omits key and cross-origin change
   const r=h.dispatch('connectionSave',{apiBase:'https://example.com/v1',apiKey:secret,apiModel:'m',apiFormat:'openai'});
   assert.equal(r.connection.apiKey,undefined);assert.equal(r.connection.hasKey,true);
   assert.equal(h.store.connectionPrivate().apiKey,secret);
+  assert.throws(()=>h.store.connectionPrivate({base:'https://another.example/v1'}),/端点/);
+  assert.throws(()=>h.store.connectionPrivate({connectionRevision:'old'}),/连接配置/);
+  assert.equal(h.store.connectionPrivate({base:'https://example.com/other',connectionRevision:r.connection.connectionRevision}).apiKey,secret);
   assert.ok(!fs.readFileSync(path.join(h.base,'store/connection.json'),'utf8').includes(secret));
   assert.throws(()=>h.dispatch('connectionSave',{apiBase:'https://another.example/v1',apiModel:'m'}),/旧密钥/);
   assert.throws(()=>h.dispatch('connectionSave',{apiBase:'http://example.com/v1',apiModel:'m'}),/HTTPS/);

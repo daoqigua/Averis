@@ -1,6 +1,6 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "05d06196d968dc5a",
+  "version": "163e60d6976b2078",
   "files": {
     "common/主引导.md": {
       "size": 4790,
@@ -25,8 +25,11 @@
       ]
     },
     "descriptions/亚太赛.md": {
-      "size": 942,
-      "hash": "1f08afbfd41300e6fdb6f193e800160bcef2fbf7165666c660306bd331e9fd64"
+      "size": 941,
+      "hash": "1fbeeed1acaf3a50d5088c46ce563f547b2fb330086045c6af803b13ef8f9fad",
+      "previousHashes": [
+        "1f08afbfd41300e6fdb6f193e800160bcef2fbf7165666c660306bd331e9fd64"
+      ]
     },
     "descriptions/数维杯秋季赛.md": {
       "size": 5238,
@@ -43,8 +46,11 @@
       "hash": "092504ed5f3f4c40469755cab1c21238d463441e8ebbc294c793650a4afa42fb"
     },
     "descriptions/高教社杯.md": {
-      "size": 2817,
-      "hash": "8d41568a9437ed8851023d94c80076a82fb091cbfe11fb5256942ff3013a7d0c"
+      "size": 2780,
+      "hash": "36a81b03c022cd8fb7c62175230c45fee748cd4cc2d8fa747432b4d62f96be67",
+      "previousHashes": [
+        "8d41568a9437ed8851023d94c80076a82fb091cbfe11fb5256942ff3013a7d0c"
+      ]
     },
     "domain-packs/legacy-drying/rules.md": {
       "size": 1888,
@@ -76,40 +82,67 @@
       "hash": "f41117964ea8041742d5247767d34c3b52a35b44628a7b0a4835d07fadf3c626"
     },
     "paper/system/competitions/亚太赛/composition.json": {
-      "size": 640,
-      "hash": "e57542b101aa10cac2a963af6ebacdb45f1ea2b2aa425b2d077294ecfd97265a"
+      "size": 639,
+      "hash": "26b64e676293f41060dc530aa86f5431083f9ab8f645ee0ebc5f7164b0fbb677",
+      "previousHashes": [
+        "e57542b101aa10cac2a963af6ebacdb45f1ea2b2aa425b2d077294ecfd97265a"
+      ]
     },
     "paper/system/competitions/亚太赛/rules.md": {
-      "size": 3004,
-      "hash": "4817b0664191b483fca4de1e397fae980c45e774d25482a567256e530a57c59d"
+      "size": 3003,
+      "hash": "c94bc77efecae82e3303fbb050f610259d59fed8ff1fec96e6f146af6ee73744",
+      "previousHashes": [
+        "4817b0664191b483fca4de1e397fae980c45e774d25482a567256e530a57c59d"
+      ]
     },
     "paper/system/competitions/亚太赛/sections/1.Introduction.tex": {
-      "size": 318,
-      "hash": "5e16b718078d0205f67ea35a819ebb82cfa7805c876aad3883243a2ed2d1f98e"
+      "size": 317,
+      "hash": "e597543d353dba86cbe0ee0135789a5517b022a988b492339812e65f1abf6e96",
+      "previousHashes": [
+        "5e16b718078d0205f67ea35a819ebb82cfa7805c876aad3883243a2ed2d1f98e"
+      ]
     },
     "paper/system/competitions/亚太赛/sections/2.The Description of the Problem.tex": {
-      "size": 306,
-      "hash": "0b6be6b471c911d10e172f9bbbd7235ab590007e66b534b346fee20b423226ba"
+      "size": 305,
+      "hash": "0000c084c0e2e66446db6684fcb2a1042ba8e7cb8b29ae931ff756afbe803394",
+      "previousHashes": [
+        "0b6be6b471c911d10e172f9bbbd7235ab590007e66b534b346fee20b423226ba"
+      ]
     },
     "paper/system/competitions/亚太赛/sections/3.Models.tex": {
-      "size": 405,
-      "hash": "e89ae5fec59b26a90d0061fb493ae63fd751f04e267bf62c649cb62653047c09"
+      "size": 404,
+      "hash": "f7f34de540aa4e40c51169bf2c4e9c4bba641d696dfa69f6e34adfb001f6d180",
+      "previousHashes": [
+        "e89ae5fec59b26a90d0061fb493ae63fd751f04e267bf62c649cb62653047c09"
+      ]
     },
     "paper/system/competitions/亚太赛/sections/4.Conclusions.tex": {
-      "size": 262,
-      "hash": "d2b7ec3f5ed0e58568912ebbb0a16c911c6a722c2b82e579550b1a33ae620be6"
+      "size": 261,
+      "hash": "fa2f0ba668045d2b37338345258aedf4b5a65d1016ad36c97246a5d0392f70a5",
+      "previousHashes": [
+        "d2b7ec3f5ed0e58568912ebbb0a16c911c6a722c2b82e579550b1a33ae620be6"
+      ]
     },
     "paper/system/competitions/亚太赛/sections/5.Future Work.tex": {
-      "size": 160,
-      "hash": "808612ae3a0edb41a51d8629696333c7d6895cbf2ce10a68038f9979a98aed4b"
+      "size": 159,
+      "hash": "1a83cbb0cc1932d3e3c6cfc0ac24fd205a2746c51c42c0d89db522070beffc17",
+      "previousHashes": [
+        "808612ae3a0edb41a51d8629696333c7d6895cbf2ce10a68038f9979a98aed4b"
+      ]
     },
     "paper/system/competitions/亚太赛/sections/Appendix.tex": {
-      "size": 442,
-      "hash": "0bbccbf628e4f704990a48d060c100c4f75b41006e8103d05ba67e28bfccd073"
+      "size": 441,
+      "hash": "4df52f53a72ee3df6c934789fc49802425203ac829602ac9659a4ab082476521",
+      "previousHashes": [
+        "0bbccbf628e4f704990a48d060c100c4f75b41006e8103d05ba67e28bfccd073"
+      ]
     },
     "paper/system/competitions/亚太赛/sections/References.tex": {
-      "size": 330,
-      "hash": "3e34b8b183aebbed0c5b4f61b6eb16c3a2b13104d4b4d5d84e993a05de9e3d33"
+      "size": 329,
+      "hash": "7723506f5924041cdf26d19bb31e68c3967c3fd45eb5f8cc30f956db559d2cdd",
+      "previousHashes": [
+        "3e34b8b183aebbed0c5b4f61b6eb16c3a2b13104d4b4d5d84e993a05de9e3d33"
+      ]
     },
     "paper/system/competitions/数维杯秋季赛/composition.json": {
       "size": 1043,
@@ -251,8 +284,11 @@
       "hash": "4ee85a304372f31f2b1a1effbcedcc0ce4ba57100069190c75655c81d104d89c"
     },
     "paper/system/latex-support/亚太赛/README.md": {
-      "size": 498,
-      "hash": "a988b6c838b9de718dbd54a532e089a32bbc4d33a4f729dd9b81c38d75a0c9fb"
+      "size": 497,
+      "hash": "f7a81416e888d763dd53da78d120b56aa59a37b3c0b59728e689e5ffdd3e7c17",
+      "previousHashes": [
+        "a988b6c838b9de718dbd54a532e089a32bbc4d33a4f729dd9b81c38d75a0c9fb"
+      ]
     },
     "paper/system/latex-support/亚太赛/apmcmthesis.cfg": {
       "size": 3135,
@@ -279,13 +315,17 @@
       "hash": "b92abeef83020c3d8e908306cd9a3b816f82436431e785b1efb9f4277c7e5472"
     },
     "paper/system/latex-support/数维杯秋季赛/swmcmthesis.cfg": {
-      "size": 3567,
-      "hash": "4cfe8b505c776ed875d432e1a3ea6c5afcedbdf547e8446833b1fe21d4b782e2"
+      "size": 3485,
+      "hash": "8133241fed0a548df6aa65945b8e71ce3959ae185b0a0b634169f08283757b4e",
+      "previousHashes": [
+        "4cfe8b505c776ed875d432e1a3ea6c5afcedbdf547e8446833b1fe21d4b782e2"
+      ]
     },
     "paper/system/latex-support/数维杯秋季赛/swmcmthesis.cls": {
-      "size": 17114,
-      "hash": "5dd4fee4fe95544e6cfb3f53799294db193f22128168fe05ff5fcc83b368552a",
+      "size": 16598,
+      "hash": "2787343678abef06814cbc1217a4df48a8177ce90888f0238791eb081b5b9cf9",
       "previousHashes": [
+        "5dd4fee4fe95544e6cfb3f53799294db193f22128168fe05ff5fcc83b368552a",
         "93f7a2e799d139739c628ac7b60bb01674ddb2f81d372d2c91aa64a0f91c278c",
         "d467952726599ec2396af517534d0aaa342d196e420e5d03ed73c02502860e81"
       ]
@@ -299,8 +339,11 @@
       "hash": "6362ab1b4e613f1d92c2307287cb4e3e7743ce4f775e459d24edc19bc84ecd75"
     },
     "paper/system/main/亚太赛.tex": {
-      "size": 944,
-      "hash": "e74ef8e77339e188b68d93e4623dbb03d70575fad62feb99cf9ec281eab438bf"
+      "size": 943,
+      "hash": "9210aea0b0c2f330782e725f403dad470b508a1ff3d8fce1a23a88369e7e1328",
+      "previousHashes": [
+        "e74ef8e77339e188b68d93e4623dbb03d70575fad62feb99cf9ec281eab438bf"
+      ]
     },
     "paper/system/main/数维杯秋季赛.tex": {
       "size": 2597,
@@ -444,8 +487,11 @@
       ]
     },
     "solve/parse内置/_common.py": {
-      "size": 14233,
-      "hash": "60f0ff4a23f27cd65724901b3d36281315c39fe7dd4942aa54954a793173a3ac"
+      "size": 13918,
+      "hash": "a55aff24de07c78f11b50abc1d0bf848d6a7bfdc105481defb5ac1cb6eb7b382",
+      "previousHashes": [
+        "60f0ff4a23f27cd65724901b3d36281315c39fe7dd4942aa54954a793173a3ac"
+      ]
     },
     "solve/parse内置/modules/1-约束规则.md": {
       "size": 5529,
@@ -464,10 +510,11 @@
       ]
     },
     "solve/parse内置/modules/3-绘图方法.md": {
-      "size": 20656,
-      "hash": "ca3b746a9a925952fd9cbf389bbcb935911e62d3416c4edf7d2e0d572e3799a1",
+      "size": 20652,
+      "hash": "e4a46399af22fbb851bc12c326e2f0cc50440ca7b263c24b07e64b2a622030d1",
       "previousHashes": [
         "be38cabadeb940e79deb383ec73db6e04c3b98159471542779ea8fd0532b37ea",
+        "ca3b746a9a925952fd9cbf389bbcb935911e62d3416c4edf7d2e0d572e3799a1",
         "cca1b4c79bdf9d80771348ceb3802906b46788d79f81ac693f667114bb3cb52c"
       ]
     },
@@ -498,8 +545,11 @@
       ]
     },
     "solve/parse绘图专精/_common.py": {
-      "size": 14949,
-      "hash": "b70b22743261008a042249df9cc3c35cdeec81f4bf6fdaccba73694cf319a417"
+      "size": 14625,
+      "hash": "2d0b3bdd4159e6abfd0e54bbf63efa532651fad40ff9de38fd64a2b717c46148",
+      "previousHashes": [
+        "b70b22743261008a042249df9cc3c35cdeec81f4bf6fdaccba73694cf319a417"
+      ]
     },
     "solve/parse绘图专精/modules/1-约束规则.md": {
       "size": 4356,
@@ -513,10 +563,11 @@
       "hash": "c3166acad1caa2070fb154212975c91766e491d13e413cf2221bc72215e7f500"
     },
     "solve/parse绘图专精/modules/3-绘图方法.md": {
-      "size": 11800,
-      "hash": "643070aa602f8346c044ef0fc90a810ad643da8aa0bb3dd121166f85a60905eb",
+      "size": 11796,
+      "hash": "7a0224d1467b4a2a84da2bcc5d5b9ccf82fd7bcfbf2babbc2accf2e79bba6992",
       "previousHashes": [
         "4ede12da8e77f25428745bf731e21dc5b0e1603f47f0baeb98dc57c5bf464a3c",
+        "643070aa602f8346c044ef0fc90a810ad643da8aa0bb3dd121166f85a60905eb",
         "dfdd8f1e7e9d9d51944496ffa9aab14e1982a40996926ab5f2a79f97ead1d8e2"
       ]
     },
@@ -1273,16 +1324,16 @@
   },
   "runtimeFiles": {
     "assets/modeling/plot_quality.py": {
-      "size": 1707,
-      "hash": "9fa5f7e20794a415cf511dfdd744681542d55a15fe3d9eb7e05e3ef33b96204a"
+      "size": 1706,
+      "hash": "2c6e6c5d85feee12b42f792855c0cb12bdb10f2b5d85ec904572f01db9d547af"
     },
     "assets/modeling/paper_artifacts.py": {
-      "size": 5402,
-      "hash": "110052f410d298cbee3816e10b93107a378540bcb7189ed6969a796fe2210295"
+      "size": 5400,
+      "hash": "a0cbe7212ae1bdc10747d2c2aafdb3c109263121ba68f1b4737c174dd4ab1166"
     },
     "assets/modeling/modeling_checks.py": {
-      "size": 13297,
-      "hash": "442cf0edf3baebf5413c513f4910fc7c765d5360aa56e7424159f527fbeec2cb"
+      "size": 13097,
+      "hash": "241e896a4c7825801e0ae9d5ffba98965e2af5afd1c545cdacef7587a4d1ad9e"
     },
     "assets/modeling/evidence_cases.py": {
       "size": 6120,
@@ -1293,12 +1344,12 @@
       "hash": "7e0f0143b4b77e0ec7d75575eebb98a4f4ff5de76e37eda842351cca2ed7f774"
     },
     "assets/modeling/validate_results.py": {
-      "size": 11947,
-      "hash": "2b7970cbbb4b4c99c474c10f4736c4f9d4e40dc4caebd9e8e295bea5ca446f97"
+      "size": 11693,
+      "hash": "c2d6d6c451ce9da13e97ec8e6cd3c388e8e4a5d837da2acabe40c7bf80e3ec67"
     },
     "assets/modeling/paper_consistency.py": {
-      "size": 7792,
-      "hash": "665242db8f69db6cceba8c20231cce7f107515bf4cd793c100f4dc7fb56ebcb1"
+      "size": 7659,
+      "hash": "9de50369f6e5b52aac73f13b2b4e0b8d94e621d03d88d462f0c79aaa5e6c646e"
     },
     "assets/modeling/domain_packs/__init__.py": {
       "size": 95,

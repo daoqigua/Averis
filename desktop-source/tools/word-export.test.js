@@ -1,0 +1,41 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { patchMergePaper, patchRenderFlowcharts } = require('../task-word-patch');
+
+test('Word keeps the selected title and numbers TikZ figures where chapters are included', t => {
+  const base = fs.mkdtempSync(path.join(process.env.AVERIS_TEST_SCRATCH || require('node:os').tmpdir(), 'word-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const tools = path.join(base, '转word', '工具');
+  const assets = path.join(__dirname, '../vendor/kernel-src/assets/word-export');
+  fs.mkdirSync(tools, { recursive: true });
+  fs.copyFileSync(path.join(assets, 'paper_source.py'), path.join(tools, 'paper_source.py'));
+  for (const [name, patch] of [['merge_paper.py', patchMergePaper], ['render_flowcharts.py', patchRenderFlowcharts]]) {
+    fs.writeFileSync(path.join(tools, name), patch(fs.readFileSync(path.join(assets, name), 'utf8')));
+  }
+  const master = path.join(base, 'report.tex');
+  fs.writeFileSync(path.join(base, '论文.tex'), '\\documentclass{article}\\title{Wrong}');
+  fs.writeFileSync(master, [
+    '\\documentclass{article}', '% \\title{Ignored}', '\\title{A {nested} title}',
+    '\\begin{document}\\maketitle', '\\input{chapter}',
+    'Second\\begin{tikzpicture}B\\end{tikzpicture}', '\\end{document}',
+  ].join('\n'));
+  fs.writeFileSync(path.join(base, 'chapter.tex'), 'First\\begin{tikzpicture}A\\end{tikzpicture}');
+  const python = process.env.AVERIS_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const opts = { cwd: tools, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1', AVERIS_WORD_MAIN_TEX: master } };
+  execFileSync(python, ['merge_paper.py'], opts);
+  const merged = fs.readFileSync(path.join(base, '转word/merged.tex'), 'utf8');
+  assert.match(merged, /PARSE_TITLE A \{nested\} title/);
+  assert.match(merged, /First.*流程图1\.png.*Second.*流程图2\.png/s);
+  const order = execFileSync(python, ['-c', [
+    'import sys',
+    'sys.modules["fitz"] = object()',
+    'import render_flowcharts as render',
+    'render.compile_and_render = lambda body, dest: print(body, dest) or True',
+    'render.main()',
+  ].join('\n')], opts).toString();
+  assert.match(order, /\}A\\end.*流程图1\.png\s+.*\}B\\end.*流程图2\.png/);
+});

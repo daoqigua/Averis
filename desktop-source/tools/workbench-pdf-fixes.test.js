@@ -332,6 +332,15 @@ test('a starting snapshot restores the project submission lock', async () => {
   assert.equal(state.busy, true);
 });
 
+test('settings returns to the project when navigation cancelled its in-flight preflight', () => {
+  const state = { view: 'settings', beforeSettings: 'preflight', active: { path: 'C:/A' }, busy: true, preflight: { status: 'checking' } };
+  const cancel = loadFunction(sliceBetween('  function cancelPreflightOnNavigation()', '  function render()'), 'cancelPreflightOnNavigation', { state, notice() {} });
+  assert.equal(cancel(), true);
+  assert.equal(state.preflight, null);
+  assert.equal(state.beforeSettings, 'home');
+  assert.equal(state.busy, false);
+});
+
 test('leaving during the final snapshot confirmation cannot launch or reopen the old project', async () => {
   let finishRead;
   let launches = 0;
@@ -440,7 +449,7 @@ function loadActiveAttachment(context) {
   return context.__tested;
 }
 
-function attachmentHarness(attachResult) {
+function attachmentHarness(attachResult, confirm = () => true) {
   const sourceFile = { path: 'C:/source/problem.md', name: 'problem.md', size: 42 };
   const relative = '题目/problem.md';
   const project = { path: 'C:/project', name: 'Fixture', fileInfo: { [relative]: { hidden: true, alias: '旧题目' } } };
@@ -448,6 +457,7 @@ function attachmentHarness(attachResult) {
   const state = { active: project, projects: [listed], generation: 1, snapshot: { files: [{ name: sourceFile.name, relative, size: 0 }] }, busy: false, attachBusy: false, view: 'home', panel: false };
   const calls = [], notices = [], stored = new Map();
   const context = {
+    window: { confirm },
     state,
     desktop: true,
     root: { querySelectorAll: () => [] },
@@ -463,12 +473,35 @@ function attachmentHarness(attachResult) {
   return { attachToActiveProject: loadActiveAttachment(context), sourceFile, relative, project, listed, state, calls, notices, stored };
 }
 
+test('visible and hidden empty files require confirmation before importing a replacement', async () => {
+  for (const hidden of [true, false]) {
+    const prompts = [];
+    const h = attachmentHarness({ success: true }, message => { prompts.push(message); return false; });
+    h.project.fileInfo[h.relative].hidden = hidden;
+    await h.attachToActiveProject('problem', [h.sourceFile]);
+    assert.match(prompts[0], /题目\/problem.md.*备份/);
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.project.fileInfo[h.relative].hidden, hidden);
+  }
+});
+
+test('a nonempty file remains protected while an empty file can be replaced directly', async () => {
+  const h = attachmentHarness({ success: true });
+  h.project.fileInfo[h.relative].hidden = false;
+  h.state.snapshot.files[0].size = 8;
+  await h.attachToActiveProject('problem', [h.sourceFile]);
+  assert.equal(h.calls.length, 0);
+  h.state.snapshot.files[0].size = 0;
+  await h.attachToActiveProject('problem', [h.sourceFile]);
+  assert.equal(h.calls[0][1].files[0].replaceEmpty, true);
+});
+
 test('successfully re-adding a hidden same-name attachment restores it in project metadata', async () => {
   const harness = attachmentHarness({ success: true, imported: 1, reused: 1 });
 
   await harness.attachToActiveProject('problem', [harness.sourceFile]);
 
-  assert.deepEqual(JSON.parse(JSON.stringify(harness.calls[0][1].files)), [{ path: 'C:/source/problem.md', kind: 'problem' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(harness.calls[0][1].files)), [{ path: 'C:/source/problem.md', kind: 'problem', replaceEmpty: true }]);
   assert.equal(harness.project.fileInfo[harness.relative].hidden, false);
   assert.equal(harness.listed.fileInfo[harness.relative].hidden, false);
   assert.equal(harness.project.fileInfo[harness.relative].alias, '旧题目');

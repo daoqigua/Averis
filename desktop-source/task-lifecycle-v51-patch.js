@@ -31,8 +31,12 @@ function normalizeTaskOptions(opts = {}) {
   if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) return { error: '任务连接参数无效' };
   const config = { ...rawConfig };
   let mode = config.taskMode;
-  if (mode != null && !['solve', 'resume', 'modify'].includes(mode)) return { error: '任务模式无效' };
+  if (mode != null && !['solve', 'resume', 'modify', 'discussion'].includes(mode)) return { error: '任务模式无效' };
   if (mode == null) mode = opts.modifyMode === true ? 'modify' : (config.resumeExisting === true ? 'resume' : 'solve');
+  if (mode === 'discussion' || config.discussionMode === true) {
+    mode = config.taskMode = 'discussion';
+    config.discussionMode = true;
+  }
   if (config.taskMode != null) config.resumeExisting = mode === 'resume';
   return { mode, opts: { ...opts, modifyMode: mode === 'modify', apiConfig: config } };
 }
@@ -54,7 +58,7 @@ function createLaunchDeduper(options = {}) {
     }
     let mode = api.taskMode;
     if (mode == null) mode = opts.modifyMode === true ? 'modify' : (api.resumeExisting === true ? 'resume' : 'solve');
-    if (!['solve', 'resume', 'modify'].includes(mode)) return { success: false, error: '任务模式无效' };
+    if (!['solve', 'resume', 'modify', 'discussion'].includes(mode)) return { success: false, error: '任务模式无效' };
     const fullPath = path.resolve(projectPath).toLowerCase();
     const key = fullPath + '\u0000' + clientRunId;
     const fingerprint = crypto.createHash('sha256').update(JSON.stringify({
@@ -156,7 +160,7 @@ function addAfter(source, marker, anchor, insertion, label) {
 function patchFile(file, transform) {
   if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Error(`task-lifecycle-v51: missing target ${file}`);
   const before = fs.readFileSync(file, 'utf8');
-  const after = transform(before.replace(/\r\n/g, '\n'));
+  const after = transform(before.replace(/\r\n/g, '\n')).replace(/\r\n/g, '\n');
   if (after !== before) fs.writeFileSync(file, after, 'utf8');
 }
 function injectFunction(functionValue) { return `(${functionValue.toString()})`; }
@@ -177,11 +181,11 @@ function patchTaskService(source) {
   }
   const forwardAnchor = "  apiConfig.dataSource = userCfg.dataSource === 'local' ? 'local' : 'agent';";
   source = addAfter(source, '/* averis-task-lifecycle-v51-config-forward-v1 */', forwardAnchor,
-    `\n  /* averis-task-lifecycle-v51-config-forward-v1 */\n  apiConfig.taskMode = ['solve', 'resume', 'modify'].includes(userCfg.taskMode) ? userCfg.taskMode : (opts.modifyMode === true ? 'modify' : userCfg.resumeExisting === true ? 'resume' : 'solve');\n  apiConfig.resumeExisting = userCfg.resumeExisting === true;`,
+    `\n  /* averis-task-lifecycle-v51-config-forward-v1 */\n  apiConfig.taskMode = ['solve', 'resume', 'modify', 'discussion'].includes(userCfg.taskMode) ? userCfg.taskMode : (opts.modifyMode === true ? 'modify' : userCfg.resumeExisting === true ? 'resume' : 'solve');\n  apiConfig.resumeExisting = userCfg.resumeExisting === true;`,
     'task mode and data source forwarding');
   const oldTaskModeExpression = "apiConfig.taskMode = ['solve', 'resume', 'modify'].includes(userCfg.taskMode) ? userCfg.taskMode : (isModify ? 'modify' : userCfg.resumeExisting === true ? 'resume' : 'solve');";
   if (source.includes(oldTaskModeExpression)) source = replaceOnce(source, oldTaskModeExpression,
-    "apiConfig.taskMode = ['solve', 'resume', 'modify'].includes(userCfg.taskMode) ? userCfg.taskMode : (opts.modifyMode === true ? 'modify' : userCfg.resumeExisting === true ? 'resume' : 'solve');",
+    "apiConfig.taskMode = ['solve', 'resume', 'modify', 'discussion'].includes(userCfg.taskMode) ? userCfg.taskMode : (opts.modifyMode === true ? 'modify' : userCfg.resumeExisting === true ? 'resume' : 'solve');",
     'cached task mode temporal-dead-zone fix');
   const needsDataPromptMarker = '/* averis-task-lifecycle-v51-model-instruction-v2 */';
   const oldNeedsDataPromptMarker = '/* averis-task-lifecycle-v51-model-instruction-v1 */';
@@ -237,7 +241,7 @@ function patchWorkbench(source) {
   const beginMarker = '/* averis-task-lifecycle-v51-run-metadata-v1 */';
   if (!source.includes(beginMarker)) {
     source = replaceOnce(source, beginAnchor,
-      `    const meta=metadata && typeof metadata==='object' ? metadata : {};\n    const record={runId:id,projectId:identity(base),attemptId:crypto.randomUUID(),projectPath:base,model,action,status:'running',sequence:0,startedAt:new Date().toISOString(),dataSource:['local','agent'].includes(meta.dataSource)?meta.dataSource:null,taskMode:['solve','resume','modify'].includes(meta.taskMode)?meta.taskMode:null}; ${beginMarker}`,
+      `    const meta=metadata && typeof metadata==='object' ? metadata : {};\n    const record={runId:id,projectId:identity(base),attemptId:crypto.randomUUID(),projectPath:base,model,action,status:'running',sequence:0,startedAt:new Date().toISOString(),dataSource:['local','agent'].includes(meta.dataSource)?meta.dataSource:null,taskMode:['solve','resume','modify','discussion'].includes(meta.taskMode)?meta.taskMode:null}; ${beginMarker}`,
       'workbench run metadata');
   }
   const beginSignature = 'function beginRun(base,model,action,requestedId) {';

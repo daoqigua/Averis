@@ -7,7 +7,7 @@ function patchTaskFlow(source) {
   if (start < 0 || end < 0) throw new Error('任务语言补丁锚点缺失，停止构建');
   const block = `  let preBlocks = '', preloadedRules = '', taskPreferences = null, preferencePrompt = '';
   /* averis-task-language-v1 */
-  try {
+  if (!isDiscussion) try {
     const currentSettings = ctx.db?.getAllSettings ? ctx.db.getAllSettings() : {};
     let writingLang = currentSettings.writingLang;
     // A legacy continuation keeps its own language unless this request explicitly overrides it.

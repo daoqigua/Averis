@@ -376,7 +376,7 @@ async function launch(opts = {}) {
   if (opts.modifyMode !== true) {
     const requested = opts.projectPath && path.isAbsolute(opts.projectPath) ? opts.projectPath : ctx.getWorkDir();
     try {
-      if(ctx.rulesLib&&typeof ctx.rulesLib.migrateLegacyTaskResources==='function')ctx.rulesLib.migrateLegacyTaskResources(requested);
+      if(opts.apiConfig?.discussionMode!==true&&ctx.rulesLib&&typeof ctx.rulesLib.migrateLegacyTaskResources==='function')ctx.rulesLib.migrateLegacyTaskResources(requested);
       require('../resource-resolution').resolveTaskResources(requested);
     }
     catch(e) { return {success:false,error:resourceLaunchError(e)}; }
@@ -484,11 +484,13 @@ async function launch(opts = {}) {
   const rawPrompt = opts.prompt?.trim() || '开始求解';
   const prompt = rawPrompt.length > 2000 ? rawPrompt.slice(0, 2000) + '…' : rawPrompt;
   const isModify = opts.modifyMode === true;
+  const isDiscussion = userCfg.discussionMode === true;
 
   // 任务隔离：优先用「本次要跑的任务」显式传入的绝对工作区路径，绕开全局 currentTimestamp/workspaceOverride 的串任务
   //   （opts.projectPath 在历史装载/模板切换时是绝对路径；新建任务时 prepareWorkspace 已把 ctx 钉到绝对路径，此处兜底）。
   let workDir = (projectPath && path.isAbsolute(projectPath)) ? projectPath : ctx.getWorkDir();
   if (!fs.existsSync(workDir)) {
+    if (isDiscussion) return { success: false, error: '只读讨论需要现有项目目录' };
     try {
       fs.mkdirSync(workDir, { recursive: true });
       ['题目', '数据', '求解', '论文'].forEach(d => {
@@ -505,7 +507,7 @@ async function launch(opts = {}) {
   try {
     const memMode = isModify ? 'modify' : 'solve';
     const memPath = path.join(workDir, CONFIG.getTaskMemoryFile(memMode));
-    if (!fs.existsSync(memPath)) {
+    if (!isDiscussion && !fs.existsSync(memPath)) {
       const memGoal = (isModify && prompt) ? ('- 原始修改目标：' + prompt + '\n') : '';
       fs.writeFileSync(memPath,
         '# 任务记忆\n\n' +
@@ -534,9 +536,9 @@ async function launch(opts = {}) {
 
   // 续跑硬门：工作区里已经存在真实求解/论文产物时，这一轮只允许修补缺口。
   //   否则模型会从"读题"重新开工，把已完成的三问重跑一遍，持续消耗额度。
-  const priorWork = !isModify ? inspectPriorWork(workDir) : null;
+  const priorWork = !isDiscussion && !isModify ? inspectPriorWork(workDir) : null;
 
-  if (!isModify && ctx.workspace) {
+  if (!isDiscussion && !isModify && ctx.workspace) {
     try {
       const wsState = ctx.workspace.readWsState(projectPath || ctx.getProjectPath(), 'solve');
       if (wsState && (wsState.status === 'stopped' || wsState.status === 'error' || Number(wsState.progress || 0) > 0)) {
@@ -589,19 +591,21 @@ async function launch(opts = {}) {
     ].filter(Boolean).join('\n');
   }
 
-  if (!resumeSessionId && !isModify) {
-    // 性能：preReadInputs 已异步化（python 提取用 spawn），且会按源文件 mtime 快速复用摘要。
-    try { await preReadInputs(workDir, require('../../env/python')); } catch (e) { console.warn('[preRead] 预读失败:', e.message); }
+  if (!isDiscussion) {
+    if (!resumeSessionId && !isModify) {
+      // 性能：preReadInputs 已异步化（python 提取用 spawn），且会按源文件 mtime 快速复用摘要。
+      try { await preReadInputs(workDir, require('../../env/python')); } catch (e) { console.warn('[preRead] 预读失败:', e.message); }
+    }
   }
   _mark('preRead');
 
-  const problemSpec = !isModify ? (() => {
+  const problemSpec = !isDiscussion && !isModify ? (() => {
     try {
       const p = path.join(workDir, '题目', 'problem-spec.json');
       return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf-8')) : buildProblemSpec(workDir);
     } catch { return buildProblemSpec(workDir); }
   })() : null;
-  if (!isModify) {
+  if (!isDiscussion && !isModify) {
     try { initializeTaskLifecycle(workDir, { taskId: path.basename(workDir) }); } catch {}
   }
 
@@ -611,7 +615,7 @@ async function launch(opts = {}) {
   // The same pinned snapshot feeds the real task and isolated Agent Mock.
   const isSurvey = require('./survey-prompt').isSurveyWorkspace(workDir);
   let preBlocks = '', preloadedRules = '', taskPreferences = null, preferencePrompt = '';
-  if (!isModify) {
+  if (!isDiscussion && !isModify) {
     try {
       const currentSettings = ctx.db?.getAllSettings ? ctx.db.getAllSettings() : {};
       taskPreferences = normalizeTaskPreferences(currentSettings);
@@ -635,7 +639,7 @@ async function launch(opts = {}) {
   // 工作区 CLAUDE.md（SDK 会自动读，因此写简化版）
   //   完整规则不塞在这里，单独注入 prompt。这里只写当前工作目录和模式，
   //   防止 SDK 找不到 CLAUDE.md 时自己搜索。
-  try {
+  if (!isDiscussion) try {
     const mdPath = path.join(workDir, 'CLAUDE.md');
     const bakPath = path.join(workDir, '.CLAUDE.md.solve.bak');
     if (isSurvey) {
@@ -681,7 +685,7 @@ async function launch(opts = {}) {
   }
 
   // 注入队伍信息到论文封面（论文模板已装配，确保封面显示本次设置的队伍信息，不被旧数据污染）
-  if (!isSurvey && !isModify && hasProject) {
+  if (!isDiscussion && !isSurvey && !isModify && hasProject) {
     try {
       const projectService = require('./project');
       if (typeof projectService.injectTeamInfo === 'function') projectService.injectTeamInfo('', '');
@@ -716,7 +720,7 @@ async function launch(opts = {}) {
     }).catch(() => {});
   } catch {}
 
-  if (ctx.workspace) {
+  if (!isDiscussion && ctx.workspace) {
     ctx.workspace.markTaskStarted(projectPath || ctx.getProjectPath(), {
       taskType: isModify ? 'modify' : 'solve', model: apiConfig.model,
       projectName: displayProjectName, inputFiles: opts.inputFiles || [],
@@ -724,7 +728,8 @@ async function launch(opts = {}) {
     });
   }
 
-  const run = createRunner(ctx);
+  // Discussion events go to the workbench, never to the solver's workspace checkpoint.
+  const run = createRunner(isDiscussion ? { ...ctx, workspace: null } : ctx);
   const effectiveEnvPath = buildEffectivePath([
     require('../../env/python').getPythonEnvDir ? require('../../env/python').getPythonEnvDir() : null,
     require('../../env/latex').getStatus().installed ? require('../../env/latex').getStatus().binDir : null,
@@ -763,14 +768,14 @@ async function launch(opts = {}) {
       if (ctx.setTaskState) ctx.setTaskState(false, null);
       if (wasAborted) {
         // 用户主动终止：不标记错误、不弹「任务出错」，改为 stopped 状态与用户中断收尾
-        try { if (ctx.workspace) ctx.workspace.markTaskStopped(projectPath || ctx.getProjectPath(), 'stopped'); } catch {}
+        try { if (!isDiscussion && ctx.workspace) ctx.workspace.markTaskStopped(projectPath || ctx.getProjectPath(), 'stopped'); } catch {}
         try { ctx.db.prepare("UPDATE task_logs SET status = 'cancelled', finished_at = datetime('now'), error_msg = ? WHERE id = ?").run('用户主动终止', taskLogId); } catch {}
         try { const _ce = resolveClaudeCodeExecutable(); if (_ce) require('../../core/process-manager').killExeProcessTree(_ce); } catch {}
         const w = ctx.getMainWindow();
         if (w && !w.isDestroyed()) w.webContents.send('agent-event', { type: 'state', payload: { status: 'idle' } });
         return;
       }
-      if (ctx.workspace) ctx.workspace.markTaskError(projectPath, { message });
+      if (!isDiscussion && ctx.workspace) ctx.workspace.markTaskError(projectPath, { message });
       const w = ctx.getMainWindow();
       if (w && !w.isDestroyed()) {
         const rawMessage = err?.message || String(err || '');

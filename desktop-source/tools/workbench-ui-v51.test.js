@@ -391,6 +391,21 @@ test('switching projects clears transient state and delayed chat save remains bo
   assert.equal(s.currentRunId,oldRun);assert.equal(s.events.length,oldCount);
 });
 
+test('a pending warning retains the exact connection revision and model that were checked',async()=>{
+  const launches=[];
+  const h=fixture({launchTask:async(path,config)=>{launches.push(config);return{success:true};}});
+  await h.flush();
+  const t=h.window.__test,s=t.state;
+  s.busy=false;s.view='home';s.active.model='project-B';
+  h.window.AverisPreflight.run=async()=>({success:true,connection:{hasKey:true,apiModel:'A',connectionRevision:'checked'},warnings:[{label:'Export'}],globalNetwork:true});
+  await t.runPreflight({prompt:'task',mode:'solve',source:'local',clientRunId:'warning-revision'});
+  s.connection={hasKey:true,apiModel:'new',connectionRevision:'changed'};
+  s.active.model='project-C';
+  h.triggerClick({action:'continue-warnings'});await h.flush();
+  assert.equal(launches[0].connectionRevision,'checked');
+  assert.equal(launches[0].apiModel,'project-B');
+});
+
 test('warning preflight requires an explicit UI confirmation before launch',async()=>{
   let launches=0;
   const h=fixture({launchTask:async()=>{launches++;return{success:true};}});await h.flush();

@@ -15,7 +15,9 @@
 
 `vendor/kernel-src/package-lock.json` 固定核心运行依赖版本。仓库不提交 `node_modules`、Electron 运行时或发布目录。当前 Windows 装配脚本还依赖本地 Electron 文件、`@electron/asar`、rcedit 和 `Averis-app/parse_env` 运行环境。Windows 便携包可从 GitHub Releases 获取。
 
-`node make.js --build-only` 只生成 `dist/resources/app.asar` 候选包，不写入正在使用的 `Averis-app`。`node make.js` 执行完整本地装配。
+更新内核和规则库后，在本目录运行 `node make.js --kernel --build-only`，从源码重新生成 `dist/resources/app.asar` 候选包。此命令不写入正在使用的 `Averis-app`。`node make.js` 执行完整本地装配。
+
+内核装配完成后运行 `node tools/check.js`。Word 回归测试需要 Python 3，可用 `AVERIS_TEST_PYTHON` 指定解释器。源码仓库只包含 `tools/` 下的测试，发布环境另有 `dist/*.test.js`。
 
 `vendor/kernel-src/native/` 当前包含 `wrapper.js`、一个短的 `build.rs` 和 Windows 预编译模块。对应的 Rust crate 源码没有出现在现有工作区中，当前源码树无法重新编译该预编译模块。JavaScript 包装层保留了运行时回退实现。
 

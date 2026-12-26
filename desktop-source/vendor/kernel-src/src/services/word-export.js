@@ -9,7 +9,7 @@ const pythonEnv = require('../env/python');
 const latexEnv = require('../env/latex');
 const { getAppEnvDir, getAppEnvRoots } = require('../env/assets');
 
-const TOOL_FILES = ['merge_paper.py', 'postprocess.py', 'render_flowcharts.py', 'layout.lua', 'reference.docx'];
+const TOOL_FILES = ['merge_paper.py', 'paper_source.py', 'postprocess.py', 'render_flowcharts.py', 'layout.lua', 'reference.docx'];
 
 // 把合并 tex 里引用的图片（含外部引用、共享文件区）复制到 转word/图片/外引/ 并重写路径，
 //   pandoc 才能在导出目录里找到所有图片，否则外部引用图在 Word 里显示不出来。
@@ -156,7 +156,7 @@ async function ensurePythonDeps(log) {
 // 转word 是项目根下的临时工作文件夹（与 论文/ 求解/ 平级），中间产物统一放这里。
 function setupToolDir(projectPath) {
   const src = getToolDir();
-  const workDir = path.join(projectPath, '转word');
+  const workDir = fs.mkdtempSync(path.join(projectPath, '.averis-word-'));
   const toolDir = path.join(workDir, '工具');
   fs.mkdirSync(toolDir, { recursive: true });
   fs.mkdirSync(path.join(workDir, '图片'), { recursive: true });

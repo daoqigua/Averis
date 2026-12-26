@@ -1,0 +1,7 @@
+# Runtime verifies these resources byte-for-byte. Leave binary assets untouched.
+rules-library/** text=auto eol=lf
+assets/modeling/** text=auto eol=lf
+# Build patches match multiline source strings.
+*.js text eol=lf
+assets/word-export/*.py text eol=lf
+assets/word-export/*.lua text eol=lf

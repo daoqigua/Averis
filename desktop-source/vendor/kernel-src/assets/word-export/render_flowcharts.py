@@ -4,6 +4,7 @@
 # compile with xelatex and crop to the content bounding box via PyMuPDF.
 import sys, os, re, subprocess
 import fitz  # PyMuPDF
+from paper_source import document_body
 
 # Directory layout: <project>/转word/工具/render_flowcharts.py -> <project>/转word
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # <project>/转word
@@ -92,52 +93,17 @@ def compile_and_render(content, out_png):
     print(f'[done] {os.path.basename(out_png)}  {pix.width}x{pix.height}')
     return True
 
-def find_tex_in_input_order():
-    """Return all tex files in \\input order (recursive) from 论文.tex — the same document order
-    merge_paper.py uses, so flowchart numbering (流程图N.png) stays consistent. System-level:
-    any chapter naming / file distribution is handled."""
-    main = os.path.join(PAPER, '论文.tex')
-    if not os.path.exists(main):
-        return []
-    files = []
-    def walk(path, stack=()):
-        if path in stack or not os.path.exists(path):
-            return
-        stack = stack + (path,)
-        try:
-            with open(path, encoding='utf-8') as f:
-                txt = f.read()
-        except Exception:
-            return
-        files.append(path)
-        for mm in re.finditer(r'\\input\{([^}]+)\}', txt):
-            sub = mm.group(1)
-            if not sub.endswith('.tex'):
-                sub += '.tex'
-            walk(os.path.join(PAPER, sub), stack)
-    walk(main)
-    return files
-
 def main():
+    main_file = os.path.join(PAPER, '论文.tex')
+    with open(main_file, encoding='utf-8') as source:
+        text = document_body(source.read(), PAPER)
     ok = 0
-    seq = 0  # global flowchart number, must match merge_paper.py's clean_flowcharts
-    tex_files = find_tex_in_input_order()
-    if not tex_files:
-        print('[skipped] 论文.tex not found')
-        return
-    for tex_file in tex_files:
-        try:
-            with open(tex_file, encoding='utf-8') as f:
-                text = f.read()
-        except Exception:
-            continue
-        blocks = extract_tikz(text)
-        for content in blocks:
-            seq += 1
-            out_png = os.path.join(IMG_DIR, f'流程图{seq}.png')
-            if compile_and_render(content, out_png):
-                ok += 1
+    for seq, content in enumerate(extract_tikz(text), 1):
+        out_png = os.path.join(IMG_DIR, f'流程图{seq}.png')
+        if compile_and_render(content, out_png):
+            ok += 1
     print(f'rendered {ok} flowcharts')
+
 
 if __name__ == '__main__':
     main()

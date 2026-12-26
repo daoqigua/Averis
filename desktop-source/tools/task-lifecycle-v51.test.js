@@ -140,6 +140,51 @@ test('needs-data tracker only trusts final visible assistant text and bounds san
   assert.equal(tracker.parseFinal(), null, 'an otherwise valid marker is rejected after collection overflow');
 });
 
+function launchHandler() {
+  const kernel = makeKernelFixture();
+  patch.install(kernel);
+  const handlers = {}, mod = {};
+  const dependencies = {
+    electron: { ipcMain: { handle(name, fn) { handlers[name] = fn; } } },
+    '../services/task': { init() {}, launch: opts => opts },
+    '../services/task/prompt': { normalizeError: error => error.message },
+    '../services/task-safety': { register() {} },
+    '../services/workbench-service': {
+      register() {},
+      getPrivateConnection: () => ({ apiModel: 'default', apiKey: 'stored', apiBase: 'https://stored.example', connectionRevision: 'rev' }),
+    },
+    '../services/user': { getLoginStatus: () => ({}) },
+    '../core/logger': { log() {} },
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(kernel, 'src/ipc/task.js'), 'utf8'), {
+    module: mod, require: name => dependencies[name] || require(name),
+  });
+  mod.exports.register({ whenRulesReady: async () => {} });
+  return apiConfig => handlers['launch-task']({}, { projectPath: kernel, apiConfig });
+}
+
+test('launch uses the checked project model with the original saved credentials and revision', async () => {
+  const launch = launchHandler();
+  const base = { useStoredConnection: true, connectionRevision: 'rev', apiKey: 'ignored', apiBase: 'https://ignored.example' };
+  const { apiConfig } = await launch({ ...base, apiModel: ' project ' });
+  assert.equal(apiConfig.apiModel, 'project');
+  assert.equal(apiConfig.apiKey, 'stored');
+  assert.equal(apiConfig.apiBase, 'https://stored.example');
+  assert.equal((await launch(base)).apiConfig.apiModel, 'default');
+  assert.equal((await launch({ ...base, connectionRevision: 'old' })).success, false);
+  assert.equal((await launch({ ...base, apiModel: 'x'.repeat(201) })).success, false);
+});
+
+test('discussion reaches launch in read-only mode and cannot replay the same ID as a solve', async () => {
+  const launch = launchHandler();
+  const request = { clientRunId: 'read-only-discussion', taskMode: 'discussion', resumeExisting: true };
+  const result = await launch(request);
+  assert.equal(result.apiConfig?.discussionMode, true);
+  assert.equal(result.apiConfig.resumeExisting, false);
+  assert.equal(result.modifyMode, false);
+  assert.equal((await launch({ ...request, taskMode: 'solve' })).success, false);
+});
+
 test('installer patches isolated exact-source fixtures idempotently and generated JS parses', () => {
   const kernel = makeKernelFixture();
   assert.deepEqual(patch.install(kernel), { success: true, version: 1 });
@@ -149,7 +194,7 @@ test('installer patches isolated exact-source fixtures idempotently and generate
     execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
   }
   const taskService = fs.readFileSync(path.join(kernel, 'src/services/task/index.js'), 'utf8');
-  assert.ok(taskService.includes("apiConfig.taskMode = ['solve', 'resume', 'modify'].includes(userCfg.taskMode) ? userCfg.taskMode : (opts.modifyMode === true ? 'modify' : userCfg.resumeExisting === true ? 'resume' : 'solve');"));
+  assert.ok(taskService.includes("apiConfig.taskMode = ['solve', 'resume', 'modify', 'discussion'].includes(userCfg.taskMode) ? userCfg.taskMode : (opts.modifyMode === true ? 'modify' : userCfg.resumeExisting === true ? 'resume' : 'solve');"));
   assert.ok(!taskService.includes("apiConfig.taskMode = ['solve', 'resume', 'modify'].includes(userCfg.taskMode) ? userCfg.taskMode : (isModify ? 'modify'"));
   assert.ok(taskService.includes('AVERIS_NEEDS_DATA_V1'));
   assert.ok(taskService.includes('"version":1,"missingItems":["brief material description"]'));
@@ -457,9 +502,10 @@ test('workbench persists waiting_material distinctly and replays bounded lifecyc
   assert.deepEqual(Object.keys(snapshot.events[0]).sort(), ['at', 'phase', 'runId', 'sequence', 'status', 'type']);
   assert.ok(snapshot.events.every(event => !('input' in event) && !('params' in event) && !('thinking' in event)));
 
-  const reviewRun = store.beginRun(project, 'model-id', 'discussion', 'run-id-67890', { dataSource: 'agent', taskMode: 'solve' });
+  const reviewRun = store.beginRun(project, 'model-id', 'discussion', 'run-id-67890', { dataSource: 'agent', taskMode: 'discussion' });
   store.runEvent(project, reviewRun, 'state', { status: 'stopped', completionStatus: 'TEAM_REVIEW_PENDING' });
   snapshot = store.dispatch('runSnapshot', { path: project });
+  assert.equal(snapshot.run.taskMode, 'discussion');
   assert.equal(snapshot.run.status, 'waiting_user');
   assert.notEqual(snapshot.run.status, 'waiting_material');
   assert.equal(snapshot.run.dataSource, 'agent');

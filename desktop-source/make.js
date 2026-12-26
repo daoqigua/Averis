@@ -97,17 +97,21 @@ function patchKernel() {
     edits.push([wr, s => s.includes('averis-export-word') ? s : s.replace(
       "  ipcMain.handle('write-export-word', async (event, projectPath) => {",
       `  // Averis：免对话框 Word 导出（固定输出到项目 导出/论文.docx），日志复用 word-export-log 通道
-  ipcMain.handle('averis-export-word', async (event, projectPath) => {
+  ipcMain.handle('averis-export-word', async (event, projectPath, mainRelative) => {
     try {
       if (!projectPath || typeof projectPath !== 'string') return { success: false, error: '缺少项目路径' };
       const fs = require('fs'); const path = require('path');
-      const outDir = path.join(projectPath, '导出'); // 不能放 转word：内核导出成功后会整目录删除该临时目录
+      const roots = [getRootDir(), ...(ctx.workspace?.getWorkspaceRoots?.() || []), require('electron').app.getPath('userData')];
+      const guard = require('../core/path-guard');
+      if (!guard.isInsideAny(fs.realpathSync(projectPath), roots)) return { success: false, error: '只能导出工作区内的项目' };
+      const outDir = path.join(projectPath, '导出');
+      if (fs.existsSync(outDir) && fs.lstatSync(outDir).isSymbolicLink()) return { success: false, error: '导出目录不能是链接' };
       fs.mkdirSync(outDir, { recursive: true });
       const dest = path.join(outDir, '论文.docx');
       const win = event.sender ? event.sender.getOwnerBrowserWindow() : null;
       const sendLog = (m) => { try { if (win && !win.isDestroyed()) win.webContents.send('word-export-log', m); } catch (e) {} };
       sendLog('开始导出（Averis 免对话框管线）...');
-      const result = await require('../services/word-export').exportWord(projectPath, dest, sendLog);
+      const result = await require('../services/word-export').exportWord(projectPath, dest, sendLog, mainRelative);
       if (result && result.success) { result.path = result.outputPath || dest; sendLog('导出完成：' + result.path); }
       return result;
     } catch (e) { return { success: false, error: e.message }; }
@@ -154,7 +158,7 @@ function patchKernel() {
   if (fs.existsSync(pre)) {
     edits.push([pre, s => s.includes('averisExportWord') ? s : s.replace(
       "  averisApiProbe: (cfg) => ipcRenderer.invoke('averis-api-probe', cfg),",
-      "  averisApiProbe: (cfg) => ipcRenderer.invoke('averis-api-probe', cfg),\n  averisExportWord: (projectPath) => ipcRenderer.invoke('averis-export-word', projectPath),\n  averisDownloadPdf: (pdfPath) => ipcRenderer.invoke('averis-download-pdf', pdfPath),")]);
+      "  averisApiProbe: (cfg) => ipcRenderer.invoke('averis-api-probe', cfg),\n  averisExportWord: (projectPath, mainRelative) => ipcRenderer.invoke('averis-export-word', projectPath, mainRelative),\n  averisDownloadPdf: (pdfPath) => ipcRenderer.invoke('averis-download-pdf', pdfPath),")]);
   }
 
   // 1.8) 端点探针 IPC：测延迟 / 测缓存命中（主进程发请求，避开渲染层 CORS；不记录用量）
@@ -165,7 +169,9 @@ function patchKernel() {
       `  // ── Averis 端点探针：latency = 最小请求计时；cache = 相同长提示连发两次读第二次 usage ──
   ipcMain.handle('averis-api-probe', async (_evt, cfg) => {
     if (cfg && cfg.useStoredConnection) {
-      const c=require('../services/workbench-service').getPrivateConnection();
+      let c;
+      try { c=require('../services/workbench-service').getPrivateConnection(cfg); }
+      catch(e) { return {success:false,error:e.message}; }
       if(!c)return {success:false,error:'本机连接不存在'};
       // Keep the encrypted secret authoritative, but preserve non-empty draft endpoint/model/format values.\n      cfg={...cfg,base:cfg.base||c.apiBase,key:c.apiKey,model:cfg.model||c.apiModel,format:cfg.format||c.apiFormat};
     }
@@ -675,14 +681,14 @@ function patchKernel() {
       "async function exportWord(projectPath, outputPath, log) {",
 `// Averis：同一时刻只允许一个 Word 导出
 let _averisWordBusy = false;
-async function exportWord(projectPath, outputPath, log) {
+async function exportWord(projectPath, outputPath, log, mainRelative) {
   if (_averisWordBusy) return { success: false, error: '已有 Word 导出正在进行，请等待完成后再试' };
   _averisWordBusy = true;
-  try { return await _exportWordInner(projectPath, outputPath, log); }
+  try { return await _exportWordInner(projectPath, outputPath, log, mainRelative); }
   finally { _averisWordBusy = false; }
 }
 
-async function _exportWordInner(projectPath, outputPath, log) {`)]);
+async function _exportWordInner(projectPath, outputPath, log, mainRelative) {`)]);
     // C5：子进程超时兜底 + lxml 依赖补装（postprocess.py 真 import lxml）
     edits.push([we, s => s.includes('timeout: 120000') ? s : s.replace(
       "    try { child = spawn(cmd, args, Object.assign({ encoding: 'utf-8' }, opts || {})); }",

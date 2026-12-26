@@ -78,8 +78,9 @@ function harness({ files = [], exportPath = 'C:/project/导出/论文.docx' } = 
       return { success: true, pdfPath: 'C:/project/论文/main.pdf' };
     },
     async checkPdfValid() { return true; },
-    async averisExportWord() {
+    async averisExportWord(projectPath, relative) {
       counters.word++;
+      counters.wordSource = [projectPath, relative];
       availableFiles.push({ rel: '导出/论文.docx', path: exportPath, name: '论文.docx', type: 'file', dir: '导出' });
       return { success: true, path: exportPath };
     },
@@ -139,6 +140,22 @@ test('an empty project cannot start Word export', async () => {
 
   await h.context.edRun('word');
   assert.equal(h.counters.word, 0);
+});
+
+test('Word exports the active master by relative path and never substitutes a different paper for a chapter', async () => {
+  for (const name of ['main.tex', 'report.tex']) {
+    const files = [name, '论文.tex'].map(name => ({ rel: '论文/'+name, name, type: 'tex', dir: '论文', path: 'C:/project/论文/'+name }));
+    const h = harness({ files });
+    h.context.edUpdateCompileAvailability();
+    assert.equal(h.elements.get('#btnEditorExport').disabled, false);
+    await h.context.edRun('word');
+    assert.deepEqual(h.counters.wordSource, ['C:/project', '论文/'+name]);
+    h.elements.get('#editorText').value = '% \\documentclass{article}\n\\section{Chapter}';
+    h.context.edUpdateCompileAvailability();
+    assert.equal(h.elements.get('#btnEditorExport').disabled, true);
+    await h.context.edRun('word');
+    assert.equal(h.counters.word, 1);
+  }
 });
 
 test('a documentclass that appears only in a LaTeX comment does not enable compilation', () => {

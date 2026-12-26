@@ -654,7 +654,7 @@
     if (action === 'team-review') {state.tab='materials';renderHome();}
     if (action === 'continue-offline') { const pending=state.preflight?.pendingTask; if(pending){state.source='local';pending.source='local';runPreflight(pending);} }
     if (action === 'retry-preflight') { if(state.preflight?.pendingTask) runPreflight(state.preflight.pendingTask); }
-    if(action==='continue-warnings'){const pre=state.preflight;if(pre?.status==='warnings'&&pre.pendingTask){if(pre.needsNetworkChoice){pre.status='choice';state.busy=false;render();}else{pre.status='starting';state.busy=true;render();launchTaskNow(pre.pendingTask,state.connection);}}}
+    if(action==='continue-warnings'){const pre=state.preflight;if(pre?.status==='warnings'&&pre.pendingTask){if(pre.needsNetworkChoice){pre.status='choice';state.busy=false;render();}else{pre.status='starting';state.busy=true;render();launchTaskNow(pre.pendingTask);}}}
     if (action === 'cancel-preflight' && confirm('取消本轮检查并清除本轮任务草稿？项目和资料会保留。')) {
       const projectPath=state.active?.path;
       state.busy=false;state.view='home';state.preflight=null;
@@ -1269,8 +1269,10 @@
       const selectedConfig=loadProjectConfig(projectPath);
       const hiddenFiles=selectedConfig.fileInfo&&typeof selectedConfig.fileInfo==='object'
         ?Object.entries(selectedConfig.fileInfo).filter(([,info])=>info?.hidden).map(([relative])=>relative):[];
-      const result=await window.AverisPreflight.run({api,path:projectPath,source:task.source,fileCount:task.fileCount,expectedFiles:task.expectedFiles,hiddenFiles,requireProblem:task.requireProblem,model:selectedConfig.model||state.active?.model||'',teamReviewCleared:state.teamReviewCleared,projectType:projectTypeOf(state.active),taskMode:task.mode});
+      const model=String(selectedConfig.model||state.active?.model||'').trim();
+      const result=await window.AverisPreflight.run({api,path:projectPath,source:task.source,fileCount:task.fileCount,expectedFiles:task.expectedFiles,hiddenFiles,requireProblem:task.requireProblem,model,teamReviewCleared:state.teamReviewCleared,projectType:projectTypeOf(state.active),taskMode:task.mode});
       if(!current()||state.preflight?.pendingTask!==task)return false;
+      task.checkedConnection=result.connection&&{...result.connection,apiModel:model||result.connection.apiModel};
       state.connection=result.connection||state.connection;
       const checks=result.checks||[],warnings=result.warnings||[],blockers=result.blockers||[];
       if(blockers.some(item=>item.label==='模型连接')) {
@@ -1286,11 +1288,11 @@
       if(warnings.length){state.preflight={status:'warnings',checks,warnings,blockers:[],pendingTask:task,needsNetworkChoice:false};state.busy=false;render();return false;}
       state.preflight={status:'ready',checks,warnings,blockers:[],pendingTask:task};render();
       await new Promise(resolve=>setTimeout(resolve,350));if(!current()||state.preflight?.pendingTask!==task)return false;
-      state.preflight.status='starting';render();return launchTaskNow(task,state.connection);
+      state.preflight.status='starting';render();return launchTaskNow(task);
     }catch(error){if(!current())return false;state.preflight={status:'blocked',checks:[],warnings:[],blockers:[{label:'预检失败',detail:error.message||'无法完成预检。'}],pendingTask:task};state.busy=false;render();return false;}
   }
 
-  async function launchTaskNow(task,connection){
+  async function launchTaskNow(task,connection=task.checkedConnection){
     if(!api.launchTask||!connection?.hasKey){
       state.busy=false;state.preflight=null;state.view='home';render();
       notice('桌面任务接口或模型连接不可用，已保留任务草稿。','error');return false;
@@ -1341,7 +1343,7 @@
     const preferences = state.projectPreferences || {};
     const taskMode=task.mode;
     const config={
-      useStoredConnection:true,apiBase:connection.apiBase,apiModel:projectConfig.model||connection.apiModel,apiFormat:connection.apiFormat,
+      useStoredConnection:true,apiBase:connection.apiBase,apiModel:connection.apiModel,apiFormat:connection.apiFormat,
       connectionRevision:connection.connectionRevision,clientRunId:runId,taskMode,
       discussionMode:taskMode==='discussion',dataSource:task.source,
       _taskType:taskMode==='modify'?'modify':'solve',resumeExisting:taskMode==='resume',
@@ -1398,11 +1400,27 @@
     try {
       const selected=dropped||await chooseFiles(kind);
       if(!current())return;
-      const existing=state.snapshot?.files||[];
-      const files=selectedFiles(selected,kind,existing.filter(f=>/^(题目|数据)\//.test(f.relative)
-        &&!project.fileInfo?.[f.relative]?.hidden
+      let existing=state.snapshot?.files||[];
+      const folder=kind==='problem'?'题目/':'数据/';
+      const files=selectedFiles(selected,kind,existing.filter(f=>f.relative===folder+f.name
+        &&Number(f.size)!==0&&!project.fileInfo?.[f.relative]?.hidden
         &&(desktop||browserFiles.has(project.path+'/'+f.relative))));
       if(!files.length)return;
+      if(desktop&&state.snapshot?.truncated){
+        const snapshot=await api.averisWorkbench('projectRead',{path:project.path,expectedFiles:files.map(({name,kind})=>({name,kind}))});
+        if(!current())return;
+        if(!snapshot?.success)throw Error(snapshot?.error||'无法核对原附件');
+        existing=snapshot.files;
+      }
+      const originals=new Map(existing.map(f=>[f.relative.toLowerCase(),f]));
+      for(const file of files){
+        const original=originals.get((folder+file.name).toLowerCase());
+        if(!original||Number(original.size)!==0)continue;
+        if(file.size===0)throw Error(file.name+' 仍为空文件');
+        const detail=desktop?'原件将先备份到“资料备份”。':'仅替换本次预览中的文件。';
+        if(!window.confirm('确认用新文件替换空附件“'+original.relative+'”？'+detail))return;
+        file.replaceEmpty=true;
+      }
       if (!desktop) {
         const linked=previewFiles(project.path,files);
         const next=[...new Map([...existing,...linked].map(f=>[f.relative,f])).values()];
@@ -1412,13 +1430,13 @@
           button.disabled=true;
           if(button.dataset.kind===kind)button.innerHTML=`<span class="av-loading" role="status">正在导入 ${files.length} 个文件…</span>`;
         }
-        const result=await api.averisWorkbench('projectAttach',{path:project.path,files:files.map(f=>({path:f.path,kind:f.kind}))});
+        const result=await api.averisWorkbench('projectAttach',{path:project.path,files:files.map(({path,kind,replaceEmpty})=>({path,kind,replaceEmpty}))});
         if(!current()||result?.cancelled||result?.canceled)return;
         if(!result?.success)throw Error(result?.error||'附件导入失败');
         const fileInfo={...(project.fileInfo||{})};
         let restoredHiddenFile=false;
         for(const file of files){
-          const relative=(file.kind==='problem'?'题目/':'数据/')+file.name;
+          const relative=originals.get((folder+file.name).toLowerCase())?.relative||folder+file.name;
           if(fileInfo[relative]?.hidden){fileInfo[relative]={...fileInfo[relative],hidden:false};restoredHiddenFile=true;}
         }
         if(restoredHiddenFile)updateMeta(project,{fileInfo});
@@ -1453,6 +1471,7 @@
 
   function cancelPreflightOnNavigation() {
     if(!['checking','ready','starting'].includes(state.preflight?.status)||state.view==='preflight')return false;
+    if(state.beforeSettings==='preflight')state.beforeSettings=state.active?'home':'dashboard';
     state.preflight=null;state.busy=false;
     notice('已离开启动检查，本轮不会自动运行。任务草稿已保留，可返回项目后重新检查。','info');
     return true;

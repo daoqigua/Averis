@@ -680,7 +680,8 @@ async function design({p,act,click,desktop}) {
   await click('.av-new-page details summary');
   await click('.av-new-page [name=group]');await p.keyboard.press('Escape');
   assert.equal(await title.inputValue(),'A');
-  await p.keyboard.press('Escape');await p.waitForSelector('.av-continue');
+  await p.keyboard.press('Escape');await p.waitForSelector('.av-intro');
+  await click('.av-home-nav');await p.waitForSelector('.av-continue');
   await click('[data-list-filter=filter]');await p.keyboard.press('ArrowDown');await p.keyboard.press('Enter');
   assert.equal(await p.evaluate(()=>document.activeElement.dataset.listFilter),'filter');
   await p.selectOption('[data-list-filter=filter]','');

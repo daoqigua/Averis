@@ -65,7 +65,7 @@ function backupPath(dir, name) {
 
 // Synchronous, no writes until the complete batch has passed validation.
 // Returns input counts (duplicates count as reuse). Never opens a source for writing.
-function ingest(workDir, paths = [], kinds = {}) {
+function ingest(workDir, paths = [], kinds = {}, confirmed = new Set()) {
   const created = [];
   const replaced = [];
   let current = String(workDir);
@@ -93,6 +93,8 @@ function ingest(workDir, paths = [], kinds = {}) {
         throw new Error('同名附件内容冲突：' + path.basename(src));
       }
       const replace = destination && destination.hash !== hash ? destination : null;
+      if (replace && !confirmed.has(source)) throw new Error('请先确认替换空附件：' + path.basename(src));
+      if (confirmed.has(source) && srcInfo.identity.size === 0n) throw new Error('替换文件仍为空：' + path.basename(src));
       return { src, dst, dir, hash, sourceSize: srcInfo.identity.size, replace };
     });
     let reused = 0;

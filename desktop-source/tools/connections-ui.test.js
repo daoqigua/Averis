@@ -21,6 +21,25 @@ test('rapid connection edits serialize and an older reply cannot replace the new
   assert.equal(h.c.window.AVERIS_API_CONFIG.apiModel,'model-b');assert.equal(h.nodes['#setApiKey'].value,'');
   assert.ok(!h.values.get('connection').includes('fixture-value'));
 });
+test('the classic settings controls clear revealed credentials before syncing a new origin',()=>{
+  const {c,nodes}=setup(),listeners={};
+  c.URL=URL;
+  nodes['#btnRevealKey']={setAttribute(){},textContent:'隐藏'};
+  nodes['#setApiKey'].type='text';
+  for(const [name,node] of Object.entries(nodes)){
+    node.addEventListener=(event,fn)=>{listeners[name+event]=fn;};
+  }
+  vm.runInContext(source.slice(source.indexOf("  $('#setApiProvider').addEventListener('change'"),source.indexOf('  var providerGridEl =')),c);
+  const base=nodes['#setApiBase'];
+  base.value='https://example.com/other';
+  listeners['#setApiBaseinput']();
+  assert.equal(nodes['#setApiKey'].value,'fixture-value');
+  base.value='https://other.example/v1';
+  listeners['#setApiBaseinput']();
+  assert.equal(nodes['#setApiKey'].value,'');
+  assert.equal(nodes['#setApiKey'].type,'password');
+  assert.equal(nodes['#btnRevealKey'].textContent,'显示');
+});
 test('a rejected save does not claim success or overwrite the last usable connection',async()=>{
   const h=setup();h.c.syncApiConfig();await tick();h.calls[0].resolve({success:false,error:'fixture failure'});
   assert.equal(await h.c.window.AVERIS_CONNECTION_READY,false);assert.equal(h.c.window.AVERIS_API_CONFIG,h.previous);

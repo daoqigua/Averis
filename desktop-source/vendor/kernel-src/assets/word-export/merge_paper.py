@@ -2,6 +2,7 @@
 # parse Word export — merge LaTeX chapters into one flat .tex for pandoc.
 # Pipeline: merge chapters (this script) -> pandoc + layout.lua -> postprocess.py
 import sys, os, re, json
+from paper_source import document_body
 
 # Directory layout: <project>/转word/工具/merge_paper.py -> <project>/转word
 WORK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # <project>/转word
@@ -22,64 +23,35 @@ PAGE_BREAK_MARK = 'PARSE_PAGEBREAK'
 TITLE_MARK = 'PARSE_TITLE'
 TOC_MARK = 'PARSE_TOC'
 
+def find_balanced_brace(s, pos):
+    # s[pos] must be '{'; return index of matching '}'
+    depth = 0
+    i = pos
+    n = len(s)
+    while i < n:
+        if s[i] == '{':
+            depth += 1
+        elif s[i] == '}':
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
 # ============ 1) Read main file, extract title ============
 main_tex = open(os.path.join(PAPER, '论文.tex'), encoding='utf-8').read()
 m = re.search(r'\\centering\s*\\zihao\{3\}\s*\\bfseries\s*(.*?)\\par', main_tex, re.S)
 title = m.group(1).strip() if m else ''
 
-# ============ 2) Chapter order = actual \input order from 论文.tex (system-level, no hardcoded names) ============
-inputs = re.findall(r'\\input\{([^}]+)\}', main_tex)
-top_files = []
-seen = set()
-for inp in inputs:
-    if not inp.endswith('.tex'):
-        inp += '.tex'
-    if inp not in seen:
-        seen.add(inp)
-        top_files.append(inp)
+if not title:
+    uncommented = re.sub(r'(?<!\\)%[^\n]*', '', main_tex)
+    standard = re.search(r'\\title\s*\{', uncommented)
+    if standard:
+        end = find_balanced_brace(uncommented, standard.end() - 1)
+        if end != -1:
+            title = uncommented[standard.end():end].strip()
 
-# Fallback: no \input at all (single-file inline paper) -> use document body as the only chapter
-if not top_files:
-    body = re.search(r'\\begin\{document\}(.*?)\\end\{document\}', main_tex, re.S)
-    if body and body.group(1).strip():
-        inline_path = os.path.join(WORK, '_body.tex')
-        with open(inline_path, 'w', encoding='utf-8') as f:
-            f.write(body.group(1))
-        top_files = [inline_path]
-
-def resolve(path, _stack=()):
-    """Recursively expand \\input, return full text in document order. Missing files warn + skip, never abort."""
-    full = path if os.path.isabs(path) else os.path.join(PAPER, path)
-    if full in _stack:
-        return ''
-    if not os.path.exists(full):
-        print(f'WARN: missing chapter {full}, skipped')
-        return ''
-    with open(full, encoding='utf-8') as f:
-        txt = f.read()
-    def repl(mm):
-        sub = mm.group(1)
-        if not sub.endswith('.tex'):
-            sub += '.tex'
-        return resolve(sub, _stack + (full,))
-    return re.sub(r'\\input\{([^}]+)\}', repl, txt)
-
-chapters = [resolve(p) for p in top_files]
-
-# Expand 论文.tex body in document order, KEEPING inter-chapter content
-# (\\newpage, pagestyle, etc.) so page breaks and spacing survive.
-def expand_body(text):
-    def repl(mm):
-        sub = mm.group(1)
-        if not sub.endswith('.tex'):
-            sub += '.tex'
-        return resolve(sub)
-    return re.sub(r'\\input\{([^}]+)\}', repl, text)
-
-_body_m = re.search(r'\\begin\{document\}(.*?)\\end\{document\}', main_tex, re.S)
-doc = expand_body(_body_m.group(1)) if _body_m else ''
-if not doc.strip():
-    doc = '\n\n'.join(chapters)
+doc = document_body(main_tex, PAPER)
 
 # ============ 3) Count figure/table/equation numbers; build label -> (kind, number) map ============
 label_map = {}
@@ -469,21 +441,6 @@ def convert_tabular_to_pipe(text):
     layout.lua injects as real Word tables. Uses a scanner (balanced braces) so nested colspecs
     and complex bodies are handled robustly."""
     ENVS = ('tabular', 'longtable', 'tabularx')
-
-    def find_balanced_brace(s, pos):
-        # s[pos] must be '{'; return index of matching '}'
-        depth = 0
-        i = pos
-        n = len(s)
-        while i < n:
-            if s[i] == '{':
-                depth += 1
-            elif s[i] == '}':
-                depth -= 1
-                if depth == 0:
-                    return i
-            i += 1
-        return -1
 
     cap_no = [0]  # table caption counter (number captions "表 N")
     def build_table_xml(colspec, body):

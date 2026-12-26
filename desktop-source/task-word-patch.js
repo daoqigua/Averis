@@ -57,14 +57,21 @@ function patchWordExport(source) {
   if (!fs.existsSync(path.join(paperDir, '论文.tex'))) {
     return { success: false, error: '未找到 论文.tex（请先选择已完成的写作任务）' };
   }`;
-  const selectionAfter = `  // averis-word-main-v1: select once, share the absolute path with both Python scripts.
-  const mainTex = ${candidatesLiteral}
-    .map(relative => path.resolve(projectPath, relative))
-    .find(candidate => {
-      try { return fs.statSync(candidate).isFile(); } catch (_) { return false; }
-    });
+  const selectionAfter = String.raw`  // averis-word-main-v2: never substitute another paper for an explicit selection.
+  const explicit = typeof mainRelative !== 'undefined';
+  if (explicit && (typeof mainRelative !== 'string' || !/\.tex$/i.test(mainRelative) ||
+      /[:\\\0]/.test(mainRelative) || mainRelative.split('/').some(part => !part || part === '.' || part === '..'))) {
+    return { success: false, error: '论文主文件路径无效' };
+  }
+  const candidates = explicit ? [mainRelative] : ${candidatesLiteral};
+  const mainTex = candidates.map(relative => path.resolve(projectPath, relative)).find(candidate => {
+    try {
+      return fs.statSync(candidate).isFile() &&
+        require('../core/path-guard').isInsidePath(fs.realpathSync(candidate), fs.realpathSync(projectPath));
+    } catch (_) { return false; }
+  });
   if (!mainTex) {
-    return { success: false, error: ${JSON.stringify(missingMessage)} };
+    return { success: false, error: explicit ? '所选论文主文件不存在或不在项目内' : ${JSON.stringify(missingMessage)} };
   }
   const paperDir = path.dirname(mainTex);
   const paperLang = getPaperLanguage(projectPath, mainTex);`;
@@ -126,6 +133,9 @@ ${pandocAnchor}`;
   const languageBefore = source.includes('inspect included chapters as a fallback')
     ? recursiveLanguage
     : (source.includes('function getPaperLanguage(projectPath, mainTex)') ? previousLanguage : pandocAnchor);
+  if (hasMainPatch && source.includes('  const paperLang = getPaperLanguage(projectPath, mainTex);')) {
+    source = source.replace('  const paperLang = getPaperLanguage(projectPath, mainTex);\n', '');
+  }
   return apply(source, 'word-export.js', [
     [languageBefore, localizedLanguage],
     [selectionBefore, selectionAfter],
@@ -252,8 +262,7 @@ LABELS = {
 function patchRenderFlowcharts(source) {
   return apply(source, 'render_flowcharts.py', [
     ["PAPER = os.path.join(ROOT, '论文')", pythonSelector],
-    ["    main = os.path.join(PAPER, '论文.tex')\n    if not os.path.exists(main):\n        return []",
-      '    main = MAIN_TEX'],
+    ["    main_file = os.path.join(PAPER, '论文.tex')", '    main_file = MAIN_TEX'],
   ]);
 }
 

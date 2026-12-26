@@ -52,34 +52,55 @@
       const base = host.querySelector('[name="base"]');
       host.querySelector('[name="provider"]').value = id;
       host.querySelector('[name="format"]').value = c.apiFormat || provider(id).format;
-      host.querySelector('[name="key"]').type = 'password';
-      try { host.querySelector('[name="protocol"]').value = new URL(base.value).protocol; } catch {}
+      const key = host.querySelector('[name="key"]'), reveal = host.querySelector('[data-action="reveal-key"]');
+      function showKey(show) {
+        key.type = show ? 'text' : 'password';
+        reveal.textContent = show ? '隐藏' : '显示';
+        reveal.setAttribute('aria-label', show ? '隐藏密钥' : '显示密钥');
+        reveal.setAttribute('aria-pressed', String(show));
+      }
+      function endpointOrigin() {
+        try {
+          const url = new URL(base.value);
+          host.querySelector('[name="protocol"]').value = url.protocol;
+          return url.origin;
+        } catch { return ''; }
+      }
+      showKey(false);
+      let origin = endpointOrigin();
+      function editEndpoint(providerChanged = false) {
+        const next = endpointOrigin();
+        const reset = providerChanged || !next || next !== origin;
+        if (reset) {
+          current = null;
+          key.value = '';
+          key.placeholder = '粘贴 API Key';
+          showKey(false);
+          authRevision++;
+        }
+        origin = next;
+        markEdited(); clearCatalog(); invalidate(reset ? '服务来源已变化，请重新填写 API Key 并测试连接。' : undefined);
+      }
       host.querySelector('[name="provider"]').addEventListener('change', e => {
-        const p = provider(e.target.value), b = host.querySelector('[name="base"]');
-        host.querySelector('[name="key"]').value = '';
-        authRevision++;
-        if (p.base) { b.value = p.base; host.querySelector('[name="model"]').value = p.def || ''; }
-        host.querySelector('[name="format"]').value = p.format; markEdited(); clearCatalog(); invalidate();
-        try { host.querySelector('[name="protocol"]').value = new URL(b.value).protocol; } catch {}
+        const p = provider(e.target.value);
+        if (p.base) { base.value = p.base; host.querySelector('[name="model"]').value = p.def || ''; }
+        host.querySelector('[name="format"]').value = p.format;
+        editEndpoint(true);
       });
-      host.querySelector('[name="base"]').addEventListener('input', () => { markEdited(); clearCatalog(); invalidate(); });
+      base.addEventListener('input', () => editEndpoint());
       host.querySelector('[name="key"]').addEventListener('input', () => { markEdited(); authRevision++; clearCatalog(); invalidate(); });
       host.querySelector('[name="model"]').addEventListener('input', () => { markEdited(); invalidate(); renderCatalog(); });
       host.querySelector('[name="format"]').addEventListener('change', () => { markEdited(); clearCatalog(); invalidate(); });
       host.querySelector('[name="protocol"]').addEventListener('change', e => {
         base.value=e.target.value+'//'+base.value.replace(/^https?:\/\//i,'');
-        markEdited();clearCatalog();invalidate();
+        editEndpoint();
       });
       host.querySelector('[name="modelSearch"]').addEventListener('input', renderCatalog);
       host.querySelector('[data-action="models"]').addEventListener('click', fetchModels);
       host.querySelector('[data-action="toggle-models"]').addEventListener('click', toggleCatalog);
       host.querySelector('[data-action="test"]').addEventListener('click', () => test('latency'));
       host.querySelector('[data-action="cache"]').addEventListener('click', () => test('cache'));
-      host.querySelector('[data-action="reveal-key"]').addEventListener('click', () => {
-        const key = host.querySelector('[name="key"]'), button = host.querySelector('[data-action="reveal-key"]');
-        const show = key.type === 'password'; key.type = show ? 'text' : 'password';
-        button.textContent = show ? '隐藏' : '显示'; button.setAttribute('aria-label', show ? '隐藏密钥' : '显示密钥'); button.setAttribute('aria-pressed', String(show));
-      });
+      reveal.addEventListener('click', () => showKey(key.type === 'password'));
       host.querySelector('[data-action="save"]').addEventListener('click', save);
       host.querySelector('[data-action="back"]')?.addEventListener('click', () => ctx.back && ctx.back());
       restoreCatalog(); renderCatalog(); syncButtons();
@@ -166,7 +187,7 @@
         const c = config(false); id = ++fetchGeneration; activeFetch = id;
         const scope = scopeFor(c), auth = authRevision;
         syncButtons(); out.className = 'av-s-test av-loading'; out.textContent = '正在通过 GET /models 获取目录，不会运行模型推理…';
-        const r = await api.averisApiProbe({ mode: 'models', base: c.apiBase, key: c.apiKey, format: c.apiFormat, model: c.apiModel, useStoredConnection: c.useStoredConnection });
+        const r = await api.averisApiProbe({ mode: 'models', base: c.apiBase, key: c.apiKey, format: c.apiFormat, model: c.apiModel, useStoredConnection: c.useStoredConnection, connectionRevision: current?.connectionRevision });
         if (disposed || id !== fetchGeneration || auth !== authRevision || scope !== scopeFor(config(false))) return;
         if (!r || r.success !== true) throw Error(friendlyProbeError(r && r.error || '模型目录获取失败'));
         const models = Array.isArray(r.models) ? r.models.map(m => ({ id: String(m && typeof m === 'object' ? m.id || '' : m || '').trim() })).filter(m => m.id) : [];
@@ -199,7 +220,7 @@
         const c = config(true); revision = editRevision; testing = true;
         tested = mode === 'cache' && tested; syncButtons();
         out.className = 'av-s-test av-loading'; out.textContent = mode === 'cache' ? '正在发送两次相同测试提示词并读取缓存用量…' : '正在向服务商发送测试请求…';
-        const r = await api.averisApiProbe({ mode, base: c.apiBase, key: c.apiKey, format: c.apiFormat, model: c.apiModel, useStoredConnection: c.useStoredConnection });
+        const r = await api.averisApiProbe({ mode, base: c.apiBase, key: c.apiKey, format: c.apiFormat, model: c.apiModel, useStoredConnection: c.useStoredConnection, connectionRevision: current?.connectionRevision });
         if (disposed || revision !== editRevision) return;
         if (!r || r.success !== true) throw Error(friendlyProbeError(r && r.error || '服务商测试未通过'));
         tested = tested || mode === 'latency'; out.className = 'av-s-test success';
@@ -239,9 +260,9 @@
     render();
     if (typeof api.averisWorkbench === 'function') {
       call('connectionLoad').then(r => {
-        if (disposed || !r.connection) return;
+        if (disposed || initialEdited || !r.connection) return;
         current = r.connection;
-        if (!initialEdited) render();
+        render();
       }).catch(e => {
         if (disposed || initialEdited) return;
         const out = host.querySelector('[data-result]');

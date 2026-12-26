@@ -98,10 +98,10 @@
     loading: true, filter: '', typeFilter: '', order: 'recent', shelf: 'current', inputs: new Map(),
     history: new Map(), fileViews:new Map(), logFilter: '', logQuery: '', working: false, listError: '', readError: '',
     run: null, snapshot: null, connection: null, currentRunId: null, events: [], messages: [], source: 'agent',
-    draft: emptyDraft(), busy: false, panel: false,
+    draft: emptyDraft(), busy: false, stopPending:false, panel: false,
     usage: null, projectPreferences: null,
     usageGeneration: 0,
-    generation: 0, listGeneration: 0, readGeneration: 0, eventVersion: 0, mounted: false, awaitingRunSnapshot: false, knownRunByPath: new Map(), filePickerBusy: false, attachBusy: false, pendingPrompt: null, pendingTaskDurable: null, inspectorTab: 'results',
+    generation: 0, listGeneration: 0, readGeneration: 0, eventVersion: 0, mounted: false, awaitingRunSnapshot: false, knownRunByPath: new Map(), pendingStarts: new Map(), stopRequests: new Map(), filePickerBusy: false, attachBusy: false, pendingPrompt: null, pendingTaskDurable: null, inspectorTab: 'results',
     taskMode: 'solve', preflight: null, eventSequence: 0, teamReviewCleared: false,
     chatWrites:new Map(), chatRevision:Date.now(), chatReady:false, chatError:'',
     settingsDispose: null, inspectorHandle: null, unsubEvents: null,
@@ -653,7 +653,7 @@
     if (action === 'team-review') {state.tab='materials';renderHome();}
     if (action === 'continue-offline') { const pending=state.preflight?.pendingTask; if(pending){state.source='local';pending.source='local';runPreflight(pending);} }
     if (action === 'retry-preflight') { if(state.preflight?.pendingTask) runPreflight(state.preflight.pendingTask); }
-    if(action==='continue-warnings'){const pre=state.preflight;if(pre?.status==='warnings'&&pre.pendingTask){if(pre.needsNetworkChoice){pre.status='choice';state.busy=false;render();}else{pre.status='starting';state.busy=true;render();launchTaskNow(pre.pendingTask,state.connection);}}}
+    if(action==='continue-warnings'){const pre=state.preflight;if(pre?.status==='warnings'&&pre.pendingTask){if(pre.needsNetworkChoice){pre.status='choice';state.busy=false;render();}else{pre.status='starting';state.busy=true;render();launchTaskNow(pre.pendingTask);}}}
     if (action === 'cancel-preflight' && confirm('取消本轮检查并清除本轮任务草稿？项目和资料会保留。')) {
       const projectPath=state.active?.path;
       state.busy=false;state.view='home';state.preflight=null;
@@ -724,7 +724,8 @@
       state.tab=tab; state.view='home'; togglePanel(false); render(); loadRunState(); return;
     }
     const generation = ++state.generation;
-    state.preflight = null; state.pendingPrompt = null; state.busy = false;
+    const lockKey=projectPathKey(path),pendingStart=state.pendingStarts.get(lockKey);
+    state.preflight = null; state.pendingPrompt = null; state.busy = !!pendingStart||state.stopRequests.has(lockKey);state.stopPending=state.stopRequests.has(lockKey);
     state.filePickerBusy = false; state.attachBusy = false; state.panel = false;
     state.inspectorHandle?.dispose?.(); state.inspectorHandle = null;
     const inspector = $('#avInspector'); if (inspector) inspector.hidden = true;
@@ -736,8 +737,8 @@
     rememberProject(state.active.path);
     state.logFilter='';state.logQuery='';state.stage='';state.readError='';
     state.source=state.active.source||'agent';
-    state.run = null; state.snapshot = null; state.messages = []; state.events = [];
-    state.currentRunId = null; state.eventSequence = 0; state.eventVersion++;
+    state.run = pendingStart?{runId:pendingStart.clientRunId,status:'starting',taskMode:pendingStart.mode}:null; state.snapshot = null; state.messages = []; state.events = [];
+    state.currentRunId = pendingStart?.clientRunId||null; state.eventSequence = 0; state.eventVersion++;
     state.awaitingRunSnapshot=desktop;state.teamReviewCleared=false;
     state.taskMode=state.active.initialMode||'solve';state.tab=tab;
     state.pendingTaskDurable = null; state.projectPreferences = null; state.view = 'home';
@@ -786,7 +787,8 @@
       if (!eventAdvanced) {
         state.snapshot = { ...r, sequence: snapshotSequence }; state.run = run;
         if (runId) { state.currentRunId = runId; state.knownRunByPath.set(path, runId); state.eventSequence = Math.max(state.eventSequence, snapshotSequence); state.events = state.events.filter(e => !e.runId || e.runId === runId); }
-        state.busy = !!state.preflight || state.run?.status === 'running';
+        const key=projectPathKey(path);
+        state.busy = !!state.preflight || state.pendingStarts.has(key) || state.stopRequests.has(key) || ['starting','running'].includes(state.run?.status);
         if (run) state.taskMode = defaultTaskMode(run);
       } else state.snapshot = { ...(state.snapshot || {}), ...r, sequence: Math.max(snapshotSequence, seq(state.snapshot?.sequence)) };
       const targetRun = state.currentRunId || runId;
@@ -808,7 +810,7 @@
             state.eventSequence=Math.max(state.eventSequence,replaySequence);
             if (replayRun && replayVersion === state.eventVersion && replaySequence >= state.eventSequence) {
               state.run=replayRun; state.snapshot={...state.snapshot,...replay,run:replayRun,sequence:replaySequence};
-              state.taskMode=defaultTaskMode(replayRun);state.busy=!!state.preflight||replayRun.status==='running';
+              state.taskMode=defaultTaskMode(replayRun);const key=projectPathKey(path);state.busy=!!state.preflight||state.pendingStarts.has(key)||state.stopRequests.has(key)||['starting','running'].includes(replayRun.status);
             }
             state.knownRunByPath.set(path,targetRun);
           }
@@ -931,6 +933,8 @@
     if (status && !state.busy) state.taskMode=defaultTaskMode(state.run);
     if ((type==='phase'||type==='stage')&&state.run) state.run.phase=payload.label||payload.phase||state.run.phase;
     if(type==='done'){state.busy=false;const last=state.messages.at(-1);if(last?.streaming)last.streaming=false;saveChat();}
+    const activeKey=projectPathKey(activePath);
+    if(state.pendingStarts.has(activeKey)||state.stopRequests.has(activeKey))state.busy=true;
     const meta=payload.meta||{},blockType=payload.block_type||meta.block_type||meta.blockType,blockOp=payload.op||meta.op;let conversationDirty=false;
     if(type==='agent-block'&&blockType==='text'&&blockOp==='delta'&&payload.content&&payload.channel!=='thinking'&&payload.thinking!==true&&meta.channel!=='thinking'){
       const id=payload.block_id||runId||'live';let message=state.messages.find(m=>m.role==='agent'&&m.blockId===id&&m.streaming);if(!message){message={role:'agent',text:'',blockId:id,streaming:true,at:Date.now()};state.messages.push(message);}message.text=(message.text+String(payload.content)).slice(0,400000);saveChat();conversationDirty=true;
@@ -955,12 +959,15 @@
       const result=await api.averisWorkbench('draftLoad',{key:'v51-task-intent:'+projectPath});
       if(!result?.success||!result.draft?.text)return null;
       const record=JSON.parse(result.draft.text);
-      if(!record||record.version!==1||!['solve','resume','modify','discussion'].includes(record.mode)||!['agent','local'].includes(record.source)||typeof record.prompt!=='string'||record.prompt.length>160000||typeof record.clientRunId!=='string')return null;
-      return {...record,projectPath};
+      if(!record||![1,2].includes(record.version)||!['solve','resume','modify','discussion'].includes(record.mode)||!['agent','local'].includes(record.source)||typeof record.prompt!=='string'||record.prompt.length>160000||typeof record.clientRunId!=='string')return null;
+      const expectedFiles=record.version===2&&Array.isArray(record.expectedFiles)
+        ?record.expectedFiles.filter(file=>file&&typeof file.name==='string'&&file.name&&['problem','data'].includes(file.kind)&&typeof file.relative==='string'&&/^(题目|数据)\//.test(file.relative)).slice(0,200)
+        :[];
+      return {...record,expectedFiles,expectedFilesIncomplete:record.version===1&&Number(record.fileCount)>0,projectPath};
     }catch(_){return null;}
   }
   async function savePendingTask(projectPath,task){
-    const record={version:1,mode:task.mode,source:task.source,prompt:task.prompt,fileCount:task.fileCount||0,clientRunId:task.clientRunId,savedAt:new Date().toISOString()};
+    const record={version:2,mode:task.mode,source:task.source,prompt:task.prompt,fileCount:task.fileCount||0,expectedFiles:Array.isArray(task.expectedFiles)?task.expectedFiles:[],requireProblem:task.requireProblem===true,clientRunId:task.clientRunId,savedAt:new Date().toISOString()};
     const result=await api.averisWorkbench('draftSave',{key:'v51-task-intent:'+projectPath,text:JSON.stringify(record),uploads:{problem:[],data:[]}});
     if(!result?.success)throw Error(result?.error||'无法在本机安全保存本轮任务草稿');
   }
@@ -991,8 +998,14 @@
 
   async function stopTask() {
     if(!state.busy||!api.abortTask)return;
+    const projectPath=state.active?.path;if(!projectPath)return;
+    const lockKey=projectPathKey(projectPath),pending=state.stopRequests.get(lockKey);
+    if(pending)return pending;
+    if(state.stopRequests.size)return;
     if(!window.confirm('确定停止当前任务吗？Agent 会收到停止请求；已有文件会保留。'))return;
-    const generation=state.generation,path=state.active?.path;
+    const generation=state.generation,path=projectPath;
+    state.stopPending=true;render();
+    const request=(async()=>{
     try{
       const result=await api.abortTask();
       if(result===false||result?.success===false)throw Error(result?.error||'内核未确认停止');
@@ -1009,8 +1022,19 @@
       if(generation!==state.generation||!pathsEqual(state.active?.path,path))return;
       const status=snapshot?.run?.status||state.run?.status;
       if(taskState?.success===false||!['stopped','interrupted','cancelled','canceled'].includes(status))throw Error('内核尚未确认任务已停止');
-      state.busy=false;render();notice('任务已停止并由内核确认。','info');
-    }catch(error){if(generation===state.generation)notice('停止失败：'+(error.message||'内核未确认'),'error');}
+      state.busy=false;notice('任务已停止并由内核确认。','info');
+    }catch(error){if(generation===state.generation&&pathsEqual(state.active?.path,path))notice('停止失败：'+(error.message||'内核未确认'),'error');}
+    finally{
+      state.stopRequests.delete(lockKey);
+      if(pathsEqual(state.active?.path,path)){
+        state.stopPending=state.stopRequests.has(lockKey);
+        if(generation!==state.generation)await loadRunState();
+        else {state.busy=!!state.pendingStarts.has(lockKey)||['starting','running'].includes(state.run?.status);render();}
+      }
+    }
+    })();
+    state.stopRequests.set(lockKey,request);
+    return request;
   }
 
   async function chooseFiles(kind) {
@@ -1153,7 +1177,7 @@
       field.focus();
     };
     if(!draft.title.trim())return invalid('title','请填写项目名称');
-    if(runNow&&!draft.material.trim()&&!draft.files.some(f=>f.kind==='problem')&&!draft.preparedPath)return invalid('material','运行前请粘贴题目或添加题目文件');
+    if(runNow&&!draft.material.trim()&&!draft.files.some(f=>f.kind==='problem'))return invalid('material','运行前请粘贴题目或添加题目文件');
     state.working=true;state.view='new';render();
     const defaults = solveConfigSnapshot();
     const projectType = projectTypeOf(draft);
@@ -1186,22 +1210,24 @@
       const listed=state.projects.find(p=>pathsEqual(p.path,projectPath));
       saveProjectConfig(projectPath,{...loadProjectConfig(projectPath),...projectConfig});
       Object.assign(listed,projectConfig,{status:'待开始'});
-      await persistProjectPreferences(projectPath, projectType==='math'?math:defaults);
+      const preferencesSynced=await persistProjectPreferences(projectPath, projectType==='math'?math:defaults);
       if(desktop && draft.files.length){
         const attached=await api.averisWorkbench('projectAttach',{path:projectPath,files:draft.files.map(file=>({path:file.path,kind:file.kind==='data'?'data':'problem'}))});
         if(!current())return;if(!attached?.success)throw Error((attached?.error||'附件导入失败')+'。项目与未导入的附件草稿已保留，可重试。');
       }
       const fileCount=draft.files.length;
+      const expectedFiles=draft.files.map(file=>({name:file.name,kind:file.kind==='data'?'data':'problem',relative:(file.kind==='data'?'数据/':'题目/')+file.name}));
+      const requireProblem=!brief;
       draft.files=[];
       if(!runNow){
         state.working=false;
         state.draft=emptyDraft();saveLocalDraft();state.inputs.delete(projectPath);
         if(pathsEqual(state.active?.path,projectPath))state.active=null;
         activateProject(projectPath);
-        notice(desktop?'项目已保存，尚未启动求解。':'浏览器草稿已保存。文件内容仅在当前会话中可用。','success');return;
+        notice(!preferencesSynced&&desktop?'项目已保存在本机，但项目偏好同步失败。请打开项目参数重新保存。':desktop?'项目已保存，尚未启动求解。':'浏览器草稿已保存。文件内容仅在当前会话中可用。',!preferencesSynced&&desktop?'warning':'success');return;
       }
       const prompt = initialPrompt(brief,source);
-      const task={prompt,mode:draft.initialMode==='discussion'?'discussion':'solve',source,fileCount,clientRunId:crypto.randomUUID?crypto.randomUUID():'av-'+Date.now()+'-'+Math.random().toString(16).slice(2)};
+      const task={prompt,mode:draft.initialMode==='discussion'?'discussion':'solve',source,fileCount,expectedFiles,requireProblem,clientRunId:crypto.randomUUID?crypto.randomUUID():'av-'+Date.now()+'-'+Math.random().toString(16).slice(2)};
       await savePendingTask(projectPath,task);
       state.working=false;
       state.draft=emptyDraft();saveLocalDraft();
@@ -1229,17 +1255,23 @@
 
   async function runPreflight(task){
     if(!task||!state.active?.path||state.busy)return false;
+    if(state.pendingStarts.has(projectPathKey(state.active.path))||state.stopRequests.size||['starting','running'].includes(state.run?.status))return false;
     if((state.run?.status==='waiting_user'||state.run?.completionStatus==='TEAM_REVIEW_PENDING')&&!state.teamReviewCleared) {
       state.tab='materials';renderHome();notice('请先完成本阶段团队确认。','warning');return false;
     }
     if(!window.AverisPreflight?.run){notice('预检模块缺失；本轮未启动。请重建 5.1 桌面版。','error');return false;}
-    const projectPath=state.active.path,generation=state.generation,current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath);
+    const projectPath=state.active.path,generation=state.generation,current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath)&&state.view==='preflight'&&state.preflight?.pendingTask===task;
     state.preflight={status:'checking',checks:[],warnings:[],blockers:[],pendingTask:task};state.view='preflight';state.busy=true;render();
     try{await savePendingTask(projectPath,task);if(!current()||state.preflight?.pendingTask!==task)return false;state.pendingTaskDurable={...task,projectPath};}
     catch(error){if(!current())return false;state.preflight={status:'blocked',checks:[],warnings:[],blockers:[{label:'本机任务草稿',detail:error.message}],pendingTask:task};state.busy=false;render();return false;}
     try{
-      const result=await window.AverisPreflight.run({api,path:projectPath,source:task.source,fileCount:task.fileCount,projectType:projectTypeOf(state.active),taskMode:task.mode});
+      const selectedConfig=loadProjectConfig(projectPath);
+      const hiddenFiles=selectedConfig.fileInfo&&typeof selectedConfig.fileInfo==='object'
+        ?Object.entries(selectedConfig.fileInfo).filter(([,info])=>info?.hidden).map(([relative])=>relative):[];
+      const model=String(selectedConfig.model||state.active?.model||'').trim();
+      const result=await window.AverisPreflight.run({api,path:projectPath,source:task.source,fileCount:task.fileCount,expectedFiles:task.expectedFiles,hiddenFiles,requireProblem:task.requireProblem,model,teamReviewCleared:state.teamReviewCleared,projectType:projectTypeOf(state.active),taskMode:task.mode});
       if(!current()||state.preflight?.pendingTask!==task)return false;
+      task.checkedConnection=result.connection&&{...result.connection,apiModel:model||result.connection.apiModel};
       state.connection=result.connection||state.connection;
       const checks=result.checks||[],warnings=result.warnings||[],blockers=result.blockers||[];
       if(blockers.some(item=>item.label==='模型连接')) {
@@ -1248,23 +1280,50 @@
         notice('请先测试并保存模型连接。返回后可继续审核任务。','warning');return false;
       }
       state.snapshot=result.snapshot||state.snapshot;state.run=result.snapshot?.run||state.run;
+      if(task.expectedFilesIncomplete)blockers.push({label:'附件导入',detail:'旧任务草稿没有保存附件核对清单，请在资料页重新核对后重新提交本轮任务。'});
       if(blockers.length){state.preflight={status:'blocked',checks,warnings,blockers,pendingTask:task};state.busy=false;render();return false;}
       const needsNetworkChoice=task.source==='agent'&&result.globalNetwork!==true;
       if(needsNetworkChoice){state.preflight={status:'choice',checks,warnings,blockers:[],pendingTask:task};state.busy=false;render();return false;}
       if(warnings.length){state.preflight={status:'warnings',checks,warnings,blockers:[],pendingTask:task,needsNetworkChoice:false};state.busy=false;render();return false;}
       state.preflight={status:'ready',checks,warnings,blockers:[],pendingTask:task};render();
       await new Promise(resolve=>setTimeout(resolve,350));if(!current()||state.preflight?.pendingTask!==task)return false;
-      state.preflight.status='starting';render();return launchTaskNow(task,state.connection);
+      state.preflight.status='starting';render();return launchTaskNow(task);
     }catch(error){if(!current())return false;state.preflight={status:'blocked',checks:[],warnings:[],blockers:[{label:'预检失败',detail:error.message||'无法完成预检。'}],pendingTask:task};state.busy=false;render();return false;}
   }
 
-  async function launchTaskNow(task,connection){
+  async function launchTaskNow(task,connection=task.checkedConnection){
     if(!api.launchTask||!connection?.hasKey){
       state.busy=false;state.preflight=null;state.view='home';render();
       notice('桌面任务接口或模型连接不可用，已保留任务草稿。','error');return false;
     }
     const projectPath=state.active?.path,generation=state.generation;if(!projectPath)return false;
+    const lockKey=projectPathKey(projectPath);
+    if(state.pendingStarts.has(lockKey)||state.stopRequests.size)return false;
     const current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath);
+    const preflight=state.preflight;
+    state.pendingStarts.set(lockKey,task);state.busy=true;
+    try{
+      const snapshot=await api.averisWorkbench('projectRead',{path:projectPath});
+      if(!current()||(preflight&&(state.view!=='preflight'||state.preflight!==preflight)))return false;
+      if(!snapshot?.success)throw Error(snapshot?.error||'无法确认项目最新状态，本轮未启动。');
+      const latestRun=snapshot.run||snapshot.snapshot?.run;
+      const review=latestRun?.status==='waiting_user'||latestRun?.completionStatus==='TEAM_REVIEW_PENDING';
+      const reviewCleared=review&&(snapshot.approvals||[]).some(item=>item.valid&&Date.parse(item.at)>Date.parse(latestRun.updatedAt));
+      const blocked=['starting','running'].includes(latestRun?.status)||(review&&!reviewCleared);
+      if(blocked){
+        state.snapshot=snapshot;state.run=latestRun;state.currentRunId=latestRun?.runId||null;state.teamReviewCleared=!!reviewCleared;
+        if(latestRun?.runId)state.knownRunByPath.set(projectPath,latestRun.runId);
+        state.preflight={status:'blocked',checks:preflight?.checks||[],warnings:preflight?.warnings||[],blockers:[{label:'已有任务',detail:review?'当前任务正在等待团队确认，请先核对本阶段材料。':'此项目已有任务正在启动或运行，请查看当前任务。'}],pendingTask:task};
+        state.busy=false;render();return false;
+      }
+    }catch(error){
+      if(current()){state.preflight={status:'blocked',checks:[],warnings:[],blockers:[{label:'项目状态复核',detail:error.message}],pendingTask:task};state.busy=false;render();}
+      return false;
+    }finally{
+      if(state.pendingStarts.get(lockKey)===task)state.pendingStarts.delete(lockKey);
+    }
+    if(!current()||(preflight&&(state.view!=='preflight'||state.preflight!==preflight)))return false;
+    state.pendingStarts.set(lockKey,task);
     const runId=task.clientRunId,userMessage={role:'user',text:task.prompt,at:Date.now()};
     const previous={run:state.run,events:state.events,currentRunId:state.currentRunId,eventSequence:state.eventSequence};
     const inputAtLaunch=state.inputs.get(projectPath);
@@ -1283,7 +1342,7 @@
     const preferences = state.projectPreferences || {};
     const taskMode=task.mode;
     const config={
-      useStoredConnection:true,apiBase:connection.apiBase,apiModel:projectConfig.model||connection.apiModel,apiFormat:connection.apiFormat,
+      useStoredConnection:true,apiBase:connection.apiBase,apiModel:connection.apiModel,apiFormat:connection.apiFormat,
       connectionRevision:connection.connectionRevision,clientRunId:runId,taskMode,
       discussionMode:taskMode==='discussion',dataSource:task.source,
       _taskType:taskMode==='modify'?'modify':'solve',resumeExisting:taskMode==='resume',
@@ -1294,7 +1353,8 @@
       autoOpen:projectType==='survey'?false:(typeof projectConfig.autoOpen==='boolean'?projectConfig.autoOpen:defaults.autoOpen),
       outDir:projectType==='survey'?'':(projectConfig.outDir || defaults.outDir)
     };
-    await persistProjectPreferences(projectPath,config);
+    const preferencesSynced=await persistProjectPreferences(projectPath,config);
+    if(!preferencesSynced)notice('项目偏好同步失败，本轮仍会按当前已选参数运行。请在项目参数中重新保存。','warning');
     try{
       if(!current())return false;
       const result=await api.launchTask(projectPath,config,task.prompt,taskMode==='modify');
@@ -1320,6 +1380,9 @@
         if(state.view==='home')renderHome();
       }
       return false;
+    }finally{
+      if(state.pendingStarts.get(lockKey)===task)state.pendingStarts.delete(lockKey);
+      if(pathsEqual(state.active?.path,projectPath)&&generation!==state.generation)loadRunState();
     }
   }
 
@@ -1336,10 +1399,27 @@
     try {
       const selected=dropped||await chooseFiles(kind);
       if(!current())return;
-      const existing=state.snapshot?.files||[];
-      const files=selectedFiles(selected,kind,existing.filter(f=>/^(题目|数据)\//.test(f.relative)
+      let existing=state.snapshot?.files||[];
+      const folder=kind==='problem'?'题目/':'数据/';
+      const files=selectedFiles(selected,kind,existing.filter(f=>f.relative===folder+f.name
+        &&Number(f.size)!==0&&!project.fileInfo?.[f.relative]?.hidden
         &&(desktop||browserFiles.has(project.path+'/'+f.relative))));
       if(!files.length)return;
+      if(desktop&&state.snapshot?.truncated){
+        const snapshot=await api.averisWorkbench('projectRead',{path:project.path,expectedFiles:files.map(({name,kind})=>({name,kind}))});
+        if(!current())return;
+        if(!snapshot?.success)throw Error(snapshot?.error||'无法核对原附件');
+        existing=snapshot.files;
+      }
+      const originals=new Map(existing.map(f=>[f.relative.toLowerCase(),f]));
+      for(const file of files){
+        const original=originals.get((folder+file.name).toLowerCase());
+        if(!original||Number(original.size)!==0)continue;
+        if(file.size===0)throw Error(file.name+' 仍为空文件');
+        const detail=desktop?'原件将先备份到“资料备份”。':'仅替换本次预览中的文件。';
+        if(!window.confirm('确认用新文件替换空附件“'+original.relative+'”？'+detail))return;
+        file.replaceEmpty=true;
+      }
       if (!desktop) {
         const linked=previewFiles(project.path,files);
         const next=[...new Map([...existing,...linked].map(f=>[f.relative,f])).values()];
@@ -1349,9 +1429,16 @@
           button.disabled=true;
           if(button.dataset.kind===kind)button.innerHTML=`<span class="av-loading" role="status">正在导入 ${files.length} 个文件…</span>`;
         }
-        const result=await api.averisWorkbench('projectAttach',{path:project.path,files:files.map(f=>({path:f.path,kind:f.kind}))});
+        const result=await api.averisWorkbench('projectAttach',{path:project.path,files:files.map(({path,kind,replaceEmpty})=>({path,kind,replaceEmpty}))});
         if(!current()||result?.cancelled||result?.canceled)return;
         if(!result?.success)throw Error(result?.error||'附件导入失败');
+        const fileInfo={...(project.fileInfo||{})};
+        let restoredHiddenFile=false;
+        for(const file of files){
+          const relative=originals.get((folder+file.name).toLowerCase())?.relative||folder+file.name;
+          if(fileInfo[relative]?.hidden){fileInfo[relative]={...fileInfo[relative],hidden:false};restoredHiddenFile=true;}
+        }
+        if(restoredHiddenFile)updateMeta(project,{fileInfo});
         notice('已导入 '+files.length+' 个文件。','success');
         await loadRunState(generation);
       }
@@ -1381,8 +1468,17 @@
     submitTask(state.run?text:initialPrompt(text,state.source),state.taskMode,state.source);
   }
 
+  function cancelPreflightOnNavigation() {
+    if(!['checking','ready','starting'].includes(state.preflight?.status)||state.view==='preflight')return false;
+    if(state.beforeSettings==='preflight')state.beforeSettings=state.active?'home':'dashboard';
+    state.preflight=null;state.busy=false;
+    notice('已离开启动检查，本轮不会自动运行。任务草稿已保留，可返回项目后重新检查。','info');
+    return true;
+  }
+
   function render() {
     if (!root) return;
+    cancelPreflightOnNavigation();
     const main=$('#avMain'), previous=main.dataset.view;
     const switched=state.view==='home' && previous==='home' && main.dataset.path!==state.active?.path;
     main.dataset.view=state.view;
@@ -1810,7 +1906,7 @@
       <div class="av-composer-footer"><div class="av-composer-tools">
         <button class="av-attach-tool" data-tab="materials">${icon('add',15)}资料</button>
         <select name="taskMode" aria-label="任务模式" ${state.busy||blocked?'disabled':''}>${choiceList(modes,state.taskMode)}</select></div>
-        ${!desktop?'<button class="av-primary" data-action="save-brief">保存说明</button>':state.busy?`<button class="av-stop" data-action="stop" ${api.abortTask?'':'disabled title="此桌面版本不支持停止任务"'}>${icon('stop',15)}停止</button>`:`<button class="av-primary" data-action="send" ${disabled?'disabled':''}>${sendLabel()}</button>`}
+        ${!desktop?'<button class="av-primary" data-action="save-brief">保存说明</button>':state.busy?`<button class="av-stop" data-action="stop" ${state.stopPending||!api.abortTask?'disabled':''} ${api.abortTask?'':'title="此桌面版本不支持停止任务"'}>${icon('stop',15)}${state.stopPending?'正在停止…':'停止'}</button>`:`<button class="av-primary" data-action="send" ${disabled?'disabled':''}>${sendLabel()}</button>`}
       </div></div></div>`;
   }
 

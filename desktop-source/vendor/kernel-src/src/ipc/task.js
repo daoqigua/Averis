@@ -22,7 +22,9 @@ function register(ctx) {
         const connection=require('../services/workbench-service').getPrivateConnection();
         if(!connection)throw Error('本机连接不存在，请重新配置');
         if(opts.apiConfig.connectionRevision!==connection.connectionRevision)throw Error('连接配置在提交期间发生变化，请确认新模型后重新发送；未启动调用');
-        opts={...opts,apiConfig:{...opts.apiConfig,...connection}};
+        const model=opts.apiConfig.apiModel ?? '';
+        if(typeof model!=='string'||model.length>200)throw Error('模型 ID 无效');
+        opts={...opts,apiConfig:{...opts.apiConfig,...connection,apiModel:model.trim()||connection.apiModel}};
       }
       const r = await taskService.launch(opts);
       try { require('../core/logger').log('[Diag] launch-task 返回 success=' + (r && r.success) + ' | error=' + ((r && r.error) || '')); } catch {}

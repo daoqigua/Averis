@@ -3,12 +3,12 @@
 function patchTaskContract(source) {
   source = source.replace(/\r\n/g, '\n');
   if (source.includes('/* averis-task-contract-v1 */')) return source;
-  const anchor = '  if (!isModify && ctx.workspace) {';
+  const anchor = '  if (!isDiscussion && !isModify && ctx.workspace) {';
   if (!source.includes(anchor)) throw new Error('任务契约补丁锚点缺失');
   const block = `  /* averis-task-contract-v1 */
   // New solves opt into the evidence contract. Existing task.json and workspaces
   // with prior outputs are historical and must keep their original semantics.
-  if (!isModify && !priorWork) {
+  if (!isDiscussion && !isModify && !priorWork) {
     const taskFile = path.join(workDir, 'task.json');
     if (!fs.existsSync(taskFile)) {
       try {
@@ -121,7 +121,7 @@ function patchRunnerAutoAbort(source) {
           try { ctx.db.prepare("UPDATE task_logs SET status = ?, finished_at = datetime('now'), error_msg = ? WHERE id = ?").run('error', autoAbortMessage, taskLogId); } catch {}
         }
         settleBilling(null);
-        try {
+        if (!isDiscussion) try {
           const manifest = buildArtifactManifest(workDir, {
             status: 'blocked', executionStatus: 'blocked',
             taskId: taskLogId || '', model: apiConfig?.model || '', error: autoAbortMessage,

@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 const { install } = require('../desktop-v5-patch');
 
 function fixture() {
-  const scratch = 'C:/Users/15PRO/.gemini/antigravity/brain/592af58c-9541-46b9-add1-3b06df577682/scratch';
+  const scratch = process.env.AVERIS_TEST_SCRATCH || require('node:os').tmpdir();
   fs.mkdirSync(scratch, { recursive: true });
   const dir = fs.mkdtempSync(path.join(scratch, 'desktop-v5-'));
   const put = (relative, contents) => {

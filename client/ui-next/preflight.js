@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
 
-  async function run({ api, path, source = 'agent', fileCount = 0, projectType = 'math', taskMode = 'solve' }) {
+  async function run({ api, path, source = 'agent', fileCount = 0, expectedFiles = [], hiddenFiles = [], requireProblem = false, model = '', teamReviewCleared = false, projectType = 'math', taskMode = 'solve' }) {
     const checks = [], warnings = [], blockers = [];
     const add = (target, label, status, detail) => target.push({ label, status, detail });
     if (!api?.averisWorkbench) throw Error('本机项目工作台接口不可用');
@@ -24,7 +24,7 @@
     }
 
     try {
-      snapshot = await api.averisWorkbench('projectRead', { path });
+      snapshot = await api.averisWorkbench('projectRead', { path, expectedFiles });
     } catch (e) {
       add(blockers, '项目快照', 'error', '读取本机项目失败：' + (e.message || '未知错误'));
     }
@@ -32,16 +32,37 @@
       add(blockers, '项目快照', 'error', snapshot?.error || '内核未返回有效项目快照。');
     } else {
       const files = Array.isArray(snapshot.files) ? snapshot.files : [];
-      const imported = files.filter(f => f && typeof f.relative === 'string' && /^(题目|数据)\//.test(f.relative));
+      const normalized = value => String(value || '').replace(/\\/g, '/').toLocaleLowerCase();
+      const hidden = new Set((Array.isArray(hiddenFiles) ? hiddenFiles : []).map(normalized));
+      const imported = files.filter(f => f && typeof f.relative === 'string' && /^(题目|数据)\//.test(f.relative) && !hidden.has(normalized(f.relative)));
       const empty = imported.filter(f => !f.scaffold && Number(f.size) === 0);
+      const missingExpected = (Array.isArray(expectedFiles) ? expectedFiles : []).filter(file => {
+        const name = String(file?.name || '').trim();
+        if (!name) return true;
+        const folder = file.kind === 'data' ? '数据' : '题目';
+        const relative = normalized(file.relative || folder + '/' + name);
+        return !imported.some(item => normalized(item.relative) === relative);
+      });
+      const hasProblem = imported.some(file => file.relative.startsWith('题目/') && !file.scaffold && Number(file.size) > 0);
       if (empty.length) {
-        add(blockers, '附件可读性', 'error', '发现空附件：' + empty.slice(0, 5).map(f => f.name || f.relative).join('、') + '。请移除或替换后重新审核。');
-      } else if (fileCount > 0 && imported.length === 0) {
-        add(blockers, '附件导入', 'error', '本轮选择的附件未出现在项目快照中；项目仍保留，请重新导入。');
+        add(blockers, '附件可读性', 'error', '发现空附件：' + empty.slice(0, 5).map(f => f.relative).join('、') + '。请在“题目与资料”对应分区添加同名非空文件，确认替换后重新审核。');
+      } else if (missingExpected.length) {
+        add(blockers, '附件导入', 'error', '本轮选择的文件未全部出现在项目快照中：' + missingExpected.map(file => file.name).join('、') + '。项目仍保留，请补齐后重新审核。');
+      } else if (fileCount > imported.length) {
+        add(blockers, '附件导入', 'error', '本轮选择的附件没有全部出现在项目快照中；项目仍保留，请重新导入。');
+      } else if (requireProblem && !hasProblem) {
+        add(blockers, '题目材料', 'error', '本轮没有题目正文或可读取的题目文件。请补充题目材料后再运行。');
       } else {
         add(checks, '项目和附件', 'ok', `${files.length} 个项目文件可见，项目快照及附件导入检查通过。`);
       }
       if (snapshot.truncated) add(warnings, '项目文件扫描', 'warning', '文件扫描达到上限；Agent 仍可按项目路径读取，但请在成果检查器复核文件清单。');
+      const run = snapshot.run || snapshot.snapshot?.run || null;
+      const status = String(run?.status || '').toLowerCase();
+      if (status === 'starting' || status === 'running') {
+        add(blockers, '已有任务', 'error', '此项目已有任务正在启动或运行。请查看当前任务状态，确认结束后再提交。');
+      } else if ((status === 'waiting_user' || run?.completionStatus === 'TEAM_REVIEW_PENDING') && !teamReviewCleared) {
+        add(blockers, '已有任务', 'error', '当前任务正在等待团队确认。请先完成材料确认，再继续提交。');
+      }
     }
 
     const skipMathRuntime = projectType === 'survey' || taskMode === 'discussion';
@@ -105,7 +126,8 @@
     if (blockers.length === 0 && connection?.hasKey) {
       if (typeof api.averisApiProbe === 'function') {
         try {
-          const probe = await api.averisApiProbe({ mode: 'latency', useStoredConnection: true, base: connection.apiBase, model: connection.apiModel, format: connection.apiFormat });
+          const selectedModel = String(model || '').trim() || connection.apiModel;
+          const probe = await api.averisApiProbe({ mode: 'latency', useStoredConnection: true, connectionRevision: connection.connectionRevision, base: connection.apiBase, model: selectedModel, format: connection.apiFormat });
           if (!probe?.success) add(blockers, '连接可用性', 'error', (probe?.error || '连接探针失败') + '；未提交研究任务。');
           else add(checks, '连接可用性', 'ok', `最小“ping”连接探针通过（${Number(probe.ms) || 0} ms；未发送赛题、附件或项目材料）。`);
         } catch (e) {
