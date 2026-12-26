@@ -43,9 +43,9 @@
 
 ## 开源范围
 
-`desktop-source/` 中由 Averis 作者创作的核心源码采用 MIT License。该目录包含桌面主进程与渲染器源码、求解工作流、规则库、构建脚本和测试。
+`desktop-source/` 中由 Averis 作者创作的核心源码采用 MIT License。该目录包含桌面主进程、求解工作流、规则库、构建脚本和测试。为桌面端复用并带有 `SPDX-License-Identifier: AGPL-3.0-only` 的客户端模块保留 AGPL-3.0-only。
 
-`client/` 中带有 `SPDX-License-Identifier: AGPL-3.0-only` 的既有客户端贡献继续采用 AGPL-3.0-only，许可全文在 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)。第三方软件、字体、服务商图标和品牌素材各自遵循原许可证或品牌条款。
+`client/` 和 `desktop-source/` 中带有 `SPDX-License-Identifier: AGPL-3.0-only` 的客户端模块继续采用 AGPL-3.0-only，许可全文在 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)。其他 Averis 第一方源码按根目录 MIT License 发布。第三方软件、字体、服务商图标和品牌素材各自遵循原许可证或品牌条款。
 
 源码文件布局、构建限制与第三方素材说明见 [desktop-source/README.md](desktop-source/README.md)、[desktop-source/THIRD-PARTY-NOTICES.md](desktop-source/THIRD-PARTY-NOTICES.md) 和 [LICENSING.md](LICENSING.md)。
 
@@ -91,6 +91,6 @@ desktop-source/
 ## License
 
 - Averis 第一方桌面核心源码：MIT，见 [desktop-source/LICENSE](desktop-source/LICENSE)
-- 既有 AGPL 标记客户端文件：AGPL-3.0-only，见 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)
-- 既有仓库内容：AGPL-3.0-only，见 [LICENSE](LICENSE)
+- AGPL 标记客户端模块：AGPL-3.0-only，见 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)
+- 其余 Averis 第一方源码：MIT，见 [LICENSE](LICENSE)
 - 第三方软件与素材：各自许可证和条款，见 [NOTICE](NOTICE)

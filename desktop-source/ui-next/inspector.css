@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: AGPL-3.0-only */
 .av-inspector-ui {
   --av-i-text: var(--av-text, #192a34);
   --av-i-muted: var(--av-muted, #526572);

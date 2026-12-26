@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: AGPL-3.0-only */
 // Copyright (C) 2026 Averis authors — 核心代码采用 MIT License，第三方声明见 NOTICE / LICENSING.md
 
 /* Averis 前端交互 —— 零依赖，直接运行。桥接逻辑全部在 bridge.js。

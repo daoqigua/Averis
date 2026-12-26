@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: AGPL-3.0-only */
 /* Local, bounded preflight adapter. Never probes providers until local blockers pass. */
 (function (root) {
   'use strict';

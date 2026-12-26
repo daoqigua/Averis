@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: AGPL-3.0-only */
 .av-settings-ui {
   color:var(--av-text,#202124); font:var(--av-font-size,15px)/1.6 var(--av-font-ui,"Segoe UI Variable Text","Segoe UI","Noto Sans SC","Microsoft YaHei UI",sans-serif);
   min-height:0; height:100%; width:100%; margin:0; padding:0; box-sizing:border-box;
