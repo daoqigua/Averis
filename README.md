@@ -1,27 +1,31 @@
 # Averis
 
-**数学建模与市场调查竞赛工作台。** 从整理赛题和资料，到检查求解过程、分析数据、编辑论文，都可以在项目中完成。
+**数学建模与市场调查竞赛工作台。** 在一个项目里整理赛题和数据、跟踪求解进度、核对结果，再用 LaTeX 撰写论文。
 
-> 本仓库包含 Averis 客户端和项目自有核心源码。第一方核心代码、求解工作流与规则库位于 `desktop-source/`。Windows 便携版通过 Releases 发布。
+[下载 Windows 便携版](https://github.com/daoqigua/Averis/releases/latest) · [打开网页预览](https://daoqigua.github.io/Averis/client/) · [桌面端源码与构建说明](desktop-source/README.md)
 
-## 当前工作台
+![晴空澄蓝工作台的开始页，选择数学建模或市场调查](docs/ux/sky/after-start.png)
 
-- v5.1 工作台保留原有项目、论文编辑、模型连接、资料库和成果入口。
-- 新建项目明确分开数学建模与正大杯 / 市场调查，两套配置和资料审核流程互不混用。
-- 数学建模保留赛题模板、组别、论文语言、队伍号、求解模型、输出目录和环境自检设置。
-- 保存和运行分开。桌面版创建项目工作区，浏览器保存本地预览草稿。
-- `client/ui-next/` 负责工作台、设置、检查器、数据分析与外观，`client/ui/` 保留兼容服务。
+## 选择使用方式
 
-[界面审计](docs/ux/audit.md) · [前后截图](docs/ux/compare.html) · [信息架构、设计规范和验收记录](docs/ux/report.md)
+| 你想做的事 | 网页预览 | Windows 桌面版 |
+| --- | --- | --- |
+| 新建项目 | 保存在当前浏览器 | 创建本地项目目录 |
+| 查看题目和数据 | 本次会话可读，刷新后需重选文件 | 从项目目录读取 |
+| 撰写论文 | 编辑源码，关联本地 PDF，导入编译日志 | 编辑源码，编译 PDF，导出 Word |
+| 运行求解 | 仅保存草稿 | 配置模型后可发起任务 |
 
-## 下载与交流群
+浏览器项目不会自动同步到桌面版。网页预览无需填写 API Key。无法访问 GitHub 时，可在 QQ 群 **1104949817** 获取安装包和交流使用问题。
 
-- Windows 便携包：[Releases 下载](https://github.com/daoqigua/Averis/releases/latest)
-- **没有魔法、网络无法访问 GitHub？加 QQ 群：1104949817** —— 群文件提供软件安装包，进群即可下载，群内交流答疑。
+## 从新建项目到交付论文
 
-![求解工作台，使用隔离测试项目](docs/ux/after/solve.png)
+1. **选类型。** 点击侧栏「新建项目」，即使已有项目，也会打开独立开始页。选择「数学建模」或「市场调查」后进入[项目表单](docs/ux/sky/project-form.png)。表单顶部可以切换类型，取消会回到开始页。
+2. **保存项目。** 只填项目名称就可以保存，保存不会启动求解。稍后在「题目与资料」补充题目和附件。数学建模可以设置模板、组别、语言和队伍号。市场调查按选题、设计、回收、分析、报告和交付六个阶段审核材料。
+3. **配置模型。** 在桌面端「模型服务」核对服务商、API 地址和模型 ID，测试通过后保存。更换服务商或手动修改地址前，先清空密钥并关闭明文显示，再填写新服务的密钥。
+4. **运行并核对。** 在「求解工作台」确认任务说明，点击「检查并求解」。提交后，配置的模型服务会收到任务材料。关闭联网检索仍会调用模型。请核对运行日志、实际模型和输出文件。
+5. **撰写与导出。** 进入「论文编辑」，在左栏切换文件与章节大纲。桌面端按 `Ctrl+B` 编译，按 `F8` 定位下一处错误。导出后重新打开文档，核对主稿、标题和图表顺序。
 
-![论文编辑器，使用测试文档](docs/ux/after/editor.png)
+![求解工作台的建模步骤、任务说明和运行日志，使用隔离测试项目](docs/ux/sky/after-workspace.png)
 
 ## 它能做什么
 
@@ -32,14 +36,7 @@
 - **论文图表与引用**在论文工具栏点「图片」「表格」「文献」或「交叉引用」。可以拖入图片、粘贴多行数据、检索文献或定位标签。光标放在已有的标准图表内，再点同名工具即可修改。网页版选择本地图片只预览并写入相对路径。[查看操作演示](https://daoqigua.github.io/Averis/docs/ux/compare.html?v=23#motion)
 - **编译与导出**在桌面端按 Ctrl+B 编译。点击问题行，或在编辑区按 F8、Shift+F8 切换位置。网页版可在「编译输出」导入本地 `.log`。桌面端导出 PDF 时可重新编译，Word 导出失败后可直接重试。[查看编译与导出演示](https://github.com/daoqigua/Averis/blob/5dc8a227f8b3f3b465f29a4338e69327991efe15/docs/ux/motion.mp4)
 
-## 快速开始
-
-1. 在 Windows 客户端新建项目，选择建模或调查。填写项目名称就能先保存，之后可在「题目与资料」补充赛题和附件。
-2. 在「模型服务」选择端点与模型，填写自己的密钥，测试连接后保存。发送任务会将材料交给你配置的模型服务，关闭联网检索仍会调用模型。
-3. 回到「求解工作台」确认任务说明，按需调整项目参数，再点「检查并求解」。在运行日志查看真实事件，在「成果分析」核对输出。
-4. 从项目打开「论文编辑」，保存源码，检查编译输出与 PDF 预览，再导出 PDF 或 Word。
-
-浏览器可直接打开 [client/index.html](client/index.html) 保存项目草稿、查看本地数据表、编辑并保存 LaTeX 源码。文件内容仅本次可读，刷新后可重新选择同名文件。浏览器项目保存在当前浏览器中，不会自动导入桌面端。真实求解、编译和论文导出需要完整桌面版。
+![论文编辑器中的章节大纲、LaTeX 源码和 PDF 预览区](docs/ux/sky/after-writing.png)
 
 ## 开源范围
 
@@ -69,24 +66,34 @@ Averis 是辅助工具，不是代写工具：
 
 ## 开发
 
-客户端为原生 HTML / CSS / JavaScript。`client/bridge.js` 负责与 Electron 主进程通信。完整桌面端核心源码已放在 `desktop-source/`，其中的 `make.js` 是本地版本使用的装配脚本。
+两端沿用 r25 的晴空澄蓝界面。网页预览直接打开 [client/index.html](client/index.html)。Windows 打包时，[make.js](desktop-source/make.js) 从 `desktop-source/` 复制渲染器和界面模块。修改两端共用的界面时，请分别核对这两个目录。
 
 ```text
 client/
   index.html   界面结构
   styles.css   设计系统
   app.js       交互、演示流程、配置
-  bridge.js    Electron / 浏览器桥接
+  bridge.js    浏览器与桌面接口适配
   ui/           兼容层与项目状态模块
   ui-next/      新版工作台、设置与检查器模块
 assets/        图标与界面截图
 desktop-source/
   make.js      Windows 桌面包装配脚本
+  app.js       桌面端论文编辑、编译与导出交互
+  tools/       桌面端回归测试
   ui/          桌面端兼容工作台
   ui-next/     桌面端新版工作台
   vendor/kernel-src/
                求解服务、IPC、规则库与第一方桌面核心
 ```
+
+在仓库根目录用 Node.js 运行开始页、新建表单和工作台回归测试。
+
+```sh
+node --test desktop-source/tools/workbench-project-type-illustrations.test.js desktop-source/tools/workbench-welcome-style.test.js desktop-source/tools/workbench-welcome.test.js desktop-source/tools/workbench-ui-v51.test.js
+```
+
+上述用例使用模拟接口。浏览器与 Electron 的界面走查见 [回归脚本](tests/workbench.cjs)，依赖和历史验收范围见 [r25 验收记录](docs/ux/report.md)。另可查看[改版前审计](docs/ux/audit.md)和[界面对比](docs/ux/compare.html)。
 
 ## License
 

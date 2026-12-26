@@ -209,11 +209,10 @@ body.av-next .av-body { flex: 1; display: flex; min-height: 0; position: relativ
 .av-file-chip button { display: grid; place-items: center; border: 0; background: transparent; color: var(--av-faint); padding: 1px; }
 .av-file-chip small { color: var(--av-blue); font-size: .86em; font-weight: 700; }
 .av-type-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:4px; border-radius:12px; background:var(--av-surface-2); }
-.av-type-option { position:relative; display:flex; align-items:center; gap:12px; min-height:120px; padding:12px 38% 12px 14px; overflow:hidden; border-radius:9px; cursor:pointer; }
+.av-type-option { display:flex; align-items:center; gap:12px; min-height:56px; padding:10px 14px; border-radius:9px; cursor:pointer; }
 .av-type-option.selected { background:var(--av-surface); box-shadow:0 1px 4px #00000012; }
-.av-type-option input { position:relative; z-index:1; flex:none; margin:0; accent-color:var(--av-blue); }
-.av-type-copy { position:relative; z-index:1; display:grid; gap:2px; min-width:0; }
-.av-type-illustration { position:absolute; z-index:0; top:50%; right:8px; width:36%; height:102px; translate:0 -50%; object-fit:contain; pointer-events:none; }
+.av-type-option input { margin:0; accent-color:var(--av-blue); }
+.av-type-option span { display: grid; gap: 2px; }
 .av-type-option strong { color: var(--av-text); font-size:calc(13px * var(--av-font-scale,1)); }
 .av-type-option small,.av-field-help,.av-survey-stage-list { color: var(--av-muted); font-size:calc(12px * var(--av-font-scale,1)); }
 .av-config-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px 15px; }
@@ -256,8 +255,6 @@ body.av-next .av-body { flex: 1; display: flex; min-height: 0; position: relativ
   html.is-electron body.av-next .av-titlebar { padding-right:142px; }
   .av-advanced-grid { grid-template-columns: 1fr; }
   .av-type-options,.av-config-grid { grid-template-columns: 1fr; }
-  .av-type-option { min-height:108px; padding-right:38%; }
-  .av-type-illustration { width:36%; height:88px; }
   .av-config-wide { grid-column: auto; }
   .av-form-foot { align-items: flex-start; flex-direction: column; }
   .av-form-foot > div { width: 100%; justify-content: flex-start; }

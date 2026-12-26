@@ -49,20 +49,18 @@ test('dashboard centers illustrated project choices and adapts to narrow and sho
   assert.match(css, /html\.is-electron body\.av-next \.av-titlebar\s*\{\s*padding-right:142px/);
 });
 
-test('dashboard and new-project form keep both original local illustrations', () => {
+test('the start page keeps both original local illustrations across Git line endings', () => {
   assert.match(ui, /\['math','数学建模','导入赛题与数据','建模、求解与验证'\],\['survey','市场调查','整理问卷与样本','分析数据与团队审核'\]/);
   assert.ok(ui.includes('<img src="ui-next/${type}.svg?v=24" alt="">'));
-  assert.match(ui, /src="ui-next\/math\.svg\?v=24" alt="" aria-hidden="true"/);
-  assert.match(ui, /src="ui-next\/survey\.svg\?v=24" alt="" aria-hidden="true"/);
   const expected = {
-    'math.svg': '272c6b5eaabd0e92dc831888130f63b5012272dcd4d69deca50ecdc9643d2610',
-    'survey.svg': '34e0715f9251d2f59c0d68ceef83ceac903983f6458498c606effafe58d932ba'
+    'math.svg': 'e6ccb6d971b53270d6fe5843232987481d15a42d0a26b2de8365801ce43b632c',
+    'survey.svg': '34f7fc071c1fd2b58372b121aa5642969a9128406ac5c164bd9ea4228f7272b9'
   };
   for (const [file, hash] of Object.entries(expected)) {
-    const bytes = fs.readFileSync(path.join(root, 'ui-next', file));
-    assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), hash, `${file} must match the delivered original artwork`);
-    assert.match(bytes.toString('utf8'), /<svg\b[^>]*viewBox=/);
-    assert.doesNotMatch(bytes.toString('utf8'), /<(?:script|foreignObject)\b|(?:href|src)=["']https?:\/\//i);
+    const svg = fs.readFileSync(path.join(root, 'ui-next', file), 'utf8').replace(/\r\n/g, '\n');
+    assert.equal(crypto.createHash('sha256').update(svg).digest('hex'), hash, `${file} must match the delivered original artwork`);
+    assert.match(svg, /<svg\b[^>]*viewBox=/);
+    assert.doesNotMatch(svg, /<(?:script|foreignObject)\b|(?:href|src)=["']https?:\/\//i);
   }
 });
 

@@ -23,11 +23,11 @@ test('the friend-version empty-project dashboard keeps its math and survey illus
   assert.match(styles,/\.av-start-type img\s*\{[^}]*position:absolute[^}]*object-fit:contain/);
 });
 
-test('new-project type cards display the same two accessible decorative illustrations',()=>{
-  const newPage=workbench.slice(workbench.indexOf('function renderNew()'),workbench.indexOf('function dropButtons('));
-  assert.match(newPage,/<img class="av-type-illustration" src="ui-next\/math\.svg\?v=24" alt="" aria-hidden="true">/);
-  assert.match(newPage,/<img class="av-type-illustration" src="ui-next\/survey\.svg\?v=24" alt="" aria-hidden="true">/);
-  assert.match(workbenchStyles,/\.av-type-option\s*\{[^}]*position:relative[^}]*overflow:hidden/);
-  assert.match(workbenchStyles,/\.av-type-illustration\s*\{[^}]*position:absolute[^}]*object-fit:contain[^}]*pointer-events:none/);
-  assert.match(workbenchStyles,/@media\s*\(max-width:\s*860px\)[\s\S]*\.av-type-illustration/);
+test('the project form keeps the compact r25 selector without repeating the start illustrations',()=>{
+  const form=workbench.slice(workbench.indexOf('function renderNew()'),workbench.indexOf('function dropButtons('));
+  const options=form.match(/<div class="av-type-options"[^>]*>[\s\S]*?<\/div>/);
+  assert.ok(options);
+  assert.doesNotMatch(options[0],/<img\b/);
+  assert.match(workbenchStyles,/\.av-type-option\s*\{[^}]*min-height:56px/);
+  assert.match(workbenchStyles,/@media\s*\(max-width:\s*860px\)[\s\S]*\.av-type-options,\.av-config-grid\s*\{[^}]*grid-template-columns:\s*1fr/);
 });

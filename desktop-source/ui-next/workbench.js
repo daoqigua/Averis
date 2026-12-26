@@ -1830,8 +1830,8 @@
       <header class="av-page-head"><div><h1>新建项目</h1><p>${desktop?'只填项目名称即可保存，之后可以继续补充。':'文字草稿保存在此浏览器。文件只在本次会话中可读。'}</p></div><button class="av-icon" data-action="cancel-new" aria-label="返回工作台">${icon('close')}</button></header>
       <div class="av-form" ${state.working?'inert':''}>
         <div class="av-type-options" role="radiogroup" aria-label="项目类型">
-          <label class="av-type-option ${survey?'':'selected'}"><input type="radio" name="projectType" value="math" ${survey?'':'checked'}><img class="av-type-illustration" src="ui-next/math.svg?v=24" alt="" aria-hidden="true"><span class="av-type-copy"><strong>数学建模</strong><small>赛题、数据、求解与论文</small></span></label>
-          <label class="av-type-option ${survey?'selected':''}"><input type="radio" name="projectType" value="survey" ${survey?'checked':''}><img class="av-type-illustration" src="ui-next/survey.svg?v=24" alt="" aria-hidden="true"><span class="av-type-copy"><strong>正大杯 / 市场调查</strong><small>问卷、调研数据与团队审核</small></span></label>
+          <label class="av-type-option ${survey?'':'selected'}"><input type="radio" name="projectType" value="math" ${survey?'':'checked'}><span><strong>数学建模</strong><small>赛题、数据、求解与论文</small></span></label>
+          <label class="av-type-option ${survey?'selected':''}"><input type="radio" name="projectType" value="survey" ${survey?'checked':''}><span><strong>正大杯 / 市场调查</strong><small>问卷、调研数据与团队审核</small></span></label>
         </div>
         <label class="av-field"><b>项目名称 <small>必填</small><span role="alert" id="avFieldError"></span></b><input name="title" required maxlength="100" placeholder="例如，${survey?'校园低碳消费调查':'城市交通流量预测'}" value="${escapeHtml(d.title)}"></label>
         <label class="av-field"><b>${survey?'调研目标':'赛题与要求'} <small>运行前输入文字或添加题目文件</small></b>

@@ -6,9 +6,8 @@ const path=require('node:path');
 
 const root=path.resolve(__dirname,'..');
 const source=fs.readFileSync(path.join(root,'ui-next/workbench.js'),'utf8');
-const css=fs.readFileSync(path.join(root,'ui-next/workbench.css'),'utf8');
 
-test('new project keeps both contest choices and their illustrations in the type selector',()=>{
+test('new project keeps both contest choices and their descriptions in the type selector',()=>{
   const start=source.indexOf('  function renderNew() {');
   const end=source.indexOf('  function dropButtons(',start);
   assert.ok(start>=0&&end>start,'the new-project renderer remains available');
@@ -17,9 +16,8 @@ test('new project keeps both contest choices and their illustrations in the type
   assert.match(view,/<div class="av-type-options" role="radiogroup" aria-label="项目类型">/);
   assert.match(view,/name="projectType" value="math"/);
   assert.match(view,/name="projectType" value="survey"/);
-  assert.match(view,/src="ui-next\/math\.svg\?v=24"/);
-  assert.match(view,/src="ui-next\/survey\.svg\?v=24"/);
-  assert.match(css,/\.av-type-illustration\s*\{[^}]*object-fit:contain/);
+  assert.match(view,/<strong>数学建模<\/strong><small>赛题、数据、求解与论文<\/small>/);
+  assert.match(view,/<strong>正大杯 \/ 市场调查<\/strong><small>问卷、调研数据与团队审核<\/small>/);
 });
 
 test('math modeling and survey retain separate setup guidance and both save and run actions',()=>{
