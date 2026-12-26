@@ -1,0 +1,32 @@
+{
+  "templates": [
+    {
+      "name": "高教社杯",
+      "solveScheme": "parse内置",
+      "paperFormat": "高教社杯",
+      "source": "builtin",
+      "desc": "高教社杯（全国大学生数学建模竞赛）预设模板（内置求解规则 + 高教社杯论文格式）"
+    },
+    {
+      "name": "数维杯秋季赛",
+      "solveScheme": "parse内置",
+      "paperFormat": "数维杯秋季赛",
+      "source": "builtin",
+      "desc": "2026 数维杯全国大学生数学建模挑战赛秋季赛预设模板（内置求解规则 + 官方英文论文框架）"
+    },
+    {
+      "name": "亚太赛",
+      "solveScheme": "parse内置",
+      "paperFormat": "亚太赛",
+      "source": "builtin",
+      "desc": "2026 APMCM 亚太地区大学生数学建模竞赛官方英文论文模板（正文 25 页内 + 控制表/支持材料规则）"
+    },
+    {
+      "name": "正大杯",
+      "solveScheme": "parse内置",
+      "paperFormat": "正大杯",
+      "source": "builtin",
+      "desc": "本科组市场调查：队员交接、证据制图、正文与独立附录"
+    }
+  ]
+}

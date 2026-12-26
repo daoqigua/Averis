@@ -1,0 +1,20 @@
+{
+  "id": "swmcm-autumn-2026",
+  "name": "数维杯秋季赛",
+  "desc": "2026 第十二届数维杯全国大学生数学建模挑战赛秋季赛官方英文论文框架",
+  "main": "数维杯秋季赛",
+  "sections": [
+    { "key": "Introduction", "outputName": "1.Introduction" },
+    { "key": "Problem analysis", "outputName": "2.Problem analysis" },
+    { "key": "Symbol and Assumptions", "outputName": "3.Symbol and Assumptions" },
+    { "key": "Fundamental assumptions", "outputName": "3.2.Fundamental assumptions" },
+    { "key": "Model", "outputName": "4.Model" },
+    { "key": "Test the Models", "outputName": "5.Test the Models" },
+    { "key": "Sensitivity Analysis", "outputName": "6.Sensitivity Analysis" },
+    { "key": "Strengths and Weakness", "outputName": "7.Strengths and Weakness" },
+    { "key": "Conclusion", "outputName": "8.Conclusion" },
+    { "key": "References", "outputName": "References" },
+    { "key": "AI Declaration", "outputName": "AI Declaration" },
+    { "key": "Appendix", "outputName": "Appendix" }
+  ]
+}

@@ -133,7 +133,8 @@ async function scenario({p,click,act,txt,desktop},who){
     await button('#avMain [data-dropzone='+kind+']');
   };
   await action('new');
-  if(team)await button('.av-type-option:has([value=survey])');
+  await p.waitForSelector('.av-intro');
+  await button('.av-start-type[data-type='+(team?'survey':'math')+']');
   await p.fill('#avMain [name=title]',title);
   await p.fill('#avMain [name=material]','检查测试资料');
   if(advanced) {
@@ -288,11 +289,11 @@ async function preview({p,act,click,txt,desktop}){
   assert.equal(await p.locator('[data-action=refresh-usage]').count(),0);
   assert.match(await txt('#avUsageContent'),/桌面版/);
   await act('cancel-profile');
-  await act('new');await act('save-draft');
+  await act('new');await click('.av-start-type[data-type=math]');await act('save-draft');
   assert.equal(await p.getAttribute(main+'[name=title]','aria-invalid'),'true');
   await p.fill(main+'[name=title]','草稿甲');
   await p.fill(main+'[name=material]','试验材料');
-  await act('save-local');await p.reload();await act('new');
+  await act('save-local');await p.reload();await act('new');await click('.av-start-type[data-type=math]');
   assert.equal(await p.inputValue(main+'[name=title]'),'草稿甲');
   const drop=async(kind,name,text)=>p.locator('[data-dropzone='+kind+']').evaluate((el,[n,t])=>{
     const transfer=new DataTransfer();
@@ -324,7 +325,7 @@ async function preview({p,act,click,txt,desktop}){
   await p.fill('#editorText','论文甲');
   await p.waitForFunction(()=>Object.values(localStorage).includes('论文甲'));
   await click('#edBackToProject');
-  await act('new');await p.fill(main+'[name=title]','草稿乙');await act('save-draft');
+  await act('new');await click('.av-start-type[data-type=math]');await p.fill(main+'[name=title]','草稿乙');await act('save-draft');
   await act('editor');
   assert.notEqual(await p.inputValue('#editorText'),'论文甲');
   await p.fill('#editorText','论文乙');await p.keyboard.press('Control+s');
@@ -667,7 +668,7 @@ async function design({p,act,click,desktop}) {
   assert.equal(await p.locator('.av-notice [role=alert]').innerText(),'后续操作失败');
   for(const tone of ['error','success','warning'])await click('.av-notice.'+tone+' button');
   assert.equal(await p.locator('.av-notice').count(),0);
-  await act('new');await sample('new');
+  await act('new');await click('.av-start-type[data-type=math]');await sample('new');
   await act('save-draft');
   const title=p.locator('#avMain [name=title]');
   assert(await title.evaluate(el=>{

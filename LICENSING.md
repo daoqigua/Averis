@@ -1,32 +1,19 @@
-# 开源范围与许可边界
+# 许可证与开源范围
 
-Averis 采用 **AGPL-3.0-only + 商业双授权** 的 open-core 模式：客户端 UI 与框架开源，求解内核、论文规则库与提示词资产保持私有。
+既有仓库内容保留 AGPL-3.0-only 授权。新公开的 Averis 自有桌面核心源码位于 `desktop-source/`，采用该目录内的 MIT License。
 
-## 纳入 AGPL-3.0 的文件
+## Averis 核心
 
-- `client/app.js`
-- `client/bridge.js`
-- `client/index.html`
-- `client/styles.css`
-- `assets/` 下由本项目原创的图标与界面截图
+`desktop-source/` 中由 Averis 作者创作的核心源码、规则库、项目脚本和已确认归属的资源采用 MIT License，许可全文见 `desktop-source/LICENSE`。核心代码可以使用、复制、修改、合并、发布、分发、再许可和销售，须随副本保留 MIT 版权与许可声明。
 
-你可以再分发、修改这些文件，但必须遵守 AGPL-3.0：衍生作品需以 AGPL 开源；若作为网络服务提供，也必须向用户提供对应源码。
+## 客户端贡献
 
-## 明确排除（不在本仓库）
+原有客户端与文档继续按根目录 `LICENSE` 中的 AGPL-3.0-only 发布。`client/` 中带有 `SPDX-License-Identifier: AGPL-3.0-only` 的文件也由 `client/LICENSE-AGPL-3.0` 提供许可全文。这个改动没有把既有 AGPL 贡献重新许可为 MIT。
 
-- 求解内核、Agent 调度、文件落盘与编译流水线
-- 论文模板、写作规则、提示词与调参资产
-- 官方构建脚本与打包产物（`make.js`、`dist/`、安装包）
-- 第三方依赖（Electron、模型 SDK、桥接库等，遵循各自许可证）
+## 第三方组件与素材
 
-这些内容不随本仓库发布；官方 Windows 客户端以安装包形式提供。
+第三方软件、字体、品牌图标和其他素材按各自许可证或品牌条款使用。依赖版本记录在 `desktop-source/vendor/kernel-src/package-lock.json`。已确认的第三方许可文本和素材说明见 `desktop-source/THIRD-PARTY-NOTICES.md` 与 `desktop-source/THIRD-PARTY-LICENSES/`。
 
-## 商业授权
+## 本地构建资产
 
-闭源分发、商业 SaaS、去除署名或品牌、企业内部分发等场景，需要单独的商业授权。请通过仓库 Issue 联系作者。
-
-## 重要提醒
-
-1. 开源即公开源码；AGPL 保护的是“衍生/网络服务必须开源”，不是“防止被阅读”。
-2. 客户端代码无法真正隐藏；需要保密的核心规则与提示词应放在私有仓库或服务端。
-3. AI 生成内容必须由使用者独立核验；参加竞赛时请遵守赛事 AI 使用规定并如实声明。
+源码仓库不包含 Electron 运行时、`node_modules`、完整 Python / TeX 运行环境或发布目录。Windows 发布包由对应 GitHub Release 提供。当前 native addon 目录只有 Windows 预编译模块和 JavaScript 包装层，Rust 源码未随本仓库提供。包装层含有 JavaScript 回退实现。

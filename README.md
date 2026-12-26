@@ -2,7 +2,7 @@
 
 **数学建模与市场调查竞赛工作台。** 从整理赛题和资料，到检查求解过程、分析数据、编辑论文，都可以在项目中完成。
 
-> 本仓库只包含**客户端 UI 与框架代码**。求解内核、论文规则库与提示词资产不包含在内，因此本仓库不能单独构建出完整求解客户端；Windows 安装包通过 Releases / 交流群发布。
+> 本仓库包含 Averis 客户端和项目自有核心源码。第一方核心代码、求解工作流与规则库位于 `desktop-source/`。Windows 便携版通过 Releases 发布。
 
 ## 当前工作台
 
@@ -16,7 +16,7 @@
 
 ## 下载与交流群
 
-- Windows 安装包：[Releases 下载](https://github.com/daoqigua/Averis/releases/latest)
+- Windows 便携包：[Releases 下载](https://github.com/daoqigua/Averis/releases/latest)
 - **没有魔法、网络无法访问 GitHub？加 QQ 群：1104949817** —— 群文件提供软件安装包，进群即可下载，群内交流答疑。
 
 ![求解工作台，使用隔离测试项目](docs/ux/after/solve.png)
@@ -43,13 +43,11 @@
 
 ## 开源范围
 
-本仓库采用 **AGPL-3.0-only + 商业双授权**：
+`desktop-source/` 中由 Averis 作者创作的核心源码采用 MIT License。该目录包含桌面主进程与渲染器源码、求解工作流、规则库、构建脚本和测试。
 
-- 开源：`client/` 下的客户端 UI 与框架代码。
-- 私有：求解内核、Agent 调度、论文规则/模板/提示词、构建脚本与安装包。
-- 商业使用、闭源分发、SaaS 化：需要单独商业授权，请开 Issue 联系。
+`client/` 中带有 `SPDX-License-Identifier: AGPL-3.0-only` 的既有客户端贡献继续采用 AGPL-3.0-only，许可全文在 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)。第三方软件、字体、服务商图标和品牌素材各自遵循原许可证或品牌条款。
 
-详见 [LICENSING.md](LICENSING.md) 与 [LICENSE](LICENSE)。
+源码文件布局、构建限制与第三方素材说明见 [desktop-source/README.md](desktop-source/README.md)、[desktop-source/THIRD-PARTY-NOTICES.md](desktop-source/THIRD-PARTY-NOTICES.md) 和 [LICENSING.md](LICENSING.md)。
 
 ## 数维杯秋季赛信息（2026）
 
@@ -71,7 +69,7 @@ Averis 是辅助工具，不是代写工具：
 
 ## 开发
 
-客户端为原生 HTML / CSS / JavaScript，零前端构建依赖。`client/bridge.js` 负责与 Electron 主进程通信；仓库不包含主进程与内核实现。
+客户端为原生 HTML / CSS / JavaScript。`client/bridge.js` 负责与 Electron 主进程通信。完整桌面端核心源码已放在 `desktop-source/`，其中的 `make.js` 是本地版本使用的装配脚本。
 
 ```text
 client/
@@ -82,12 +80,17 @@ client/
   ui/           兼容层与项目状态模块
   ui-next/      新版工作台、设置与检查器模块
 assets/        图标与界面截图
+desktop-source/
+  make.js      Windows 桌面包装配脚本
+  ui/          桌面端兼容工作台
+  ui-next/     桌面端新版工作台
+  vendor/kernel-src/
+               求解服务、IPC、规则库与第一方桌面核心
 ```
 
 ## License
 
-- 客户端代码：**AGPL-3.0-only**
-- 商业授权：见 [LICENSING.md](LICENSING.md)
-- 版权与排除范围：见 [NOTICE](NOTICE)
-
-Copyright (C) 2026 Averis authors.
+- Averis 第一方桌面核心源码：MIT，见 [desktop-source/LICENSE](desktop-source/LICENSE)
+- 既有 AGPL 标记客户端文件：AGPL-3.0-only，见 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)
+- 既有仓库内容：AGPL-3.0-only，见 [LICENSE](LICENSE)
+- 第三方软件与素材：各自许可证和条款，见 [NOTICE](NOTICE)

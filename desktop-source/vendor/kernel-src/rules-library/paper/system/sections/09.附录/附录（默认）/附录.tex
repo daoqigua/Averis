@@ -1,0 +1,42 @@
+
+% ════════════════════════════════════════════
+% 附录（9.附录.tex）—— 写作提示词见本文件末尾【本章节写作提示词】。
+% ════════════════════════════════════════════
+\newpage
+\makeatletter
+\let\@oldaddcontentsline\addcontentsline
+\renewcommand{\addcontentsline}[3]{}
+
+\section*{附录}
+\let\addcontentsline\@oldaddcontentsline
+\makeatother
+
+\renewcommand{\arraystretch}{1.2}
+\begin{longtable}{>{\centering\arraybackslash}p{0.30\textwidth}>{\raggedright\arraybackslash}p{0.66\textwidth}}
+  \caption{附件说明表}
+  \label{tab:appendix} \\
+  \toprule
+  文件 & 说明 \\
+  \midrule
+  \endfirsthead
+  \caption{附件说明表（续）} \\
+  \toprule
+  文件 & 说明 \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  问题一\_xxx.py & 问题1求解代码 \\
+  xxx.png & xxx图 \\
+\end{longtable}
+
+
+% ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈
+% 【本章节写作提示词】
+% ════════════════════════════════════════════
+% 【内容】① 附件说明表（必须，按模板）；② 代码（选填，按模板）。
+% 【附件说明表】两列 {LX}（文件 + 说明），列长放不下可调列宽；文件名用 问题X_xxx.py、xxx.png 等真实产物名，说明列写该文件作用。
+% 【格式】\renewcommand{\arraystretch}{1.2}；longtable 两列（文件列 0.30\textwidth，说明列 0.66\textwidth）。
+% 【代码（选）】若正文/求解用到自研代码，可在附件说明表后按模板追加附录代码块；无代码则省略。代码块前用 1 句说明输入、输出、运行命令与关键参数，代码放实际使用的版本。
+% 【禁止】不写运行环境、不写无关杂项；只列最终交付的代码/图表/数据文件。
+% ════════════════════════════════════════════

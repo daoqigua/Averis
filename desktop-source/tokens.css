@@ -1,0 +1,16 @@
+/* Averis: existing blue palette and local system typography retained. */
+:root {
+  --wb-max: 1000px;
+  --wb-rail: 52px;
+  --wb-nav: 230px;
+  --wb-conversation: 800px;
+  --wb-gap: 24px;
+  --wb-radius: 10px;
+  --wb-overlay: oklch(24% .02 250 / .35);
+  --space-sm: 12px;
+  --space-md: 24px;
+  --space-lg: 32px;
+  --font-display: var(--font);
+  --font-body: var(--font);
+  --font-code: var(--mono);
+}

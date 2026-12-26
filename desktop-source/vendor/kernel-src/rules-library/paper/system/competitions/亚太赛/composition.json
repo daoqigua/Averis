@@ -1,0 +1,15 @@
+{
+  "id": "apmcm-2026",
+  "name": "亚太赛",
+  "desc": "2026 APMCM 亚太地区大学生数学建模竞赛官方英文论文模板与提交规范",
+  "main": "亚太赛",
+  "sections": [
+    { "key": "Introduction", "outputName": "1.Introduction" },
+    { "key": "The Description of the Problem", "outputName": "2.The Description of the Problem" },
+    { "key": "Models", "outputName": "3.Models" },
+    { "key": "Conclusions", "outputName": "4.Conclusions" },
+    { "key": "Future Work", "outputName": "5.Future Work" },
+    { "key": "References", "outputName": "References" },
+    { "key": "Appendix", "outputName": "Appendix" }
+  ]
+}

@@ -1,18 +1,23 @@
-Averis — AI Modeling & Research Studio
-Copyright (C) 2026 Averis authors
+Averis source licensing
 
-This repository is dual-licensed:
+Copyright (c) 2026 Averis core contributors
+The first-party source in desktop-source/ is licensed under the MIT License.
+See desktop-source/LICENSE for the complete text.
 
-1. Open-source client: the client UI and framework files listed in LICENSING.md
-   are licensed under the GNU Affero General Public License, version 3 only
-   (AGPL-3.0-only). See LICENSE for the full text.
+The existing repository contents remain licensed under AGPL-3.0-only. See the
+root LICENSE and client/LICENSE-AGPL-3.0 for the complete license text.
 
-2. Commercial license: for use in closed-source products, commercial
-   redistribution, or network services that cannot comply with AGPL-3.0,
-   a separate commercial license is required. Contact the author through the
-   repository issue tracker.
+Third-party software and assets
 
-The Averis kernel, the paper-generation rules/templates, model prompts and
-other files listed as excluded in LICENSING.md are NOT covered by the AGPL
-license and are not part of the open-source release. They are distributed
-only as part of the official packaged binary, subject to their own terms.
+The Source Han Serif font files in
+desktop-source/vendor/kernel-src/rules-library/paper/system/fonts/ are
+licensed under the SIL Open Font License, version 1.1. See
+desktop-source/THIRD-PARTY-LICENSES/Source-Han-Serif-LICENSE.txt.
+
+The Anime.js web-animation build in desktop-source/vendor/ retains its
+upstream MIT copyright and license in anime.LICENSE.md.
+
+Provider icons and product marks in desktop-source/vendor/kernel-src/assets/
+remain subject to their respective owners' trademark and asset terms.
+Third-party npm packages are installed from the lockfile and keep the
+licenses published by their respective authors.

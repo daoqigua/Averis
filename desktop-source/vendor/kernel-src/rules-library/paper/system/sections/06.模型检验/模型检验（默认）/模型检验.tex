@@ -1,0 +1,68 @@
+
+% ════════════════════════════════════════════
+% 模型检验（6.模型检验.tex）—— 写作提示词见本文件末尾【本章节写作提示词】。
+% ════════════════════════════════════════════
+\section{模型检验}
+
+本模型最可能出错的地方是【参数标定/外推/离散化】。下面分别用【方法】检查，判据是【…】。
+
+\subsection{误差分析}
+
+% 指标按任务类型取（回归：R²/RMSE；分类：accuracy/F1；优化：可行性/目标稳定性），不硬套四行
+\begin{longtable}{>{\centering\arraybackslash}p{0.14\textwidth}>{\centering\arraybackslash}p{0.20\textwidth}>{\centering\arraybackslash}p{0.20\textwidth}>{\raggedright\arraybackslash}p{0.34\textwidth}}
+  \caption{模型误差分析结果}
+  \label{tab:error} \\
+  \toprule
+  指标 & 训练集 & 测试集 & 说明 \\
+  \midrule
+  \endfirsthead
+  \caption{模型误差分析结果（续）} \\
+  \toprule
+  指标 & 训练集 & 测试集 & 说明 \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  $R^2$ & ... & ... & 决定系数 \\
+  RMSE & ... & ... & 均方根误差 \\
+  MAE & ... & ... & 平均绝对误差 \\
+  MAPE(\%) & ... & ... & 平均绝对百分比误差 \\
+\end{longtable}
+
+如表\ref{tab:error}所示，...
+
+\subsection{灵敏度分析}
+
+\begin{longtable}{>{\centering\arraybackslash}p{0.30\textwidth}>{\centering\arraybackslash}p{0.30\textwidth}>{\raggedright\arraybackslash}p{0.32\textwidth}}
+  \caption{灵敏度分析结果}
+  \label{tab:sensitivity} \\
+  \toprule
+  参数变化 & 输出变化 & 灵敏度评估 \\
+  \midrule
+  \endfirsthead
+  \caption{灵敏度分析结果（续）} \\
+  \toprule
+  参数变化 & 输出变化 & 灵敏度评估 \\
+  \midrule
+  \endhead
+  \bottomrule
+  \endfoot
+  ... & ... & ... \\
+\end{longtable}
+
+如表\ref{tab:sensitivity}所示，...
+
+
+% ┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈
+% 【本章节写作提示词】
+% ════════════════════════════════════════════
+% 【结构】开头段文字引入 → 二级标题区分不同检验类型 → 文字解释检验必要性 → 表/图列出检验结果【表优先】→ 对检验结果分析。
+% 【开头段】从具体风险写起（哪个环节可能出错、错多少会改变结论），禁止「为验证本文构建的模型的有效性和稳健性，进行以下检验」套句。
+% 【二级标题】用 \subsection 区分不同检验类型（至少：误差分析、灵敏度分析；其他检验按题目需要追加）。
+% 【结果展示】用表或图列出检验结果，表格优先；表和图必须被引用，如「如表\ref{tab:xxx}所示」「如图\ref{fig:xxx}所示」。
+% 【检验选择】按模型类型选真实做过的检验（拟合→残差/交叉验证；优化→可行性/不同初值一致性；机理→量纲/极限情形/守恒；评价→权重敏感性/排序稳定性）；没做的不写或标「可进一步开展」，不得写成已完成。
+% 【误差分析】指标按任务类型取（回归 R²/RMSE；分类 accuracy/F1；优化 可行性/目标稳定性），表头随指标调整，不硬套四个指标；只写实际做过的验证方式。
+% 【灵敏度分析】写清扰动对象、范围（±%）、输出变化量与结论是否翻转；至少一个参数。
+% 【交叉复核】至少一项「第二种实现/粗网格/极端情景」核对（真实执行过才写）。
+% 【表格】同 longtable + 定宽列规范（列宽总和=1.04-0.04*N），caption 前 label 后紧跟 \\。
+% ════════════════════════════════════════════

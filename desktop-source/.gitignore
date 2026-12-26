@@ -1,0 +1,11 @@
+node_modules/
+vendor/electron/
+vendor/node_modules/
+vendor/rcedit-x64.exe
+dist/
+Averis-app/
+*.log
+__pycache__/
+*.py[cod]
+.env
+.env.*

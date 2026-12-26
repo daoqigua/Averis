@@ -1,0 +1,33 @@
+% APMCM 2026 official wrapper adapted for Averis assembly.
+% The official class keeps the summary on page 1, contents on page 2,
+% and the anonymous team/page header on the main matter.
+\documentclass{apmcmthesis}
+\usepackage{url}
+\usepackage{graphicx}
+
+% These values are injected by Averis from the task team settings.
+\tihao{}
+\baominghao{}
+% Averis also clears legacy group metadata; APMCM does not display it.
+\providecommand{\group}[1]{}
+
+\begin{document}
+\pagestyle{frontmatterstyle}
+
+\begin{abstract}
+Write the final English summary here. Keep it to the summary page and state the
+problem setting, data, modelling route, quantitative findings, validation evidence,
+and limitations. Do not include school, advisor, or member identities.
+\keywords{keyword 1\quad keyword 2\quad keyword 3\quad keyword 4}
+\end{abstract}
+
+\newpage
+\tableofcontents
+
+\newpage
+\pagestyle{mainmatterstyle}
+\setcounter{page}{1}
+
+% __SECTIONS__
+
+\end{document}

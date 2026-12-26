@@ -1,0 +1,12 @@
+{
+  "id": "market-survey-undergraduate",
+  "name": "正大杯",
+  "main": "正大杯",
+  "sections": [
+    { "key": "研究背景与问题", "outputName": "1.研究背景与问题" },
+    { "key": "调查设计与实施", "outputName": "2.调查设计与实施" },
+    { "key": "数据质量与分析", "outputName": "3.数据质量与分析" },
+    { "key": "发现与建议", "outputName": "4.发现与建议" },
+    { "key": "参考文献", "outputName": "参考文献" }
+  ]
+}

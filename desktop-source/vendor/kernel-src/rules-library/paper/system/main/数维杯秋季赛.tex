@@ -1,0 +1,52 @@
+% !TeX encoding = utf-8
+% !TeX program = pdflatex
+% 官方 2026 数维杯秋季赛 LaTeX 类文件由 latex-support/数维杯秋季赛 注入，pdflatex/xelatex 均可编译。
+\documentclass{swmcmthesis}
+
+\usepackage{tikz}
+\makeatletter
+\AddToHook{shipout/after}{\xdef\parseLastShippedPage{\thepage}}
+\AddToHook{enddocument/afterlastpage}{%
+  \immediate\write\@auxout{\string\newlabel{LastPage}{{}{\parseLastShippedPage}{}{}{}}}%
+}
+\makeatother
+
+% 论文题目必须用英文概括实际模型与对象；不得留占位符。
+\title{Paper Title Describing the Model and Research Object}
+
+% 报名号、选题、年份必须由题面或报名信息核对后填写，不得编造。
+\baominghao{SWBMCM2600001}
+\zubie{ABCD}
+\date{2026}
+
+% 首页摘要写作约束：开篇 1 段写研究对象、数据条件与总体路线；按实际问数逐问各 1 段，写清输入口径、
+% 关键建模决策及理由、核心方法、带单位和基准的定量结果、验证或边界；结尾 1 段写贡献与适用条件。
+% 禁止中文、公式、空泛评价、方法名堆砌、无证据“最优/可靠/优越”、编造数值和任何身份信息。
+\abstract{Replace this text with the final English summary. It must state the research object, data conditions and overall route; then give one evidence-driven paragraph per question with input scope, modelling decisions and reasons, core methods, quantitative results with units and baselines, validation or boundaries; finish with conditional contributions. Do not include the name of your school, advisor, or team members.}
+
+% 4~6 个英文关键词，逗号分隔，和摘要实际内容一致。
+\keywords{keyword1, keyword2, keyword3, keyword4}
+
+\begin{document}
+
+% 官方首页：题目、摘要、关键词、选题与报名号均在第一页。
+% 全文必须使用可读的 12 pt Times New Roman；段落间距可调整，页面尺寸不大于 A4。
+\hypersetup{pageanchor=false}
+\maketitle
+
+% 目录页无页眉、页脚或 Page X of Y，但保留目录条目右侧的正文页码。
+\pagestyle{empty}
+\setcounter{tocdepth}{2}
+\tableofcontents
+\clearpage
+\pagestyle{fancy}
+
+% 保留官方类文件的页眉和上面的 LastPage 回写，不添加其他 LaTeX 类的封面命令。
+% 本地连续编译至少两次；最后一遍检查 PDF 中目录无页眉、正文 Page X of Y 无 ??，检查日志无未解析引用。
+% 正文页码从 1 开始；摘要首页、目录页和正文正文合计必须控制在 25 页以内，附录页数不限。
+\setcounter{page}{1}
+\hypersetup{pageanchor=true}
+
+% __SECTIONS__
+
+\end{document}

@@ -1,0 +1,23 @@
+{
+  "name": "parse",
+  "productName": "Parse",
+  "version": "3.0.0",
+  "description": "数模论文 AI 工作台",
+  "author": "本地构建",
+  "main": "main.js",
+  "edition": "offline-local-test",
+  "remoteAuth": false,
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.191",
+    "@anthropic-ai/claude-code": "^2.1.191",
+    "@anthropic-ai/sdk": "^0.106.0",
+    "@jtabet/anthropic-openai-bridge": "^0.3.0",
+    "@tanstack/react-virtual": "^3.14.11",
+    "archiver": "^5.3.2",
+    "better-sqlite3": "^12.11.1",
+    "sharp": "^0.35.3",
+    "ws": "^8.21.3",
+    "xlsx": "^0.18.5",
+    "yauzl": "^2.10.0"
+  }
+}

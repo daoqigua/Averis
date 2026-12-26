@@ -1,0 +1,1344 @@
+{
+  "schemaVersion": "parse.builtin-manifest.2",
+  "version": "05d06196d968dc5a",
+  "files": {
+    "common/主引导.md": {
+      "size": 4790,
+      "hash": "a726f9a5c4c406410b2a1ce53880b3c7ecb00a4c15f5fa389d5e172c609e5f97",
+      "previousHashes": [
+        "4f37bc2628051d53bef07577c63fc5d5ecf4a452a441d65d3b07b0d7109d0306",
+        "c01f2880db4f269ede1b6e8b4c6c0282291771c9b424bfe54812ff7c8a3dc861"
+      ]
+    },
+    "common/数据/读数据规则.md": {
+      "size": 5537,
+      "hash": "264943909d9f90611aef9bb9d492447812f855119502ef6b8e031b909c5782a1",
+      "previousHashes": [
+        "d1f10f878c9001f350dfcf5708d3d24bfec5660b4c136a7850c64ca57e74688e"
+      ]
+    },
+    "common/题目/读题规则.md": {
+      "size": 5378,
+      "hash": "f7a5d898e0714e2c4c510fc0458208f458831d37eb438c428b515e856040f45a",
+      "previousHashes": [
+        "aba321c72330c5491266c38c92ab36ecf290895778a129baccb6e8dc4a594cc6"
+      ]
+    },
+    "descriptions/亚太赛.md": {
+      "size": 942,
+      "hash": "1f08afbfd41300e6fdb6f193e800160bcef2fbf7165666c660306bd331e9fd64"
+    },
+    "descriptions/数维杯秋季赛.md": {
+      "size": 5238,
+      "hash": "0f01fb355451a66adc145acf7382d717e092081078f47506758085699e7522cb",
+      "previousHashes": [
+        "48308e8a93970b2be2cda06812589e05539fc8fa626568715531e6afe954dcb9",
+        "b7a0a673134fb79f41105c12f5425d8d52f5837ddd1225fa3e055fcc49708c10",
+        "cbba21e9a06d0d6888ee8fffa672046f0578cc4f7c16faa1e44a81524136426b",
+        "dd6958dbe3c0fba6f2e7522b515376b73c2aa3559a56077badff94340ebcaac4"
+      ]
+    },
+    "descriptions/正大杯.md": {
+      "size": 1142,
+      "hash": "092504ed5f3f4c40469755cab1c21238d463441e8ebbc294c793650a4afa42fb"
+    },
+    "descriptions/高教社杯.md": {
+      "size": 2817,
+      "hash": "8d41568a9437ed8851023d94c80076a82fb091cbfe11fb5256942ff3013a7d0c"
+    },
+    "domain-packs/legacy-drying/rules.md": {
+      "size": 1888,
+      "hash": "91c67d833f71b248c5c0f9f117dc82f96ba6daf2b391b6a4bf8192ac0ec47c77"
+    },
+    "external/01-solving/数学建模AI协作规范.md": {
+      "size": 7692,
+      "hash": "abb1282f5383d0038354d53e9aaa5c509f0e71ee7018f9708b3d6ead204e9258"
+    },
+    "external/index.md": {
+      "size": 2156,
+      "hash": "fc06d1f5e4eca7b154579af0637dab776e3452522056bf28cd98756dd4d3cfc3"
+    },
+    "external/solve-intensity.md": {
+      "size": 2036,
+      "hash": "571d12563e485ab32b7d42aab47aa051afb5966fa6dd210bbd7f5f57c20a316f"
+    },
+    "paper/rules.md": {
+      "size": 10474,
+      "hash": "e434dd150ffb18a39c994dcc8a141c60c49b65df4b031fc1b08ba914d77f5d7d",
+      "previousHashes": [
+        "0fe45e3025a6b51635a60eb0aa7009b826407dca5ccef8f27fad262842b51095",
+        "3fe5d2c3ceaab4cbac5fcd17fc6b6c22691fb9ac40947d46acc25cd6d8457386",
+        "ebd83d85aa70fc078b3fe0f0b947ec3f7efdd463514c4f6fbe98e6f5ff52b0b1"
+      ]
+    },
+    "paper/system/cls/format.cls": {
+      "size": 27102,
+      "hash": "f41117964ea8041742d5247767d34c3b52a35b44628a7b0a4835d07fadf3c626"
+    },
+    "paper/system/competitions/亚太赛/composition.json": {
+      "size": 640,
+      "hash": "e57542b101aa10cac2a963af6ebacdb45f1ea2b2aa425b2d077294ecfd97265a"
+    },
+    "paper/system/competitions/亚太赛/rules.md": {
+      "size": 3004,
+      "hash": "4817b0664191b483fca4de1e397fae980c45e774d25482a567256e530a57c59d"
+    },
+    "paper/system/competitions/亚太赛/sections/1.Introduction.tex": {
+      "size": 318,
+      "hash": "5e16b718078d0205f67ea35a819ebb82cfa7805c876aad3883243a2ed2d1f98e"
+    },
+    "paper/system/competitions/亚太赛/sections/2.The Description of the Problem.tex": {
+      "size": 306,
+      "hash": "0b6be6b471c911d10e172f9bbbd7235ab590007e66b534b346fee20b423226ba"
+    },
+    "paper/system/competitions/亚太赛/sections/3.Models.tex": {
+      "size": 405,
+      "hash": "e89ae5fec59b26a90d0061fb493ae63fd751f04e267bf62c649cb62653047c09"
+    },
+    "paper/system/competitions/亚太赛/sections/4.Conclusions.tex": {
+      "size": 262,
+      "hash": "d2b7ec3f5ed0e58568912ebbb0a16c911c6a722c2b82e579550b1a33ae620be6"
+    },
+    "paper/system/competitions/亚太赛/sections/5.Future Work.tex": {
+      "size": 160,
+      "hash": "808612ae3a0edb41a51d8629696333c7d6895cbf2ce10a68038f9979a98aed4b"
+    },
+    "paper/system/competitions/亚太赛/sections/Appendix.tex": {
+      "size": 442,
+      "hash": "0bbccbf628e4f704990a48d060c100c4f75b41006e8103d05ba67e28bfccd073"
+    },
+    "paper/system/competitions/亚太赛/sections/References.tex": {
+      "size": 330,
+      "hash": "3e34b8b183aebbed0c5b4f61b6eb16c3a2b13104d4b4d5d84e993a05de9e3d33"
+    },
+    "paper/system/competitions/数维杯秋季赛/composition.json": {
+      "size": 1043,
+      "hash": "860ccd575f0f9c919eeb6d1a67579b26f3a0c91637f269fb60629a10729480b2",
+      "previousHashes": [
+        "291f68a82bdacea080b2e17920bbc07aaa441d669ed39b5b60628cc039779c8f"
+      ]
+    },
+    "paper/system/competitions/数维杯秋季赛/rules.md": {
+      "size": 3428,
+      "hash": "aa0337893f000ef51d4c4faa93d38fdafcfbac617e54640acb722efb062f6093",
+      "previousHashes": [
+        "00708be6edd13d032f2859864cc36a67cadc33777f717af96258f2bfac414ef0",
+        "ec850ae864ccc00b36bb374d1ebab4feb2d253c2f1f6da8b545d6a9d445a0a21"
+      ]
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/1.Introduction.tex": {
+      "size": 1394,
+      "hash": "7d8434a3da8491cb593b03f8431e83f5b8fa71e6382da92455356aea74efe568",
+      "previousHashes": [
+        "cb42c1f2f40cbe66eeac5824dbf3e30e01df77b94cc60e3713ee14b4bc449b33"
+      ]
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/2.Problem analysis.tex": {
+      "size": 1831,
+      "hash": "269f08b369a4d448b5828eba84e9229c6832ac87ca37a5b382ed60ae82116b5a",
+      "previousHashes": [
+        "45027ef3b81a2605fa83ee9af6442066db893d9ad2d188cfab890e4d1f8c26a3"
+      ]
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/3.2.Fundamental assumptions.tex": {
+      "size": 707,
+      "hash": "0c483b376e5b1eca11b936703604462f6a0ac8cc86b1d191e3fe6f49119dca31"
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/3.Symbol and Assumptions.tex": {
+      "size": 855,
+      "hash": "58b6746aebae7e74874ec807733a20c148a5875699e83235f998505b2e60eead"
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/4.Model.tex": {
+      "size": 1688,
+      "hash": "e79c197f3efc2f92590d03cca4ee9df1542df8069f4396df6bcea7d62233cbf5",
+      "previousHashes": [
+        "0935df232c5aa059cf95e8af0d2c28e27c8d2dbb84c946d0383e5540dc6b6f8a",
+        "25396372e37c52d154304a5cea42e4a79fdc17a357693211b55d3a577b0ba467"
+      ]
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/5.Test the Models.tex": {
+      "size": 1171,
+      "hash": "bc420c361d9d2a2dce23b75df8c7ac9082458fbed50ad19dc6f481c66ce0b7da",
+      "previousHashes": [
+        "1a04bb27265b4e68e3dbc58579cc0ad9c71867af283505528f7addbef181dca6"
+      ]
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/6.Sensitivity Analysis.tex": {
+      "size": 1010,
+      "hash": "9aa0ed17cec8e2fbe239ff0df4f18fb875f06f36cfa7f5a55b294af2283761fc"
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/7.Strengths and Weakness.tex": {
+      "size": 938,
+      "hash": "641c439f4c9905db95e428c1ce6397b8e16db99395acddd3156f289e34bf0bb2"
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/8.Conclusion.tex": {
+      "size": 823,
+      "hash": "c9da9047e1d7a17104653337ad9feaffee891cdf97cc5f4188f22d5a005cd1ab"
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/AI Declaration.tex": {
+      "size": 3204,
+      "hash": "64a425954c7675e8fa66448e48c50857f6350ee0ec06beeb25525c81f95bc1fa"
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/Appendix.tex": {
+      "size": 2034,
+      "hash": "1b2774b61b5a7162fde6ab6c17cb11975169414eee13f36b096b2d2fa8487953",
+      "previousHashes": [
+        "10fa1a9653fb0fd93eaf48c192e4a3786d3ac429422bcf5ca8fc5736a8baa7d3",
+        "1679cae7c4d6009edc2914fd82f271adba2c2f44f18eea7f43db0ec6ab0a1d37"
+      ]
+    },
+    "paper/system/competitions/数维杯秋季赛/sections/References.tex": {
+      "size": 1477,
+      "hash": "01a987fc35d187d221d8498c869c08929ce914ee746900543f6014ff73a9ea71",
+      "previousHashes": [
+        "32145d84aa21c4421328009c84cd5c5272151745ddb027c55cca5149bd6f5487",
+        "fed612a401e94c3323bed5f133069f6ff9d602fcbee0466d89d28a0f388ba6cb"
+      ]
+    },
+    "paper/system/competitions/正大杯/composition.json": {
+      "size": 481,
+      "hash": "bf565020ed350fa02d0469fbbaf6d609611bcc64b8a4bb425c30df11ced24d23"
+    },
+    "paper/system/competitions/正大杯/rules.md": {
+      "size": 3881,
+      "hash": "69a4d7a705ea16cfbe8179386b63114206050206ac75e235a2c1ca6f16b852aa",
+      "previousHashes": [
+        "6df0f42c3db3fd3e0ab25c2847e276b21038d0d3ae6880b3523451293b12b7c7"
+      ]
+    },
+    "paper/system/competitions/正大杯/sections/1.研究背景与问题.tex": {
+      "size": 128,
+      "hash": "84ea6aa4db55b71d4056a501b8c3d3201df9f59611f84a8f45ed497e7696ba41"
+    },
+    "paper/system/competitions/正大杯/sections/2.调查设计与实施.tex": {
+      "size": 140,
+      "hash": "89ef120b5a8185fbe433d6acb2a80c5ca33078256475d4a6c43d372447b134e7"
+    },
+    "paper/system/competitions/正大杯/sections/3.数据质量与分析.tex": {
+      "size": 137,
+      "hash": "3421360ff5208a61563eec024b7776b8085695f3644871f65f0df96d106ed77a"
+    },
+    "paper/system/competitions/正大杯/sections/4.发现与建议.tex": {
+      "size": 107,
+      "hash": "7039a5cfcd7c6d9ce42c9def7e3e897cb235dc36a451e978102d3aea537fea76"
+    },
+    "paper/system/competitions/正大杯/sections/参考文献.tex": {
+      "size": 162,
+      "hash": "3d7f269ca87157d1c4b0e81384514170a506ce66aef4c6ec3278ae6c965b3208"
+    },
+    "paper/system/default.template.json": {
+      "size": 1657,
+      "hash": "c43acd628af5a0b46937a854886f6de4bd21c36d3bcd709779332af12cfa01cb"
+    },
+    "paper/system/fonts/SourceHanSerifCN-Bold.otf": {
+      "size": 11772444,
+      "hash": "90118f6c20e798e12ea9e5b476ce920de94de2f505fc83fe641989d32da38a65"
+    },
+    "paper/system/fonts/SourceHanSerifCN-Regular.otf": {
+      "size": 11257480,
+      "hash": "1ddaf8183212f81e5b9a5b8c87a24aab8b7d2ff8f05eb3f6eaab341a7a285e58"
+    },
+    "paper/system/latex-support/亚太赛/2026 APMCM Control Sheet.docx": {
+      "size": 13219,
+      "hash": "4481243991499fba7a41b906f1bcb0ae15f872231c3ec9a38e43abdd2de887a4"
+    },
+    "paper/system/latex-support/亚太赛/2026 APMCM Summary Sheet.docx": {
+      "size": 19341,
+      "hash": "ea025a124a2c366da26c91ed94f20ec393145297b623300d134ad649a5d3a1b4"
+    },
+    "paper/system/latex-support/亚太赛/ControlSheet.tex": {
+      "size": 949,
+      "hash": "4ee85a304372f31f2b1a1effbcedcc0ce4ba57100069190c75655c81d104d89c"
+    },
+    "paper/system/latex-support/亚太赛/README.md": {
+      "size": 498,
+      "hash": "a988b6c838b9de718dbd54a532e089a32bbc4d33a4f729dd9b81c38d75a0c9fb"
+    },
+    "paper/system/latex-support/亚太赛/apmcmthesis.cfg": {
+      "size": 3135,
+      "hash": "5977897c04bcdcf0e34dbd7958ddbf636cd9d2413f2250a126e8b0bbd5fc882a"
+    },
+    "paper/system/latex-support/亚太赛/apmcmthesis.cls": {
+      "size": 13415,
+      "hash": "22bb5c34ee56760d2cd6af3286083e05084ea5bddf78160d8e7a4ef9b7220f26"
+    },
+    "paper/system/latex-support/数维杯秋季赛/README.md": {
+      "size": 746,
+      "hash": "58747d7098079e289187af33fb79bacd3e592eea60d3bf78b280254468885950",
+      "previousHashes": [
+        "14a5659ed64b636a1c721df638126d15a9c910c5f5bcafacc894bda7e5f64bf5",
+        "4374dcbad00010488bc9905d27980a38c31528be4a214b2456a21e228a8fb89a"
+      ]
+    },
+    "paper/system/latex-support/数维杯秋季赛/cat.pdf": {
+      "size": 1479,
+      "hash": "3d7400e3afb59649fc9cad9d84f5327032d8b5fa49053b55c26a79417d79c692"
+    },
+    "paper/system/latex-support/数维杯秋季赛/gongzhonghao-n.jpg": {
+      "size": 9103,
+      "hash": "b92abeef83020c3d8e908306cd9a3b816f82436431e785b1efb9f4277c7e5472"
+    },
+    "paper/system/latex-support/数维杯秋季赛/swmcmthesis.cfg": {
+      "size": 3567,
+      "hash": "4cfe8b505c776ed875d432e1a3ea6c5afcedbdf547e8446833b1fe21d4b782e2"
+    },
+    "paper/system/latex-support/数维杯秋季赛/swmcmthesis.cls": {
+      "size": 17114,
+      "hash": "5dd4fee4fe95544e6cfb3f53799294db193f22128168fe05ff5fcc83b368552a",
+      "previousHashes": [
+        "93f7a2e799d139739c628ac7b60bb01674ddb2f81d372d2c91aa64a0f91c278c",
+        "d467952726599ec2396af517534d0aaa342d196e420e5d03ed73c02502860e81"
+      ]
+    },
+    "paper/system/latex-support/正大杯/市调交接.md": {
+      "size": 414,
+      "hash": "635d7adc546489b9f74d4aef966a4231c084541c1a4f7f61fb9d13d57c8b7bd3"
+    },
+    "paper/system/latex-support/正大杯/附录.tex": {
+      "size": 639,
+      "hash": "6362ab1b4e613f1d92c2307287cb4e3e7743ce4f775e459d24edc19bc84ecd75"
+    },
+    "paper/system/main/亚太赛.tex": {
+      "size": 944,
+      "hash": "e74ef8e77339e188b68d93e4623dbb03d70575fad62feb99cf9ec281eab438bf"
+    },
+    "paper/system/main/数维杯秋季赛.tex": {
+      "size": 2597,
+      "hash": "efbd1e1b3370abd481d449485417271ab7350cc8809dc581092d11abbbcf8c43",
+      "previousHashes": [
+        "1936c9e0d5a709cd0b2663db36d636459790fda014b67542ebc43187038594f9",
+        "21e670d8ea09165ebec3e4ba4098cfa5a2cc6cf1905fa56f0243b6dc1b856654",
+        "9a41a254ef9b41c59d944b5d63d5bb448829d5e30baad4639aa43bc477d99aeb"
+      ]
+    },
+    "paper/system/main/正大杯.tex": {
+      "size": 767,
+      "hash": "a92880835937cae4e57f6e826520a593c51dac69950b0cee4f35f6791983df08"
+    },
+    "paper/system/main/高教社杯.tex": {
+      "size": 705,
+      "hash": "3f9f1b44289d0f15d2c875d4fd656937b85db54e4e51fc57a82c1bd2024666e3",
+      "previousHashes": [
+        "0f907d1c67df1cc6cc4e1fd8bf2ea72e26d2945938b6789d24605f3816d108ff"
+      ]
+    },
+    "paper/system/sections/00.摘要/摘要(默认)/摘要.tex": {
+      "size": 6992,
+      "hash": "559175fe744c8213c62eabffba539c86741a2e94c9e78c3fbde3e301045f756a",
+      "previousHashes": [
+        "abdfa3384075cef6d2c6dbd044adcef0c341c6bc92f8752308527321bc479963"
+      ]
+    },
+    "paper/system/sections/01.问题重述/问题重述（默认）/问题重述.tex": {
+      "size": 2595,
+      "hash": "f6af589c6ce9c4ef0644f30cea440f06b8bb6f05f6a23dabb3aec8a3e3280486",
+      "previousHashes": [
+        "a2b0496608ad52e4fb34c88eeadfc81f2df9ee6b300d2763a7eee9c3e07cf91a"
+      ]
+    },
+    "paper/system/sections/02.问题分析/问题分析（默认）/问题分析.tex": {
+      "size": 7314,
+      "hash": "14b312f33ef7b8f93260f0d1edabf24b8b058ecd53db70a88089b2e9fa81ccee",
+      "previousHashes": [
+        "c2f40626e30753d9661970147212ab9fd2c607f91d801e0471cde413d55f6e0a"
+      ]
+    },
+    "paper/system/sections/03.模型假设/模型假设（默认）/模型假设.tex": {
+      "size": 2100,
+      "hash": "4be3de9f73465266e33395031fdcb9628597767d025eb8557dc273ea74b93ca1",
+      "previousHashes": [
+        "dca229b91959927c6a6841574b607724fd89fb02f2f34991c2dbfb84cf9f377c"
+      ]
+    },
+    "paper/system/sections/04.符号说明/符号说明（默认）/符号说明.tex": {
+      "size": 2739,
+      "hash": "8a515fcfda6f360bb858867a69b30b4cff8e065d206fae03809ffa0d6004d942",
+      "previousHashes": [
+        "e48f865ea97e8173507c71cb69cbdbab0484c1d8f395b606d96c70eef0a93a6f"
+      ]
+    },
+    "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/subs/问题#（默认）/subs/数据预处理（默认）/数据预处理.tex": {
+      "size": 4714,
+      "hash": "2264ce7d306aad93168228a9565eff9ebaa15e8349ddff6262339910ace9ee4b",
+      "previousHashes": [
+        "4b83c8a3c3eafb5514a99c960aadf1a78f7fc47ceca9ff95bd34530425cdc036",
+        "87df85d643fe6ceed2e63825f8d7aa8de845ebb2c57dd3b7c3b94acfe15108cb"
+      ]
+    },
+    "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/subs/问题#（默认）/subs/模型建立（默认）/模型建立.tex": {
+      "size": 5156,
+      "hash": "c1f139317b906bead1365e22c69b52ef065b5723441385afec00b565463fdae8",
+      "previousHashes": [
+        "33942dc48acce3abce4da37f81085179e169bb07a07b71b37be5c2eca93aaf2f"
+      ]
+    },
+    "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/subs/问题#（默认）/subs/模型求解（默认）/模型求解.tex": {
+      "size": 2972,
+      "hash": "410eed64fe80ab1a94bbe2717eecae6fd9b657bd98af0b8fb02761bb50b05f8b",
+      "previousHashes": [
+        "2b96d8f47c7c9fbabdf17a7b8e035dcc571de275d311f6d1219630f4ed3eff81",
+        "99d59a44f7d90dae772a5057f6b20c14a9a13877683c2c8508f4692fc2e50529",
+        "acf30cad76e00cf58ac0e49cd87848f6a3e77ff205a72cfe1c9d06c39992f624"
+      ]
+    },
+    "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/subs/问题#（默认）/subs/结果分析（默认）/结果分析.tex": {
+      "size": 4395,
+      "hash": "eda20f1e10bff0f04911274b85971893e91101694356dd7a9cf39091f4d88c5a",
+      "previousHashes": [
+        "3ee132ff7a9bed944a7df9a5e54af5da7ff8c4cc539cb9dc133dc30449cdd35c",
+        "924cd9ff986cae18123d2ecc5962ab479df823d73d3493caa8f08defc166161d",
+        "bf2a7f00208bb745cabd6c00419aa7c9c752ea6577598e4ab9ff45097f4b9af0"
+      ]
+    },
+    "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/subs/问题#（默认）/问题一.tex": {
+      "size": 1757,
+      "hash": "171c2f4761fe60cb8eb8d02bd21b48e95eadd8fe9d98d300d2ea967883fccd5a",
+      "previousHashes": [
+        "1896cddde256b7637d3ba1e50b270625f8b31d12e9cb91e23aa46fb9c602bf28"
+      ]
+    },
+    "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/模型建立求解.tex": {
+      "size": 2031,
+      "hash": "c9abb55faa90f4f407529b6e6601bf9361d32ded01f3581e696fb05404b219f0",
+      "previousHashes": [
+        "a09bb34778c8572cbacbdc7374be93f5a910d222a8bc09df6ef656e6a67416b6"
+      ]
+    },
+    "paper/system/sections/06.模型检验/模型检验（默认）/模型检验.tex": {
+      "size": 3941,
+      "hash": "6b9c8af0ac8ad963d207a17af0b8d23e7818dc1eae5b098b8a66dd1ac51484a7",
+      "previousHashes": [
+        "d61c7921177a117d98fd1c1db8910616d01e2a07ab808c60546293b77c6e41b0"
+      ]
+    },
+    "paper/system/sections/07.模型优缺点评价/模型优缺点评价（默认）/模型优缺点评价.tex": {
+      "size": 2614,
+      "hash": "de9741b6d7d6109a3ec2bfa7501b41ce247d25b335aa5ba8ff1c36966af86235",
+      "previousHashes": [
+        "81d0375944a61609ca9a38bbc2cbfb5eb40493dd122599e8dedf0bafa47d8e22"
+      ]
+    },
+    "paper/system/sections/08.参考文献/参考文献（默认）/参考文献.tex": {
+      "size": 1793,
+      "hash": "d2eecde3b92efe7033f582e4ebcecfe145b267b6bb39a06c0149e180141bce7f",
+      "previousHashes": [
+        "7cd0d7e640191d0bdab34e5b69acfb791cff4ebf7384b94db19e30bf7d6ca68b"
+      ]
+    },
+    "paper/system/sections/09.附录/附录（默认）/附录.tex": {
+      "size": 2177,
+      "hash": "c67b9883d08152c8b1372b65d543be61893ad6e57b14ca908dd55597823cc07a",
+      "previousHashes": [
+        "b181aee4162e69303788eb1715fc36965d3825e82b2635081a53953c5fb4afd0"
+      ]
+    },
+    "solve/_fonts_ready": {
+      "size": 0,
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "solve/parse内置/0-执行自检.md": {
+      "size": 3527,
+      "hash": "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca",
+      "previousHashes": [
+        "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e"
+      ]
+    },
+    "solve/parse内置/_common.py": {
+      "size": 14233,
+      "hash": "60f0ff4a23f27cd65724901b3d36281315c39fe7dd4942aa54954a793173a3ac"
+    },
+    "solve/parse内置/modules/1-约束规则.md": {
+      "size": 5529,
+      "hash": "b4e759ab50c54ddaa46d791bb1809ff03809a730e38ad1d22800eb73b5ed7921",
+      "previousHashes": [
+        "09299060190d1ab70d42e898cf5de61746de314b14ec57a52fa1ee927b3ab4ef",
+        "8d0fd44b3b40c0209b89d2b26af51dbef259d62d3c77fd549d644f6e636587de",
+        "d31499c79022bf3aab802d43f6349de4ef337603dd558731ae63a7818585af09"
+      ]
+    },
+    "solve/parse内置/modules/2-代码模板.md": {
+      "size": 3695,
+      "hash": "4ad440311d37a7942fc3c1202fc6d32d7377ce3359f431ae3032f336270ff6e4",
+      "previousHashes": [
+        "b8ff2402ab6e4b07a6d71ea48d68a2dc88a2b5428de2aac77420ea0bb9410ff8"
+      ]
+    },
+    "solve/parse内置/modules/3-绘图方法.md": {
+      "size": 20656,
+      "hash": "ca3b746a9a925952fd9cbf389bbcb935911e62d3416c4edf7d2e0d572e3799a1",
+      "previousHashes": [
+        "be38cabadeb940e79deb383ec73db6e04c3b98159471542779ea8fd0532b37ea",
+        "cca1b4c79bdf9d80771348ceb3802906b46788d79f81ac693f667114bb3cb52c"
+      ]
+    },
+    "solve/parse内置/modules/4-求解计划.md": {
+      "size": 7249,
+      "hash": "c66068a1c514ec23b72c2639087535125c5fecd3075c418edf885293276b82ec",
+      "previousHashes": [
+        "c1b479a288579295a34f78d7a1f68746afcbec57e7603d02c8146d4b5fe1823b"
+      ]
+    },
+    "solve/parse内置/求解规范.md": {
+      "size": 1242,
+      "hash": "d4b51ef54cb114c0c8beaca9f87bde5daf5f36da7d468126fcc2fe36a460c4f6",
+      "previousHashes": [
+        "2bc4069eff0634cb2878eff235f9f1d848ac676f5f23a2f7d7ee0a94720ad713",
+        "a36ace6547c0cc80d47ce84a9fe1ad43d5abace8e51cb9e883c53294401d20d4"
+      ]
+    },
+    "solve/parse内置/求解计划模板.md": {
+      "size": 3796,
+      "hash": "22a0365709d97e13cdf44c1dfc298ead86c025aab8069d89b8fd6cbf016b7f7b"
+    },
+    "solve/parse绘图专精/0-执行自检.md": {
+      "size": 3527,
+      "hash": "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca",
+      "previousHashes": [
+        "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e"
+      ]
+    },
+    "solve/parse绘图专精/_common.py": {
+      "size": 14949,
+      "hash": "b70b22743261008a042249df9cc3c35cdeec81f4bf6fdaccba73694cf319a417"
+    },
+    "solve/parse绘图专精/modules/1-约束规则.md": {
+      "size": 4356,
+      "hash": "b98796f2fdc669f0e0a65250183dda6d7bbc1f7998207d93eb9f016cb5dcd7c3",
+      "previousHashes": [
+        "60c0f798d211c479303c607c72a3eca0d51d6ce9285e55cf30e7ca2af134e0fc"
+      ]
+    },
+    "solve/parse绘图专精/modules/2-代码模板.md": {
+      "size": 4983,
+      "hash": "c3166acad1caa2070fb154212975c91766e491d13e413cf2221bc72215e7f500"
+    },
+    "solve/parse绘图专精/modules/3-绘图方法.md": {
+      "size": 11800,
+      "hash": "643070aa602f8346c044ef0fc90a810ad643da8aa0bb3dd121166f85a60905eb",
+      "previousHashes": [
+        "4ede12da8e77f25428745bf731e21dc5b0e1603f47f0baeb98dc57c5bf464a3c",
+        "dfdd8f1e7e9d9d51944496ffa9aab14e1982a40996926ab5f2a79f97ead1d8e2"
+      ]
+    },
+    "solve/parse绘图专精/modules/4-求解计划.md": {
+      "size": 6026,
+      "hash": "ec37a9137d9b740e5ca9beb049d1e0764d4a25f172a614ddb900bb75511fdc7b",
+      "previousHashes": [
+        "793fb8e1320a7dcef6c3545463feff57253108a9c8743b7bfdc467eb919cf2fc"
+      ]
+    },
+    "solve/parse绘图专精/求解规范.md": {
+      "size": 542,
+      "hash": "4e590c9741361b595ce921a942031f394d75c4e03129834a62e399122fac6577"
+    },
+    "solve/parse绘图专精/求解计划模板.md": {
+      "size": 2743,
+      "hash": "7ce1f1927981764aeef4a875c8cdf5bd27c27cdd5f24d533b6e19985120968f0"
+    },
+    "solve/parse绘图专精/绘图外挂规则/docs/package_name_mapping.yaml": {
+      "size": 511,
+      "hash": "9f513ab97fb69fa3b9d7f1d6d9d03cfa90bc16e1eeab84540d55586852a43a89"
+    },
+    "solve/parse绘图专精/绘图外挂规则/docs/requirement_vocabulary.yaml": {
+      "size": 12266,
+      "hash": "1b0f28f01bdc0c7853f6beef8c0624668d8c4828a8c3ada4b24775fa5ce59c1b"
+    },
+    "solve/parse绘图专精/绘图外挂规则/docs/template_catalog.yaml": {
+      "size": 78140,
+      "hash": "4c09d0ab2aece35a9fec50a202525995e6864985cb7fb3eca2254759bcb52f12"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_001/assets/preview.png": {
+      "size": 469785,
+      "hash": "700dd971f614bfafb553e6bb8b0a63d9b87eec7caa37a32fc37ccd435618d25a"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_001/主成分分析（PCA）与相关性热图的组合图.py": {
+      "size": 21849,
+      "hash": "5fcf1c9afbcd88898bf27af63c0c3c75d5d4bd21866d2d24ea883ceff3a56d20"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_002/Spearman层次聚类相关性热图.py": {
+      "size": 12378,
+      "hash": "ce11c05dcd92d1393d8ef9a0d08900451472abe9161e50648020b971578eec97"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_002/assets/preview.png": {
+      "size": 614448,
+      "hash": "9fcc0aa9217abbdc27f485f55b662326923222311e192f76959d3ecd83aec3ac"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_003/PCoA分析图.py": {
+      "size": 16236,
+      "hash": "74bd63a1b74ffa46287c69e39016d360ca0cf02c6ca7bc65df1e50140c498899"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_003/assets/preview.png": {
+      "size": 411901,
+      "hash": "96e06d06ea6f2ad8f06489f3e7b1d6cfeffcf521e3d01ccc06d6e12b7949e84d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_004/RDA冗余分析.py": {
+      "size": 18756,
+      "hash": "dcbc41a422f2a1e90a421d0dc03acbb49f94eb938a5397da261fa4227df694a9"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/01_CLU_clustering_reduction/01_CLU_004/assets/preview.png": {
+      "size": 296601,
+      "hash": "730d7ac422015459c58d47d3798cfc5db6bd06821b2c82946ce4ba503ae89668"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_001/assets/preview.png": {
+      "size": 696950,
+      "hash": "6468ed276eb78a21a29d8233b0daf489e126fb6831b77b62ade011729ba73c10"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_001/环状条形图.py": {
+      "size": 16615,
+      "hash": "6926613ab8d0b14ae51504465c734745fc2fb4f4f6a4d19041f91f669e6dcf13"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_002/assets/preview.png": {
+      "size": 767446,
+      "hash": "580efd907d4a5a49aa0fc588c0c3b8dda5198e3e755004597b9be719f40cd0be"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_002/三元图.py": {
+      "size": 13914,
+      "hash": "89f590edb064d0a6d0b90edbb5ae769aeedf0f40cba2b4705f73264bfc580728"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_003/assets/preview.png": {
+      "size": 176614,
+      "hash": "3f3d72fae2a3ac470d15229926b6d2ff6502c4e0395683bfddd602b004850d0e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_003/相关性分析堆叠条形图.py": {
+      "size": 15455,
+      "hash": "8c96fa012d70282335b608ab4fd97ae964de3e81fc7a54498f1898a7f9df7c23"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_004/assets/preview.png": {
+      "size": 187448,
+      "hash": "0528f7c23980455c1334960dfe4820f2d139d78c7af30f1485e0f4ed770c3ece"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_004/流动趋势百分比堆叠图.py": {
+      "size": 14107,
+      "hash": "f8c1b3fc54072abebdd9ebded9094b84118efc61c0c21dba1224bd882488bd23"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_005/assets/preview.png": {
+      "size": 648153,
+      "hash": "b86dd8b852dfe31a340390bd5fa0030a17a0fcf140d86ddc406f2e5c692cf0f6"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_005/渐变单因子条形图.py": {
+      "size": 22234,
+      "hash": "c0a678d6d652377449f9ebb2a246a65f2c1a273150f95793c7fb23031b549697"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_006/assets/preview.png": {
+      "size": 200857,
+      "hash": "1dc264542a2a2bca513e0e725fbd75120bf49da0d6885d98117129ff726a6a17"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_006/横轴百分比堆叠图.py": {
+      "size": 10762,
+      "hash": "2255bf80e99b8fd14eab5f8aeeeb662a583f36cd7718bc0c5ffcb4c65b0aba7d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_007/assets/preview.png": {
+      "size": 554577,
+      "hash": "10882262501a3a6226ba3ebb5f64d0cce7529b407826a947365d88e376b380e2"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_007/多组环形图.py": {
+      "size": 10204,
+      "hash": "34f39afac45d5d3353160bc6ae2914dab0af7669ee671078c579ff9312ba4182"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_008/assets/preview.png": {
+      "size": 783351,
+      "hash": "6f4a959ce3eebd1b7fdcd71fad3cfce094c6ebefabb86cc71fab237f5e04d051"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_008/多指标雷达对比图.py": {
+      "size": 21689,
+      "hash": "c281ae5d7a245740dc5771bca06c3abdb7f5f59c9580fe54bd3df6f8d38f9b48"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_009/assets/preview.png": {
+      "size": 468828,
+      "hash": "ca4902fc5577be8357c3cab1d305eeaa27ae7201825807c1446849d989ac3f59"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_009/自由组合南丁格尔玫瑰图.py": {
+      "size": 13152,
+      "hash": "b15978812113d7f345edf97a848130d1b84f9930adc42055162d3690491745d3"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_010/assets/preview.png": {
+      "size": 2720941,
+      "hash": "85b9ff2b39ac73bc27b780a70503dbebded1bc8e6c9bf6cd1327fc4e6560422d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_010/百分比堆叠、内嵌饼图与箱线图报告.py": {
+      "size": 20126,
+      "hash": "326fe77ae8ca88715e1ebe309683c98b9794fea500965631762e24a1f4aa6045"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_011/assets/preview.png": {
+      "size": 711558,
+      "hash": "1cd321263c47496d6ca05c5e22eda2fbd4c13b4f2b90c55514c8466f064714f4"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_011/径向堆叠图.py": {
+      "size": 18239,
+      "hash": "843a9caba6b9dd394c99de67cc86b3a453c5ab84ee40168f723560a68de52713"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_012/SHAP组合分析图.py": {
+      "size": 28347,
+      "hash": "99f7368fc81728659e1dd65350bc3da1a5f0665ccb516f329111d90fb6d151b1"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_012/assets/preview.png": {
+      "size": 2336090,
+      "hash": "50de47176b304d1bf9ea227388970cfb4d12ff7d0173aee0829af47953bda318"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_013/3D条带图.py": {
+      "size": 16515,
+      "hash": "566dcdbfd5d9362d8d292db863cbc9e1ae0c23d759e1c07fea89310b36e21d5d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_013/assets/preview.png": {
+      "size": 1054254,
+      "hash": "1d9ffdf02de11b3db3d515500e278e1fc665c424a5871fe9d31b3f10f21f3c1e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_014/assets/preview.png": {
+      "size": 360258,
+      "hash": "59ddf2db10ad90f3ecc92196674438099fcbfec26ad5d0836018219f1e61676e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_014/三维瀑布图.py": {
+      "size": 13592,
+      "hash": "ec261573e5a676f893d07dca91c356f02f926167b59025830b9c908fc525e8cb"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_015/assets/preview.png": {
+      "size": 460495,
+      "hash": "301a88ceed1c436bd96fd9f5d3fce286d054efad9001f70d1717ae72ce57839d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_015/三维堆叠图.py": {
+      "size": 9914,
+      "hash": "b26a95cec5e52c768c12eefea85b1fa7daa12eedd2df79d22142bc5e4c2f2a10"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_016/3D柱状图.py": {
+      "size": 9651,
+      "hash": "3fad6e8e81f09acb988ee80fd89c27dd6967d68a01d453487d71968b688a0969"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/02_CMP_comparison_ranking/02_CMP_016/assets/preview.png": {
+      "size": 543576,
+      "hash": "1df4dd3da45b0208a038deae1912237eb79557937ecbb9ad1916ab7bca7a4ccd"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/03_EVL_composite_evaluation/03_EVL_001/assets/preview.png": {
+      "size": 2953958,
+      "hash": "2841404c6c7bc5cd6aa63513bbd47747e90e7874d8007babcd3333353e8c7f6b"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/03_EVL_composite_evaluation/03_EVL_001/机器学习多维度评估环形图.py": {
+      "size": 28082,
+      "hash": "638509823fe10f1edf6c35581a33d89f1927be51dceed8fa912e1fd93bcd9b2c"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/03_EVL_composite_evaluation/03_EVL_002/assets/preview.png": {
+      "size": 2955377,
+      "hash": "c8b61314ae6275a2ad1e130b38958f77cdb0aac3cd9120686c95106b600f7cac"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/03_EVL_composite_evaluation/03_EVL_002/多组学验证环形热图.py": {
+      "size": 18448,
+      "hash": "7be6727b41727eb169be6b290e0b0c833e4f8b96b192efcb320f642d5fd7839e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_001/assets/preview.png": {
+      "size": 1008504,
+      "hash": "60d18e04c2f025cbe5efeb05e826b7bc8fb8a5ca43441b5f87970bb0ea237783"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_001/组合箱线图.py": {
+      "size": 11687,
+      "hash": "e395328ecac5f2e56e3c91eb5c9df05671163b0e692027f551933192d4befe4a"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_002/assets/preview.png": {
+      "size": 140245,
+      "hash": "848c3f2bf5de89e5f8168827bac7585eddbad854ead9820529814ed983ad7daa"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_002/山脊分布图.py": {
+      "size": 12323,
+      "hash": "f937bb75047b85a237473ea56843b3b862a44744d3ec1f7396bb648b3ca1daa9"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_003/assets/preview.png": {
+      "size": 2434500,
+      "hash": "25ee571b1a4a6b226d5f189159ba6ac2a0a835640efd29afe9142090bfc30cc2"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_003/均值变化小提琴图.py": {
+      "size": 12629,
+      "hash": "26933239a523b51ed4472288f374562e4f73ad9e21aaf8b293dfdcb4cc1de67c"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_004/assets/preview.png": {
+      "size": 643592,
+      "hash": "34c39ef833877544ce0ab56e79714b2b0cb6d4a80b854b3ac9779cb16d99a7f8"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_004/秩和检验分布图.py": {
+      "size": 16297,
+      "hash": "d0c37565e992907ad6d2623963b247c35c4c84ae7eaffb211af6f83433e56531"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_005/assets/preview.png": {
+      "size": 5191230,
+      "hash": "f5b1271c8fe28e4e7c9ba954e7e507def098b01fa3afe3d07a580bf3380414a9"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_005/带显著性标记与误差棒的环形柱状图.py": {
+      "size": 33497,
+      "hash": "a48832939dc659e99d61d8c2f725059ea6a00be23a2d9d8de156161ec64a12f2"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_006/Tukey HSD检验小提琴图.py": {
+      "size": 22581,
+      "hash": "e753a7ac1d842124c4de9be1a02f7e715d3419eb56c6679cd1087efa71560c82"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/04_DIS_distribution_uncertainty/04_DIS_006/assets/preview.png": {
+      "size": 1604976,
+      "hash": "02fc2c8c57364c668c863fd6d2cb929cda01cfe8ff8c0d86366f363ec0e590ab"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_001/RF变量重要性与相关性分析组合图.py": {
+      "size": 14473,
+      "hash": "cc089a69fa7bacba13c2b7aebeb276b9204f1bb07ff3399244dd31e57c5f2959"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_001/assets/preview.png": {
+      "size": 1444294,
+      "hash": "728c66a9d592b8b59cc400e9cfb8417cbcb01df162d15949a4286177c817f41b"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_002/assets/preview.png": {
+      "size": 763257,
+      "hash": "5f9a256d1b46c9f6433cbfde2959f5400855d4973cb94a6e357067b7cbbc8ede"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_002/散点矩阵与时间序列回归报告.py": {
+      "size": 18007,
+      "hash": "69e460fd98a53d309e977c106b1e355107f9c0c77ac0b76e90579cb05c5dfe8c"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_003/assets/preview.png": {
+      "size": 8864979,
+      "hash": "d0e99e35c71a93c161e81d3d08492263f2d3e1520ab6973ce423ccecf5c7ee89"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_003/绘图结果后处理.py": {
+      "size": 6323,
+      "hash": "a89c502b3df94cea51944ca960c74b53642e10d3e9770778fa5c01c93f0a6e7f"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_004/assets/preview.png": {
+      "size": 912394,
+      "hash": "83a083392a11437b0cd8cbf7889ab23a0fabb29bc56d2a4f26063750c090bbe9"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/05_MPN_multi_panel_report/05_MPN_004/三维组合分析图.py": {
+      "size": 10936,
+      "hash": "cf460bb85f490a1353cbd4846d008fe5885bcad9ccdf0d6b73d5baecbc09220a"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/06_NET_network_flow/06_NET_001/assets/preview.png": {
+      "size": 1362354,
+      "hash": "ef57f0002858af6a171780736198d87f4d3abc95c1e35caade82bd242964f3b3"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/06_NET_network_flow/06_NET_001/关系和弦图.py": {
+      "size": 21359,
+      "hash": "abfb6375a831ec6592607737dc7d1612637375d432549c550bc0feb1da17353d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/06_NET_network_flow/06_NET_002/assets/preview.png": {
+      "size": 809053,
+      "hash": "a898cdfeabdbfeed5385181f93e68f8218dde8cced9f311b4dffafc46b4af692"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/06_NET_network_flow/06_NET_002/多组韦恩图.py": {
+      "size": 25275,
+      "hash": "e2095430e1f6a6628811603cff7327ec6e3ae1a3e492267c06b948c4fa49d695"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/07_OPT_optimization_decision/07_OPT_001/HANTS最佳参数选择.py": {
+      "size": 61488,
+      "hash": "dfb0c933cf965df1649d4b5af2685adf4a488de6feaa8b8e62367050fc9289dd"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/07_OPT_optimization_decision/07_OPT_001/assets/preview.png": {
+      "size": 267824,
+      "hash": "72d31bb8e56ab9caa7602584f46f547a8126b886f5852cf0de03ff264080371e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_001/assets/preview.png": {
+      "size": 233783,
+      "hash": "b1929ee03978add063986658b6dcb3fc1726a6fe500323413f7a90d032824173"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_001/多模型二分类ROC曲线.py": {
+      "size": 17926,
+      "hash": "0a1c678ff1b44e3c4012761528c053f0ea0c0928f558d2157ec7527dd066ea42"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_002/assets/preview.png": {
+      "size": 2026525,
+      "hash": "b279bc87314d2a4f54f67c2912d88c3f653768a42f12a953d17a5aa68718591c"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_002/多模型回归拟合对比图.py": {
+      "size": 17079,
+      "hash": "8c7722792a3e9c08fae6a0e5599deb49ea9c7ecfa50f95c8f763cfcfec00a472"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_003/assets/preview.png": {
+      "size": 494519,
+      "hash": "fe813a2c3b3fa78d5340eace6842662249fdad519724f50102f6fb8481d799d0"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_003/多模型回归学习曲线与预测评估.py": {
+      "size": 28892,
+      "hash": "0ef8039f6c75cf0de7b731f012a304575c27ee78343477571ceaf0b110036130"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_004/assets/preview.png": {
+      "size": 427380,
+      "hash": "fe2a062866a27dc00d9de13b593fe6f7f24e539a2b47462423230704d25c4332"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_004/多组别回归拟合图.py": {
+      "size": 16470,
+      "hash": "c8650350e37c328874655b64f9124bc47559b9cbc1e6dd522a4957d9b5df03fa"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_005/assets/preview.png": {
+      "size": 4847191,
+      "hash": "91d6e56445c775cf552906a77478b5ba90640e3f632a7ea6940e2d03bfc3a7e2"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_005/回归预测评估多面板图.py": {
+      "size": 23091,
+      "hash": "f11134c5005ec5bf17daf14e467ff02a68e86a20f8c43d5fdbb721a9103a4474"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_006/assets/preview.png": {
+      "size": 496295,
+      "hash": "de62fe25a570ccf108dcdfe9374a916ccb5e865914a03d65c932dabf75633d5f"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_006/泰勒图.py": {
+      "size": 23228,
+      "hash": "7b35c437757ee1bccf419c4e65c65d879dcb1ea3f38b32b0be1b8e0cfcf2a936"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_007/assets/preview.png": {
+      "size": 176718,
+      "hash": "d18fa9c30c7e1fb7727e345f945ee12ba662e87b374644d8233c5c32315981f0"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_007/投票集成学习验证图.py": {
+      "size": 33732,
+      "hash": "7d39da0aa51ba7dfada439774509aa27e57e8c4bb40676e8d0cfeaf060e0a121"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_008/XGBoost二分类评估图.py": {
+      "size": 17009,
+      "hash": "b9abb348b237b32bf1ba5c04d4ed8ce50012721d197b0addda398b3595c0acfd"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_008/assets/preview.png": {
+      "size": 208178,
+      "hash": "360a29a73aa746059a79fea1d08ab1e6318b3dc998c91b11199950cc1bb740e6"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_009/XGBoost多分类评估图.py": {
+      "size": 29085,
+      "hash": "61b4beced09c80f52cbfbdbe3b4c402d8c8524b7302016cbeed1effaf2ca8a6f"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_009/assets/preview.png": {
+      "size": 188273,
+      "hash": "65fd7f4f19a208d1833af5a410d5ad5daf64bb5da9714ea0f970adee174fa5b8"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_010/XGBoost回归预测评估图.py": {
+      "size": 50124,
+      "hash": "925cb85747c4b4863296d616bb60f2d85986177201ab452b41e09dc8eaf78e4e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/08_PRD_prediction_evaluation/08_PRD_010/assets/preview.png": {
+      "size": 102248,
+      "hash": "4b6275ff573735dcd16fdc43e76e3d9b99853f2d902d949d05852b3f4e9078f4"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_001/assets/preview.png": {
+      "size": 267814,
+      "hash": "94fa128f43d832959a00268b2310511974e2af7987aa372f5c5aa0dfb72f801a"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_001/棒棒糖气泡图.py": {
+      "size": 20679,
+      "hash": "8fdf2ded2b717e60e96fe6be5891f4e3b7c10964584e89aa9659b4e91331f4de"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_002/assets/preview.png": {
+      "size": 728908,
+      "hash": "02ee9f88c05c2a2f27525f2b0674096205fbce8bf48d39dfbedd062cfa3e2092"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_002/环形效应图.py": {
+      "size": 17247,
+      "hash": "beec5b9eb40c97bdb26ee1edeb765b0c307efab91ed24a14081e09de5b773430"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_003/assets/preview.png": {
+      "size": 285469,
+      "hash": "1d6e353609af584318f058f1f5fc1630835fc3886035e2bd16468a2b760082c4"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_003/多层编码相关性热图.py": {
+      "size": 17368,
+      "hash": "d47c426b18ac99a483c1f33a259dd353134e06dd3c1bf9371d77420b8806579e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_004/assets/preview.png": {
+      "size": 571070,
+      "hash": "9a5b9c68b2bed082adc3c40ff77fbcbec58321dc7357cedbd7a07501d77256f3"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_004/组合式相关性网络热力图.py": {
+      "size": 29993,
+      "hash": "cb071e6d39af40519c98ff69dee2fe7dfec255505ebccb873cc444ed0dbabda1"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_005/assets/preview.png": {
+      "size": 374557,
+      "hash": "416511a7bfaf0d28bb92a02808f25ffb7d4fb2aa728572d4eff199789a6dec61"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_005/图双变量对角线分割组合三角热图.py": {
+      "size": 12802,
+      "hash": "861656776dc3d2f1e801c5c8674632fc3258ff5644c454437fa937ef01d20771"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_006/assets/preview.png": {
+      "size": 167596,
+      "hash": "51821b011b7b820d600ae6fe5fed40c5cc61e64092349b212bd64684f9b9e724"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_006/带有误差棒、颜色映射和线性回归线的散点图.py": {
+      "size": 8825,
+      "hash": "049b51ded7bacfc16842cd8381d30da90d97869b43e5bde96295a0184da035bd"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_007/FDR校正相关性分析图.py": {
+      "size": 19241,
+      "hash": "0955c357caf085e3fdf3ed8bf98c242034e0c52599b68704ef4ba62ec3912c35"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_007/assets/preview.png": {
+      "size": 275193,
+      "hash": "7db921a0cff656c25473b685f4e18c35553ec4175566804580df75111897b8e5"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_008/assets/preview.png": {
+      "size": 954149,
+      "hash": "88dd27ab33cd3f3d10db4b7a17d24a31310faaf2a895f39436f0740403bf450f"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_008/环状相关性热图-带有分组标注.py": {
+      "size": 25578,
+      "hash": "f396b74b5b59efe234871aca941b9442d237fabc272aa98f6400d38a61d07090"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_009/assets/preview.png": {
+      "size": 248506,
+      "hash": "9f0585626df78393f173e4ea27ead5e51e589716657288ebfed08ced505421bb"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_009/分组相关性热图.py": {
+      "size": 9946,
+      "hash": "f0a05b999d9d1925c664046465a483b27e9807f96d13a29caff56d3ed7d0b324"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_010/assets/preview.png": {
+      "size": 189979,
+      "hash": "3af3a89da3daff3ee75ebb78f68ae4da025e91d9c64adbfb8d532016e4a4003c"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_010/分组相关性气泡矩阵.py": {
+      "size": 16971,
+      "hash": "51a3231933a4e1c1352b9b707676bbb1e37156f89768599fe8602d86800aa9db"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_011/assets/preview.png": {
+      "size": 102458,
+      "hash": "b1186aceca34e526bcf892d65f0c6eeb0bdadb496cac5385b0a9fb4c0d82dfde"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_011/横向条形图与关联矩阵组合图.py": {
+      "size": 28749,
+      "hash": "6bc02158e78a72e2578198606c01b73b8494384f2f4db679441ec8b99057ef43"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_012/assets/preview.png": {
+      "size": 476611,
+      "hash": "c8f0b269679d2b53816bdbffbc8f163d1f1035777b387b5d03d4b90e8c8576f8"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_012/交互作用气泡图.py": {
+      "size": 18365,
+      "hash": "e7566d2c796a199a022ad9574785e881ccf6185397ae524a90e399733b4eef59"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_013/Mantel网络相关热图.py": {
+      "size": 22670,
+      "hash": "d4564a05db996c53fe2a7faf4d73d5d1b9612ae0a5d4ff82ac66cfa9a253ebe7"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_013/assets/preview.png": {
+      "size": 1081479,
+      "hash": "b4c1d014e95c78c454d8bac76673dc4fbaa52e197b789ce05e6a3a776ea15ac7"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_014/assets/preview.png": {
+      "size": 1530517,
+      "hash": "56f59b249a3d00b3f43abb247723f5d05b932ef088eaa04cd0a4e522d3293bfe"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_014/多类别散点图矩阵.py": {
+      "size": 21697,
+      "hash": "7652fed8a1774ad55892ecc5ca968f7b96da6d115126851d3c6221dfa1e3b586"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_015/Pearson相关性热图.py": {
+      "size": 14205,
+      "hash": "e90f66197cf0c50870881759721962033e82055a08a6c1c0bb3f6159c8353caa"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_015/assets/preview.png": {
+      "size": 497677,
+      "hash": "db72c3d671ac5572167701d2d767f1bcfbf0ee583e8bdd37b67cf6829ec3e951"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_016/assets/preview.png": {
+      "size": 3454382,
+      "hash": "f35c187184c1f9368d90fbae6fcfae712b8f4d7ed3eaf6269dc9c528dbbd66aa"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_016/花瓣状相关性热图.py": {
+      "size": 35030,
+      "hash": "f5e81115616c7a2eed7a60b39bf0a8978e5eba31d9438f2c7c062cb68a0ae499"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_017/assets/preview.png": {
+      "size": 148878,
+      "hash": "58837e41e361bcb4ac372984af5611230cc517519f68d9ecc3b6bac473d8658b"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_017/带有边缘分布的多组回归拟合散点图.py": {
+      "size": 15975,
+      "hash": "ca5d0b6791b146fbb402a12ae1c30ebbbc80fbf39f4b9d7073dafa31a957f720"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_018/assets/preview.png": {
+      "size": 1454241,
+      "hash": "cd52c163fba2570685caef399582061220dd055f0f2b616571f6b873799dcbab"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_018/散点矩阵与相关性网络图.py": {
+      "size": 32169,
+      "hash": "44dda580c7f0bc57d7ad7adee963538c8afa40bd82458c85c5752b8fb7b0afaf"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_019/assets/preview.png": {
+      "size": 2044540,
+      "hash": "5c444495f74bfe35526f5ac3bcc4d5d206389786a58440cf59755edd23f8a45f"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_019/散点图矩阵与无缝相关性热图.py": {
+      "size": 13158,
+      "hash": "c5297c4b46a7f717f520189c8afe9076a3becc761c51fb1db0b7fa612d9cb26a"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_020/assets/preview.png": {
+      "size": 115619,
+      "hash": "1b86132edb04380d9bc60e9d87b73f5f2ecb99f21777a29a8d3d1debbf1bccbd"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_020/结构方程模型效应分解图.py": {
+      "size": 6202,
+      "hash": "b7ba8b1331cdaf68974e8bd51ca0eb43daafdad179b860f999174b6f9d5e8a30"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_021/assets/preview.png": {
+      "size": 924655,
+      "hash": "502d16445a2ebfd8eae7c2a49d7b5632b2be3eb63c71257b2f51e6ee2a2a70d8"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/09_REL_relationship_correlation/09_REL_021/相关性网络与雷达报告.py": {
+      "size": 25781,
+      "hash": "c1d1f51c7495b9c714e3d362770f9f9057a9ecc2c59af598dc338942a384417e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_001/assets/preview.png": {
+      "size": 515246,
+      "hash": "2f7c0ad64c7fe1e6703e7fab13a06132fe1db6c132cc30d7e1a272210be6d5ad"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_001/按指标分组的随机森林SHAP分析图.py": {
+      "size": 34366,
+      "hash": "4435fcc4e5a23f64710b8864c88aeb8cdc8d5e5dc0d5913b74dd21b61eaa7145"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_002/assets/preview.png": {
+      "size": 171315,
+      "hash": "defe39c27fe8d4d40d9d7b345f658b19e723193f87215527f7967d6e3c130bdf"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_002/分组SHAP重要性与头部特征图.py": {
+      "size": 23784,
+      "hash": "2df121f7b3e84ab68ef06f7d8d0aae8a8f826525def4086fff747f1792ccea33"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_003/SHAP特征重要性与依赖组合图.py": {
+      "size": 19019,
+      "hash": "08f792fa0c224eccb4b412207c635068bf6d755450eb7aefbe0dd879e867cfb4"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_003/assets/preview.png": {
+      "size": 4694694,
+      "hash": "db057135174fe25d25f5fdb4c3556483a9b043895098f549a2c2bc9f3ba578e3"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_004/SHAP重要性玫瑰图.py": {
+      "size": 28115,
+      "hash": "4aed5207b42d3b82fd0c58f7ae21485fd159f2d23277c0ba75b9f0c14ff1141a"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_004/assets/preview.png": {
+      "size": 1491736,
+      "hash": "decabc08cdd27d678bdbc6f08064b63f4138d1bf538df2288ddcd4fe38b0e5ad"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_005/GAM非线性影响等高线热力图.py": {
+      "size": 21609,
+      "hash": "36ea77aff9a0692b018ec3460c285935f29aadfefb960c5921ffeb3f57a76ef1"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_005/assets/preview.png": {
+      "size": 2323292,
+      "hash": "a6c0fb5769a40cc01b80d7208d133314057123f7ae8728c10da33e3672513eb0"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_006/GAM偏依赖与残差分析图.py": {
+      "size": 25663,
+      "hash": "86fdfef9916f17d444c5dc5d1614445e3dce961e42715cc2055ab9a32555c334"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_006/assets/preview.png": {
+      "size": 5585483,
+      "hash": "8ef9362061406cf833258e3fb5c2488737ac8a36de2849cd3d4b4aae67103b0a"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_007/SHAP依赖、分布与阈值效应图.py": {
+      "size": 23583,
+      "hash": "27ab2f075c9bfe224f0c05ae1cb00e8de2c367204392e745271f9a0972e04af7"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_007/assets/preview.png": {
+      "size": 10924082,
+      "hash": "00dd17eb6dafbb7d5370f9673b29343b7f2b4d1251d5e6d07e2e49f9d098b51e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_008/SHAP–GAM特征效应图.py": {
+      "size": 27055,
+      "hash": "2db883dcdcaeb8bced5f9c49dbcc0d154e7ab2f1c3bfdc9a1c65d44ec9b4fddf"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_008/assets/preview.png": {
+      "size": 1539634,
+      "hash": "03982ed9f6328b77819ff2c1a85f59a83d3dbccb3bf8cb30e3caaada1b5eab63"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_009/SHAP重要性、依赖与交互效应图.py": {
+      "size": 50077,
+      "hash": "72566a21574c69f5d2b0bdab8adf94799893c1a7de76809387996440a2fbb90f"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_009/assets/preview.png": {
+      "size": 219770,
+      "hash": "c095feaae27dde63870ae31792dac1d5cc212c6c89d47fcb44d5f958d35c03fc"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_010/SHAP重要性与头部依赖图.py": {
+      "size": 18096,
+      "hash": "bbd99438bccfb51fe1bedd95834680fff0a972c29b93e352c1437c359dfa37c9"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_010/assets/preview.png": {
+      "size": 2659555,
+      "hash": "4f57842cf889a837ebd73887ba34647a0fa6e46181db0a15d85290293ad88da9"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_011/SHAP交互特征网络图.py": {
+      "size": 14648,
+      "hash": "3a2b9ce15dac0bb386daa87595fc2704f5eb1ce478ab21075a39486005bd6ba5"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_011/assets/preview.png": {
+      "size": 1223669,
+      "hash": "fadeb40afc7ecbb6ca9ebae20cc6ec2c1a67876a372694534985e01ace2994cc"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_012/SHAP交互作用矩阵热图.py": {
+      "size": 19843,
+      "hash": "b200010dfa0cba0a2d541fc7961f150c6fbc7093846301783be290a8dc3c5796"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_012/assets/preview.png": {
+      "size": 1838061,
+      "hash": "73d5fa6abd71d1174bbebefa5db5cadc9ce4fef6af078c408215f5558fa7cf5b"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_013/SHAP与PDP组合图.py": {
+      "size": 22345,
+      "hash": "c1e5d919862cc7e1223338716d601529764b88e8d622f411e238da9803715f29"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_013/assets/preview.png": {
+      "size": 1385262,
+      "hash": "7b17d9c71de608e03c13635c708d07eba8345330b066337dec830ff7b128f144"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_014/assets/preview.png": {
+      "size": 150199,
+      "hash": "b7fda8d3c4931a8ea58e9c000754cd3e03873c3e9cad35a77a7e0accb14ad6b8"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_014/多目标SHAP多项式拟合图.py": {
+      "size": 19833,
+      "hash": "cfe9e7b00bd1d39d4d4ef04d02d4d8df0fb7edef63d48ee65f4150f9ffb8a260"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_015/2维PDP.py": {
+      "size": 23143,
+      "hash": "784736004da1fe7f625819dd8aaf9c0f446dae817e359aae5105ac4709a2b29b"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/10_SEN_sensitivity_robustness/10_SEN_015/assets/preview.png": {
+      "size": 1295313,
+      "hash": "f538ec4ec94768ca22ec5b2ac2f791f6c77dc5ab63735abb743f88c78401cc14"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_001/assets/preview.png": {
+      "size": 35835,
+      "hash": "33f38f61ea4331f8a521ea6f8ad0323b0eafa0c019b6b745d1dd0316bf285195"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_001/逐像元标准化与多元线性回归.py": {
+      "size": 22451,
+      "hash": "64e6cf8e0847535f50fa6bbc4d5296748bb682036447839e48d168d36bdeb9d8"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_002/assets/preview.png": {
+      "size": 31221,
+      "hash": "a8e3239e6035bcae911847afeabc73844ac9c1a5eea0a104dc66e095da9bd748"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_002/空间移动窗口偏相关栅格.py": {
+      "size": 45151,
+      "hash": "d8884dd384102d6deebeaaef31d783382f59c77aad4355f96c75dfd4b8c987a3"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_003/assets/preview.png": {
+      "size": 20480,
+      "hash": "c65d7d9115b3c5f5af8ffdbe83693a2e1174083d832fff457eb599f779043812"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_003/空间移动窗口随机森林与SHAP驱动因子分析.py": {
+      "size": 30774,
+      "hash": "f97a4f90b472422ef815af3abb5e2c2334558049e73790fec717e1206e814fd4"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_004/XGBoost与GeoShapley解释图.py": {
+      "size": 22259,
+      "hash": "37379bcfceeb2183105ec1fb6677ad08cd766ffea564003387614ad051ddc50f"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/11_SPA_spatial_geographic/11_SPA_004/assets/preview.png": {
+      "size": 1151313,
+      "hash": "a59c3bd28f05f3cc2d8996d887bcb4f80de7e319a619040fa36058e76c3de1a9"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_001/assets/preview.png": {
+      "size": 99946,
+      "hash": "78f1e0825cfde726c766e9272a6026857fb16cacbd9a0fef3fdfdd3eed28028d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_001/双Y轴柱状折线时间序列图.py": {
+      "size": 15742,
+      "hash": "30b1eb37a5bb70968eed09075d8e9c71fffca4c1b4b69b0e35be47b359a4ab29"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_002/assets/preview.png": {
+      "size": 329421,
+      "hash": "d39f9aea7cc4d2f85eab855f7666543eebd3a31e5c74949c9912ba5312e9a5cd"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_002/滞后相关性分析图.py": {
+      "size": 15768,
+      "hash": "7850eac49354146a59f75381b9f28cf26f5c6698e1338d908cc4b1fc8d29a88d"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_003/assets/preview.png": {
+      "size": 695037,
+      "hash": "1fec98d6aad8b85f489b6f54e37229516d392f4c8eb212219b1f46c81d5f7334"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_003/平滑趋势曲线.py": {
+      "size": 15198,
+      "hash": "0d1acd2d7a8e1c3aa0ad304baeca567b01d2b8f08271202bd691d941c518ec4e"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_004/assets/preview.png": {
+      "size": 322802,
+      "hash": "b9a2d47ee3469497bf80f02435488093a7305864e6c269c052cac00dc0e7c231"
+    },
+    "solve/parse绘图专精/绘图外挂规则/templates/12_TRD_trend_time_series/12_TRD_004/折线图、条形图和双Y轴的复合时间序列图.py": {
+      "size": 14320,
+      "hash": "c0eb2bfa4e727f69975b0d20c536902ec2eaef97c436b1079c5de33caaffc0c2"
+    },
+    "templates.json": {
+      "size": 1102,
+      "hash": "9ff3d3ac8a3defd89238cb2b215352554728ecab928ebaadc2315117cccd5205",
+      "previousHashes": [
+        "050f5bec0565c33382043f05fc67a7259b01da12fa00b8f05bc390bb9b0f87b3",
+        "319edae9483b928ebca1b0fcc7048403ff363331f2662fdb41d88f5ab2f1ad11",
+        "8224ddfe887cfdabfc79a5499d41102a8183038f18cfea5977f40c02ad53350f",
+        "bb0049a67f5168379668249b09e2c1cc2b88518da8413156f80385feb2778e84",
+        "c4b67e692b64261921af7d4d311e7244f1d041d0d505fc00e8cc474996aac403"
+      ]
+    }
+  },
+  "runtimeFiles": {
+    "assets/modeling/plot_quality.py": {
+      "size": 1707,
+      "hash": "9fa5f7e20794a415cf511dfdd744681542d55a15fe3d9eb7e05e3ef33b96204a"
+    },
+    "assets/modeling/paper_artifacts.py": {
+      "size": 5402,
+      "hash": "110052f410d298cbee3816e10b93107a378540bcb7189ed6969a796fe2210295"
+    },
+    "assets/modeling/modeling_checks.py": {
+      "size": 13297,
+      "hash": "442cf0edf3baebf5413c513f4910fc7c765d5360aa56e7424159f527fbeec2cb"
+    },
+    "assets/modeling/evidence_cases.py": {
+      "size": 6120,
+      "hash": "6e4fafa40e1c53769672d31c08c29c20cd9bf7383330f39e233289f94f66bbe9"
+    },
+    "assets/modeling/plot_gallery.py": {
+      "size": 9048,
+      "hash": "7e0f0143b4b77e0ec7d75575eebb98a4f4ff5de76e37eda842351cca2ed7f774"
+    },
+    "assets/modeling/validate_results.py": {
+      "size": 11947,
+      "hash": "2b7970cbbb4b4c99c474c10f4736c4f9d4e40dc4caebd9e8e295bea5ca446f97"
+    },
+    "assets/modeling/paper_consistency.py": {
+      "size": 7792,
+      "hash": "665242db8f69db6cceba8c20231cce7f107515bf4cd793c100f4dc7fb56ebcb1"
+    },
+    "assets/modeling/domain_packs/__init__.py": {
+      "size": 95,
+      "hash": "caebc526eecab7db9d80c6a26fc689fb017e2c131e82199cac47d06cb10bd007"
+    },
+    "assets/modeling/domain_packs/legacy_drying.py": {
+      "size": 7582,
+      "hash": "510921c004eacb343aba6c40abd468075527aa33d7f0c6ef1fd6da7be1c961c8"
+    },
+    "assets/modeling/engines/__init__.py": {
+      "size": 151,
+      "hash": "d4da7f8f320cde53ed7ad82f45e34859cddc74277952b35d44f73cf12b93e725"
+    },
+    "assets/modeling/engines/common.py": {
+      "size": 4326,
+      "hash": "daaf3ecc065d67bbd61a2b8ca6770146a91df11d6fe326cc98966f85af471d83"
+    },
+    "assets/modeling/engines/optimization_engine.py": {
+      "size": 12186,
+      "hash": "ebb1cef80855c08b6a9b9f65113827b64dabe41a1dfdbed4f53205503455acf3"
+    },
+    "assets/modeling/engines/prediction_engine.py": {
+      "size": 9788,
+      "hash": "7317fd7682af460bfde6f5bb51b54074221b0dce07194fafb43adf01ba0837cf"
+    },
+    "assets/modeling/engines/evaluation_engine.py": {
+      "size": 9859,
+      "hash": "850699e8593eb0a6ae5cd232309e9744d2709c6e2bc3feef645453ed10245d34"
+    },
+    "assets/modeling/engines/statistics_engine.py": {
+      "size": 7826,
+      "hash": "418f0af4769514859514bf9700468f6a397bc67182f2e2c70c4521875009f317"
+    },
+    "assets/modeling/engines/simulation_engine.py": {
+      "size": 10348,
+      "hash": "a8ebbfcdbcff218fbf9a0d135a87f4283bd3519181daa1da22944cbd69f6184b"
+    },
+    "assets/modeling/engines/engine_cli.py": {
+      "size": 2553,
+      "hash": "041bc8d4b50a682c6f292fe8c81eccbd17a5aec39b00a4d2e43489c7446756c3"
+    }
+  }
+}

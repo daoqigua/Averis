@@ -598,10 +598,18 @@
     if (action === 'cancel-profile') { state.view=state.active?'home':'dashboard'; render(); }
     if (action === 'refresh-usage') loadUsageStats();
     if (action === 'new') {
+      // The sidebar button opens the start page. Type cards on that page
+      // continue into the existing project details form.
+      if (!target?.dataset.type && target?.classList?.contains('av-new')) {
+        state.beforeNew=state.view==='home'?'home':state.view==='start'?'start':'dashboard';
+        state.view='start';
+        render();
+        return;
+      }
       const draft=state.draft;
       if(!draft.title&&!draft.material&&!draft.goal&&!draft.files.length&&!draft.preparedPath&&!draft.paperTemplate)
         Object.assign(draft,draftMathConfig({}));
-      state.beforeNew=state.view==='home'?'home':'dashboard';
+      state.beforeNew=state.view==='home'?'home':state.view==='start'?'start':'dashboard';
       if (target?.dataset.type && !state.draft.preparedPath) state.draft.projectType=target.dataset.type;
       state.view='new'; render(); $('[name="title"]')?.focus();
     }
@@ -1384,13 +1392,13 @@
       state.inlineInspector?.dispose();state.inlineInspector=null;
     }
     if(state.view!=='home')$('#avTitleProject').textContent=({settings:'设置',new:'项目工作台',profile:'本机资料',usage:'研究工具',preflight:'启动检查'})[state.view]||'项目工作台';
-    $('.av-home-nav').setAttribute('aria-current',state.view==='dashboard'?'page':'false');
+    $('.av-home-nav').setAttribute('aria-current',state.view==='dashboard'||state.view==='start'?'page':'false');
     if (state.view === 'new') renderNew();
     else if (state.view === 'settings') renderSettings();
     else if (state.view === 'profile') renderProfile();
     else if (state.view === 'usage') renderUsage();
     else if (state.view === 'preflight') renderPreflight();
-    else if (state.view==='dashboard'||!state.active) renderDashboard();
+    else if (state.view==='dashboard'||state.view==='start'||!state.active) renderDashboard();
     else renderHome();
     renderProjects();
     if(switched) motion.enter(main, 'translateY(7px)');
@@ -1459,6 +1467,7 @@
     return isNaN(date)?'—':date.toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
   }
   function renderDashboard() {
+    const startPage=state.view==='start';
     const main=$('#avMain');
     const previous=motion.tabRect($('.av-shelves'));
     const top=$('.av-dashboard')?.scrollTop||0;
@@ -1509,16 +1518,16 @@
         <li><span>0${i+1}</span><b>${title}</b><small>${hint}</small></li>`).join('')}</ol></section>`;
     const initial=!state.projects.length&&(state.loading||state.listError);
     main.innerHTML=`<div class="av-page av-dashboard"><div class="av-bound">
-      <header class="av-page-head"><div><h1>${last||initial?'项目概览':'开始新项目'}</h1>${initial?'':`<p>${last?'继续最近的工作，或在下方查找项目。':'选择项目类型，创建后可随时补充资料。'}</p>`}</div>
+      <header class="av-page-head"><div><h1>${last&&!startPage||initial?'项目概览':'开始新项目'}</h1>${initial?'':`<p>${last&&!startPage?'继续最近的工作，或在下方查找项目。':'选择项目类型，创建后可随时补充资料。'}</p>`}</div>
       ${desktop&&!initial&&!state.listError?`<button class="av-text-btn" data-action="reload-projects" ${state.loading?'disabled':''}>${state.loading?'<span role="status" class="av-loading">刷新中…</span>':icon('refresh',16)+' 刷新项目'}</button>`:''}</header>
       ${state.listError?stateMessage('error',initial?'无法读取项目':'刷新失败，仍显示上次的项目',state.listError,'<button class="av-ghost" data-action="reload-projects">重试</button>'):''}
       ${initial?(state.loading?stateMessage('loading','正在读取项目…'):''):`
       ${draft?`<div class="av-draft-strip"><span>未完成的草稿 · ${escapeHtml(d.title||'尚未命名')}</span><button class="av-text-btn" data-action="new">继续填写 ${icon('arrow',15)}</button></div>`:''}
-      <div class="av-dash-top">${resume||welcome}
-        ${last?`<aside class="av-todo"><h2>待处理与运行中</h2>${todo.length?todo.map(p=>proceed(p,'overview',`<span title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>${status(p)}`)).join(''):'<p>暂时没有需要跟进的任务。</p>'}
+      <div class="av-dash-top">${last&&!startPage?resume:welcome}
+        ${last&&!startPage?`<aside class="av-todo"><h2>待处理与运行中</h2>${todo.length?todo.map(p=>proceed(p,'overview',`<span title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>${status(p)}`)).join(''):'<p>暂时没有需要跟进的任务。</p>'}
           ${!state.connection?.hasKey&&desktop?'<button class="av-text-btn" data-action="connection-settings">配置模型服务</button>':''}</aside>`:empty}
       </div>
-      ${state.projects.length?table:`<section class="av-starters"><h2>常用工具</h2><div>
+      ${!startPage&&state.projects.length?table:`<section class="av-starters"><h2>常用工具</h2><div>
       <button data-action="connection-settings">${icon('model')}<span>模型连接<small>${state.connection?.hasKey?escapeHtml(state.connection.apiModel):'服务商与 API 配置'}</small></span>${icon('next',15)}</button>
       <button data-action="library">${icon('chart')}<span>图表资源库<small>浏览图种与示例</small></span>${icon('next',15)}</button>
       <button data-action="${desktop?'new':'editor'}">${icon('file')}<span>${desktop?'建立论文项目':'LaTeX 编辑器'}<small>${desktop?'先创建工作目录':'编写与保存源码'}</small></span>${icon('next',15)}</button></div></section>`}`}

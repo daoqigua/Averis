@@ -1,0 +1,33 @@
+\PassOptionsToPackage{quiet}{xeCJK}
+\documentclass[withoutpreface,bwprint]{format}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% 正文
+\begin{document}
+
+%  报名信息表（封面标题上方）
+%   下列 tihao / baominghao / group 等赋值宏由软件「队伍信息」自动填充（injectTeamInfo），
+%   表格单元格用 mcm@tokens@ 取值显示，无需手改。
+%   tihao = 题号；group = 组别（封面「所属类别」单元格用）
+\tihao{}
+\baominghao{}
+\group{}
+\schoolname{}
+\membera{}
+\memberb{}
+\memberc{}
+\supervisor{}
+
+
+
+
+% 标题
+{\centering\zihao{3}\bfseries 论文标题\par}
+
+\setcounter{page}{1}
+
+\thispagestyle{plain}
+
+% __SECTIONS__
+
+\end{document}
