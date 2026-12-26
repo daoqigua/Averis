@@ -21,6 +21,12 @@ function hasText(value) {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function hasDeclaredEvidence(value) {
+  if (value === true || hasText(value)) return true;
+  if (Array.isArray(value)) return value.length > 0;
+  return Boolean(value && typeof value === 'object' && Object.keys(value).length > 0);
+}
+
 function readFeatures(model) {
   const structure = model?.structure && typeof model.structure === 'object'
     ? model.structure
@@ -47,12 +53,24 @@ function readFeatures(model) {
     estimand: hasText(statistics.estimand),
     hypothesis: hasText(statistics.hypothesis),
     randomMechanism: relationships.randomness === true,
-    dynamicTransition: relationships.dynamic === true || relationships.transition !== undefined,
+    dynamicTransition: relationships.dynamic === true
+      || hasText(relationships.dynamic)
+      || hasDeclaredEvidence(relationships.transition)
+      || positiveCount(relationships.differentialEquationCount) > 0,
     transition: relationships.transition,
     differentialEquations: positiveCount(relationships.differentialEquationCount),
-    network: relationships.network === true,
+    network: relationships.network === true
+      || hasText(relationships.network)
+      || (Array.isArray(relationships.network) && relationships.network.length > 0)
+      || (relationships.network && typeof relationships.network === 'object' && Object.keys(relationships.network).length > 0),
     temporal: relationships.temporal === true,
-    declaredRandomnessSource: structure.randomnessSource || data.randomnessSource || null,
+    declaredRandomnessSource: hasDeclaredEvidence(relationships.randomnessSource)
+      ? relationships.randomnessSource
+      : hasDeclaredEvidence(structure.randomnessSource)
+        ? structure.randomnessSource
+        : hasDeclaredEvidence(data.randomnessSource)
+          ? data.randomnessSource
+          : null,
   };
 }
 

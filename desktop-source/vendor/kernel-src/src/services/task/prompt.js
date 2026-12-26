@@ -162,7 +162,7 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
     '1. 题目、附件、Sheet、单位和关键公式必须以来源文件为准；无法提取或缺失时保持 UNKNOWN/REVIEW_REQUIRED。',
     '2. 先完成模型组织，再写求解代码。必须在 求解/model-plan.json 声明每个问题的模型：{schemaVersion:"modeling-v3.model-plan.1",models:[{id,question,family,name,structure,assumptions,parameters,dataInputs,evidence:{status:"AVAILABLE",caseIds:[]}}]}。family 只允许 optimization、prediction、evaluation、statistics、simulation。不能归入这五类时必须写 family:"unknown" 并说明 unsupportedReason，不得强行套用已有关型或求解器。',
     '若某问适合本地优化/预测/评价/统计/仿真引擎，另写 求解/引擎输入.json：{schemaVersion:"modeling-v3.engine-inputs.1",models:[{id,question,family,spec,usedBySolver,consumedBy}]}；spec 必须含 assumptions、parameters 及该引擎所需数据。收尾会真实执行并写 求解/引擎调用记录.json 与 求解/引擎结果/<modelId>.json。没有可执行 spec 时不得声称专业引擎参与。',
-    '模型结构不能只写族标签。structure 至少记录 quantities.decisionVariableCount/objective/constraintCount/stateVariableCount、data.sampleSize/historicalObservationCount/timeOrdered、relationships.dynamic/randomness/network、evaluation.objects/indicators、prediction.target/horizon、statistics.estimand/hypothesis 中与本题相关者；随机性必须写 randomnessSource。声明族必须由这些结构要素支持，结构冲突时保持 FAIL/REVIEW_REQUIRED，不能按题号、文件名或关键词派发。',
+    '模型结构不能只写族标签。structure 至少记录 quantities.decisionVariableCount/objective/constraintCount/stateVariableCount、data.sampleSize/historicalObservationCount/timeOrdered、relationships.dynamic/transition/differentialEquationCount、relationships.randomness/randomnessSource、relationships.network、evaluation.objects/indicators、prediction.target/horizon、statistics.estimand/hypothesis 中与本题相关者。dynamic 可用 true，或用非空文字描述状态随时间的变化；也可把演化说明放在非空 transition 或正数 differentialEquationCount。randomness 用 true 表示随机机制，并在 relationships.randomnessSource 写明非空分布或情景来源；network 可用 true 或简短非空文字描述网络结构。空字符串、false、null 不构成结构证据。声明族必须由这些结构要素支持，结构冲突时保持 FAIL/REVIEW_REQUIRED，不能按题号、文件名或关键词派发。',
     '每条 assumption 优先使用对象：{assumptionId,assumptionDescription,assumptionSource,sourceType,justification,affectedQuestions,affectedParameters,validationMethod,sensitivityImpact}。sourceType 只允许 problem、user、external、data-estimated、literature、modeler、unknown；自行假设必须说明理由和敏感性影响。parameter 使用 {parameterId,name,value,sourceType,source,justification,sensitivityTested}。不得把自行假设写成题面条件。',
     '3. 每个 求解/问题X/结果/ 必须在写完数值后生成 validation-input.json；任务收尾会自动运行本地 validator，并生成 validation-report.json 与 求解/validation-summary.json。缺少输入时系统会记录 UNKNOWN，不得把 UNKNOWN 写成 PASS，也不得伪造 PASS。每个关键 case 写 validation:{level,method,independentImplementation,solverProgramId,validationProgramId,referenceType,protocol,officialCaseCode,officialLog}；同一程序重跑最多 V1，自建仿真不能写 official，缺少官方编码/日志时不能声明 V4。',
     '验证输入必须使用非空 cases[] 或 artifactChecks[]（不得只写 metrics/checks 的 PASS 标签）。每个案例必须有唯一非空 id（兼容旧字段 caseId；两者同时出现时必须相同，冲突判 FAIL，缺失判 UNKNOWN，重复 id 判 FAIL）。model-plan.json 的 evidence.caseIds 必须逐一出现在 validation-input.json 并实际执行；声明但未执行的案例不得记为 PASS。支持 source_comparison:{actual:{source,pointer},reference:{source,pointer},absoluteTolerance}；series_property:{source,pointer,property:nonnegative或nonincreasing}；strict_threshold:{source,pointer,threshold,errorBound,precision:raw,relation:lt|le|gt|ge|eq}。source 是工作区相对 JSON 文件，pointer 是点分字段。由真实高精度结果生成，不得自造参考答案；无法检查保持 UNKNOWN。',
@@ -219,6 +219,10 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
     '', preBlocks ? preBlocks : '',
     domainBlock,
     evidenceBlock,
+    '', isModify ? '' : '## 多问题首轮与修复顺序（硬约束）\n'
+      + '首轮求解队列按题目题号顺序覆盖所有问题，并把每问状态写入 求解/求解计划.md，状态使用 PENDING、FIRST_PASS_PASS、FIRST_PASS_FAIL 或 FIRST_PASS_UNKNOWN。\n'
+      + '第一轮中每问至少尝试一次实际求解。脚本报错、输出缺失、验证未通过或资料不足时，记录错误、已保留产物和 FAIL/UNKNOWN 后继续下一题；不要在全部问题首轮尝试前重复修当前题，也不要让单题科学验证失败阻断其余问题。\n'
+      + '全部问题的首轮都已尝试后，再按失败清单进入修复轮，逐题修复和复核。缺少关键输入或证据时保留 UNKNOWN/REVIEW_REQUIRED，不得填造数据或把验证状态改成 PASS。',
     '## 用户指令', prompt,
   ].filter(Boolean).join('\n');
 }

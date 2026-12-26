@@ -1,13 +1,15 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "05d06196d968dc5a",
+  "version": "85902ad775969a23",
   "files": {
     "common/主引导.md": {
-      "size": 4790,
-      "hash": "a726f9a5c4c406410b2a1ce53880b3c7ecb00a4c15f5fa389d5e172c609e5f97",
+      "size": 6295,
+      "hash": "229e1c2bc7b2b4ab19e6701b4a58e0c16c44ff08afc5e8ed0504cf74d7232983",
       "previousHashes": [
         "4f37bc2628051d53bef07577c63fc5d5ecf4a452a441d65d3b07b0d7109d0306",
-        "c01f2880db4f269ede1b6e8b4c6c0282291771c9b424bfe54812ff7c8a3dc861"
+        "a726f9a5c4c406410b2a1ce53880b3c7ecb00a4c15f5fa389d5e172c609e5f97",
+        "c01f2880db4f269ede1b6e8b4c6c0282291771c9b424bfe54812ff7c8a3dc861",
+        "d452b6d982a788e72a5bddbee4645d0bbb854f955acd6039e2b7b49bf275c4e2"
       ]
     },
     "common/数据/读数据规则.md": {
@@ -437,10 +439,11 @@
       "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "solve/parse内置/0-执行自检.md": {
-      "size": 3527,
-      "hash": "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca",
+      "size": 4074,
+      "hash": "551c87a0462245a31f79a44d10f058ee11b89fe4b9b096890cc9e6004e60e5e3",
       "previousHashes": [
-        "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e"
+        "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e",
+        "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca"
       ]
     },
     "solve/parse内置/_common.py": {
@@ -479,11 +482,12 @@
       ]
     },
     "solve/parse内置/求解规范.md": {
-      "size": 1242,
-      "hash": "d4b51ef54cb114c0c8beaca9f87bde5daf5f36da7d468126fcc2fe36a460c4f6",
+      "size": 1532,
+      "hash": "8d7202952bf73d17744b4b3e2a05dffe8a161ef31063110208c9e2041fc4648c",
       "previousHashes": [
         "2bc4069eff0634cb2878eff235f9f1d848ac676f5f23a2f7d7ee0a94720ad713",
-        "a36ace6547c0cc80d47ce84a9fe1ad43d5abace8e51cb9e883c53294401d20d4"
+        "a36ace6547c0cc80d47ce84a9fe1ad43d5abace8e51cb9e883c53294401d20d4",
+        "d4b51ef54cb114c0c8beaca9f87bde5daf5f36da7d468126fcc2fe36a460c4f6"
       ]
     },
     "solve/parse内置/求解计划模板.md": {
@@ -491,10 +495,11 @@
       "hash": "22a0365709d97e13cdf44c1dfc298ead86c025aab8069d89b8fd6cbf016b7f7b"
     },
     "solve/parse绘图专精/0-执行自检.md": {
-      "size": 3527,
-      "hash": "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca",
+      "size": 4074,
+      "hash": "551c87a0462245a31f79a44d10f058ee11b89fe4b9b096890cc9e6004e60e5e3",
       "previousHashes": [
-        "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e"
+        "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e",
+        "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca"
       ]
     },
     "solve/parse绘图专精/_common.py": {
@@ -528,8 +533,11 @@
       ]
     },
     "solve/parse绘图专精/求解规范.md": {
-      "size": 542,
-      "hash": "4e590c9741361b595ce921a942031f394d75c4e03129834a62e399122fac6577"
+      "size": 986,
+      "hash": "b10f90fed6991f615aa5235d6b0263252f5cd298d9af6dc05d398f22b43ccfb9",
+      "previousHashes": [
+        "4e590c9741361b595ce921a942031f394d75c4e03129834a62e399122fac6577"
+      ]
     },
     "solve/parse绘图专精/求解计划模板.md": {
       "size": 2743,
