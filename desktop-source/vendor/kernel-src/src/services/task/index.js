@@ -33,6 +33,20 @@ let _compactSignal = null;
 //   求解模式「暂停后压缩」没有 live runner，独立 /compact query 需要复用这套配置
 let _lastSdkCtx = null;
 
+const VALID_TASK_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh']);
+
+function normalizeTaskEffort(value) {
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return VALID_TASK_EFFORTS.has(normalized) ? normalized : '';
+}
+
+function resolveTaskEffort(explicitEffort, savedSettingsEffort, savedWorkspaceEffort) {
+  return normalizeTaskEffort(explicitEffort)
+    || normalizeTaskEffort(savedSettingsEffort)
+    || normalizeTaskEffort(savedWorkspaceEffort)
+    || 'high';
+}
+
 async function getAgentSdk() {
   if (agentSdk) return agentSdk;
   const _lg = (m) => { try { require('../../core/logger').log('[Diag] ' + m); } catch {} };
@@ -208,7 +222,7 @@ async function runStandaloneCompact(mode) {
       if (apiConfig.baseURL && apiConfig.apiKey && apiConfig.model) {
         sdkCtx = {
           apiConfig,
-          effort: s.effort || 'medium',
+          effort: resolveTaskEffort('', s.effort, wsState.effort),
           effectiveEnvPath: buildEffectivePath([
             require('../../env/python').getPythonEnvDir ? require('../../env/python').getPythonEnvDir() : null,
             require('../../env/latex').getStatus().installed ? require('../../env/latex').getStatus().binDir : null,
@@ -497,6 +511,12 @@ async function launch(opts = {}) {
       });
     } catch (e) { return { success: false, error: '无法创建工作区目录' }; }
   }
+  let savedSettings = {};
+  try { savedSettings = ctx.db?.getAllSettings?.() || {}; } catch {}
+  let savedWorkspaceState = {};
+  try { savedWorkspaceState = ctx.workspace?.readWsState?.(workDir, isModify ? 'modify' : 'solve') || {}; } catch {}
+  const effectiveEffort = resolveTaskEffort(userCfg.effort, savedSettings.effort, savedWorkspaceState.effort);
+  try { require('../../core/logger').log('[Task] resolved effort=' + effectiveEffort); } catch {}
   _mark('workdir');
 
   // 任务滚动记忆：预创建内部笔记文件「任务记忆.{mode}.md」，保证 agent 开工即有笔记载体。
@@ -618,7 +638,7 @@ async function launch(opts = {}) {
       preferencePrompt = buildPreferencePrompt(taskPreferences);
       writeTaskPreferenceSnapshot(workDir, taskPreferences);
       const loaded = require('./resource-rules').loadTaskRules(workDir, {
-        effort:userCfg.effort,
+        effort:effectiveEffort,
         writingLang:taskPreferences.writingLang,
         preferencePrompt,
       });
@@ -720,7 +740,7 @@ async function launch(opts = {}) {
     ctx.workspace.markTaskStarted(projectPath || ctx.getProjectPath(), {
       taskType: isModify ? 'modify' : 'solve', model: apiConfig.model,
       projectName: displayProjectName, inputFiles: opts.inputFiles || [],
-      effort: userCfg.effort || ''
+      effort: effectiveEffort
     });
   }
 
@@ -731,12 +751,12 @@ async function launch(opts = {}) {
   ]);
   _mark('preRun');
   // 保存 SDK 启动上下文，供求解模式「暂停后独立压缩」复用（无 live runner）
-  _lastSdkCtx = { apiConfig, effort: userCfg.effort, effectiveEnvPath };
+  _lastSdkCtx = { apiConfig, effort: effectiveEffort, effectiveEnvPath };
   // 与 runner 共享的压缩请求信号（runner 主循环消费后置位 reset）
   const compactSignal = { requested: false, mode: 'solve' };
   _compactSignal = compactSignal;
   const _thisAbort = abortController;  // 本次运行实际拥有的 abort 控制器，供收尾时确认是否仍为本任务的
-  run({ query, apiConfig, effort: userCfg.effort, workDir, effectiveWorkDir: workDir, effectiveEnvPath, prompt: finalPrompt, isModify, hasProject, taskLogId, resumeSessionId,
+  run({ query, apiConfig, effort: effectiveEffort, workDir, effectiveWorkDir: workDir, effectiveEnvPath, prompt: finalPrompt, isModify, hasProject, taskLogId, resumeSessionId,
         onQuery: (q) => { activeQuery = q; activeTaskIsModify = !!isModify; },
         onCompactDone: () => { compactInFlight = false; },
         compactSignal })

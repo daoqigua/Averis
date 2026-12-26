@@ -26,7 +26,7 @@ function patchTaskFlow(source) {
       promptWithContext += '\\n\\n' + preferencePrompt + '\\n论文语言不改变中文对话汇报；只改用户指定内容。';
     } else {
       const loaded = require('./resource-rules').loadTaskRules(workDir, {
-        effort: userCfg.effort, writingLang: taskPreferences.writingLang, preferencePrompt,
+        effort: effectiveEffort, writingLang: taskPreferences.writingLang, preferencePrompt,
       });
       preBlocks = loaded.preBlocks;
       preloadedRules = loaded.preloadedRules;
