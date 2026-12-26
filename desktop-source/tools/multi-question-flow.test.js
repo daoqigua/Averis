@@ -1,0 +1,55 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+
+const root = path.resolve(__dirname, '..');
+const kernel = path.join(root, 'vendor', 'kernel-src');
+const read = relative => fs.readFileSync(path.join(kernel, relative), 'utf8');
+
+test('every solve scheme records a failed first pass and continues through the full question list', () => {
+  const mainGuide = read('rules-library/common/主引导.md');
+  assert.match(mainGuide, /首轮与修复顺序/);
+  assert.match(mainGuide, /全部问题.*首轮.*修复/s);
+  assert.doesNotMatch(mainGuide, /不通过不进入下一问/);
+
+  for (const scheme of ['parse内置', 'parse绘图专精']) {
+    const selfCheck = read(`rules-library/solve/${scheme}/0-执行自检.md`);
+    const solveSpec = read(`rules-library/solve/${scheme}/求解规范.md`);
+    assert.match(selfCheck, /首轮.*失败.*下一问/s, `${scheme} must continue after a failed first pass`);
+    assert.match(selfCheck, /每一问都已有首轮尝试记录后.*修复清单/s, `${scheme} must postpone repair until all first passes`);
+    assert.doesNotMatch(selfCheck, /不通过不进入下一问/);
+    assert.match(solveSpec, /问题的首轮/);
+  }
+});
+
+test('the runtime prompt preserves the two-pass order when task history is resumed', () => {
+  const promptSource = read('src/services/task/prompt.js');
+  const taskSource = read('src/services/task/index.js');
+  assert.match(promptSource, /多问题首轮与修复顺序/);
+  assert.match(promptSource, /relationships\.randomnessSource/);
+  assert.match(taskSource, /逐问首轮状态/);
+  assert.match(taskSource, /修复轮/);
+  assert.doesNotMatch(taskSource, /只修当前缺口，且每轮最多改一处缺口/);
+
+  const { buildPrompt } = require(path.join(kernel, 'src/services/task/prompt.js'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-multi-question-prompt-'));
+  try {
+    const built = buildPrompt({
+      isModify: false,
+      workDir,
+      prompt: 'solve the full problem',
+      isResume: true,
+      preloadedRules: '',
+      preBlocks: '',
+      problemSpec: null,
+    });
+    assert.match(built, /首轮求解队列/);
+    assert.match(built, /全部问题的首轮都已尝试后/);
+    assert.match(built, /单题科学验证失败阻断其余问题/);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
