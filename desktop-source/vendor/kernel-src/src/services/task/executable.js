@@ -231,6 +231,13 @@ function getClaudeExecutableDiagnostics() {
 
 function getSolverExecutableProbeResult() {
   const candidates = collectClaudeExecutableCandidates();
+  const resolvedExecutable = resolveClaudeCodeExecutable();
+  if (resolvedExecutable) {
+    const key = process.platform === 'win32' ? resolvedExecutable.toLowerCase() : resolvedExecutable;
+    const present = candidates.some(candidate =>
+      (process.platform === 'win32' ? candidate.toLowerCase() : candidate) === key);
+    if (!present) candidates.unshift(resolvedExecutable);
+  }
   const candidateStatuses = candidates.map(candidate => {
     const item = { path: candidate, insideAsarArchive: candidate.includes('.asar') && !candidate.includes('.asar.unpacked') };
     try {
@@ -245,7 +252,7 @@ function getSolverExecutableProbeResult() {
     platform: process.platform, arch: process.arch,
     resourcesPath: process.resourcesPath || '', dirname: __dirname,
     packagedAsarRuntime: isPackagedAsarRuntime(),
-    resolvedExecutable: resolveClaudeCodeExecutable(),
+    resolvedExecutable,
     executableName: 'claude.exe',
     // bash / pwsh（PowerShell 7）可用性：claude.exe 依赖「bash 或 pwsh 其一」作为 shell，缺失任一即启动失败、
     //   表现为「模型无响应/卡住」，需显式暴露给运行前检测/错误映射。

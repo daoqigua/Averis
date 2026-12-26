@@ -13,7 +13,7 @@
 
 ## 构建边界
 
-`vendor/kernel-src/package-lock.json` 固定核心运行依赖版本。仓库不提交 `node_modules`、Electron 运行时或发布目录。当前 Windows 装配脚本还依赖本地 Electron 文件、`@electron/asar`、rcedit 和 `Averis-app/parse_env` 运行环境。对应的 5.1.0 Windows 便携包可从 GitHub Releases 获取。
+`vendor/kernel-src/package-lock.json` 固定核心运行依赖版本。仓库不提交 `node_modules`、Electron 运行时或发布目录。当前 Windows 装配脚本还依赖本地 Electron 文件、`@electron/asar`、rcedit 和 `Averis-app/parse_env` 运行环境。Windows 便携包可从 GitHub Releases 获取。
 
 `node make.js --build-only` 只生成 `dist/resources/app.asar` 候选包，不写入正在使用的 `Averis-app`。`node make.js` 执行完整本地装配。
 

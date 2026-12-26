@@ -19,7 +19,7 @@ const { execFileSync } = require('node:child_process');
 // 完全自包含：构建只读项目自有 vendor/ 与成品目录，绝不读外部内核目录。
 // vendor/ 为一次性拷贝的构建资产（内核 pristine 源码 / Electron 运行时 / rcedit / asar 依赖）。
 const ROOT = __dirname;
-const RELEASE_VERSION = '5.1.0';
+const RELEASE_VERSION = '5.1.1';
 const VENDOR = path.join(ROOT, 'vendor');
 const PARSE = path.join(VENDOR, 'electron');   // Electron 运行时文件 + 基础 exe（自有副本）
 const PARSE_SRC = VENDOR;
@@ -226,7 +226,7 @@ function patchKernel() {
   if (fs.existsSync(dv)) {
     edits.push([dv, s => s
       .replace(/const DATA_DIR_NAME\s*=.*;/, "const DATA_DIR_NAME = 'averis-1.0.0'; // 数据目录锁定：显示版本升级不迁移用户数据")
-      .replace(/const DISPLAY_VERSION\s*=.*;/, "const DISPLAY_VERSION = '5.1.0';")]);
+      .replace(/const DISPLAY_VERSION\s*=.*;/, "const DISPLAY_VERSION = '5.1.1';")]);
   }
 
   // 3) 应用标识 / 日志前缀 / 数据目录 / 单实例目录：全部去 parse 化
