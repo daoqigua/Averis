@@ -36,6 +36,11 @@ function createResourceManager({officialRoot,cacheRoot,appVersion,appBuildId='so
     if(!fs.existsSync(dir))throw Error('RESOURCE_SCHEME_MISSING: '+scheme);
     return {dir,source:builtin?'official-bundle':'user-selected'};
   }
+  function writingRule(paperFormat,source) {
+    const rel='paper/system/competitions/'+paperFormat+'/rules.md';
+    const specific=source==='official-bundle'&&['数维杯秋季赛','正大杯','亚太赛'].includes(paperFormat)&&Object.hasOwn(manifest.files,rel);
+    return path.join(officialRoot,specific?rel:'paper/rules.md');
+  }
   function snapshotTask(workDir,{solveScheme,paperFormat,templateName=paperFormat,templateSource='official-bundle',templateFiles=[]}) {
     assertNoLinks(workDir);
     const marker=path.join(workDir,'.parse-resource-provenance.json');
@@ -51,10 +56,7 @@ function createResourceManager({officialRoot,cacheRoot,appVersion,appBuildId='so
     }
     for(const rel of listFiles(path.join(officialRoot,'common')))if(rel.endsWith('.md'))copy(path.join(officialRoot,'common',rel),path.join(workDir,'.parse-resources/common',rel),'official-bundle');
     for(const rel of listFiles(selected.dir))if(rel.endsWith('.md'))copy(path.join(selected.dir,rel),path.join(workDir,'.parse-resources/solve',solveScheme,rel),selected.source);
-    const competitionRule='paper/system/competitions/'+paperFormat+'/rules.md';
-    const writingRule=['数维杯秋季赛','正大杯'].includes(paperFormat)&&templateSource==='official-bundle'&&Object.hasOwn(manifest.files,competitionRule)
-      ?competitionRule:'paper/rules.md';
-    copy(path.join(officialRoot,writingRule),path.join(workDir,'.parse-resources/paper/rules.md'),'official-bundle');
+    copy(writingRule(paperFormat,templateSource),path.join(workDir,'.parse-resources/paper/rules.md'),'official-bundle');
     const external=path.join(officialRoot,'external');
     if(fs.existsSync(external))for(const rel of listFiles(external))if(rel.endsWith('.md'))copy(path.join(external,rel),path.join(workDir,'.parse-resources/external',rel),'official-bundle');
     const selectedHelper=path.join(selected.dir,'_common.py');
@@ -111,7 +113,7 @@ function createResourceManager({officialRoot,cacheRoot,appVersion,appBuildId='so
     try {
       for(const rel of listFiles(path.join(officialRoot,'common')))if(rel.endsWith('.md'))copy(path.join(officialRoot,'common',rel),path.join(stageDir,'common',rel),'official-bundle','.parse-resources/common/'+rel);
       for(const rel of listFiles(selected.dir))if(rel.endsWith('.md'))copy(path.join(selected.dir,rel),path.join(stageDir,'solve',solveScheme,rel),selected.source,'.parse-resources/solve/'+solveScheme+'/'+rel);
-      copy(path.join(officialRoot,'paper/rules.md'),path.join(stageDir,'paper/rules.md'),'official-bundle','.parse-resources/paper/rules.md');
+      copy(writingRule(paperFormat,'official-bundle'),path.join(stageDir,'paper/rules.md'),'official-bundle','.parse-resources/paper/rules.md');
       const external=path.join(officialRoot,'external');
       if(fs.existsSync(external))for(const rel of listFiles(external))if(rel.endsWith('.md'))copy(path.join(external,rel),path.join(stageDir,'external',rel),'official-bundle','.parse-resources/external/'+rel);
 

@@ -298,16 +298,18 @@ function create(rootDir, projectsDirName, rulesLib, options = {}) {
     prepareCleanWorkspace(projectPath, opts) {
       currentTimestamp = makeTimestamp();
       const templateName=(opts && opts.templateName) || (path.isAbsolute(projectPath || '') ? ((opts && opts.paperFormat) || path.basename(projectPath).replace(/_\d{4}-\d{2}-\d{2}_.*/,'')) : projectPath) || '默认';
-      let workDir = path.join(workspaceDir,path.basename(templateName)+'_'+currentTimestamp);
+      const outputRoot = opts?.outDir ? normalizeWritableRoot(opts.outDir) : workspaceDir;
+      addKnownRoot(outputRoot);
+      let workDir = path.join(outputRoot,path.basename(templateName)+'_'+currentTimestamp);
       // A timestamp collision must allocate a new task, never erase an existing one.
       const timestampBase = currentTimestamp;
       let suffix = 0;
       while (fs.existsSync(workDir) || Array.from(knownWorkspaceRoots).some(root => {
-        if (path.resolve(root) === path.resolve(workspaceDir)) return false;
+        if (path.resolve(root) === path.resolve(outputRoot)) return false;
         return fs.existsSync(path.join(root, path.basename(workDir)));
       })) {
         currentTimestamp = timestampBase + '-' + (++suffix);
-        workDir = path.join(workspaceDir,path.basename(templateName)+'_'+currentTimestamp);
+        workDir = path.join(outputRoot,path.basename(templateName)+'_'+currentTimestamp);
       }
       fs.mkdirSync(workDir, { recursive: true });
       const solveScheme = (opts && opts.solveScheme) || '';

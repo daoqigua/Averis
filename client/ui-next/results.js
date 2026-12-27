@@ -6,15 +6,68 @@
   const format=x=>Number.isFinite(x)?String(+x.toPrecision(6)):'—';
   let baseline;
 
+  function flatten(record,prefix='',result=Object.create(null)){
+    for(const [key,value] of Object.entries(record)){
+      const label=prefix+key;
+      if(value&&typeof value==='object'&&!Array.isArray(value))flatten(value,label+'.',result);
+      else{
+        if(Object.hasOwn(result,label))throw Error('表头重复');
+        result[label]=Array.isArray(value)?JSON.stringify(value):value;
+      }
+    }
+    return result;
+  }
+
+  function summarize({head,rows}){
+    return head.flatMap((label,index)=>{
+      let sum=0,count=0;
+      for(const row of rows){
+        const value=row[index];
+        if(!value.trim())continue;
+        if(!numeric(value))return [];
+        sum+=Number(value);count++;
+      }
+      return count&&Number.isFinite(sum)?[{label,mean:sum/count,count}]:[];
+    });
+  }
+
+  const units={
+    'kg':['mass',1],'g':['mass',.001],'mg':['mass',.000001],'千克':['mass',1],'克':['mass',.001],
+    'km':['length',1000],'m':['length',1],'cm':['length',.01],'mm':['length',.001],'米':['length',1],'公里':['length',1000],
+    'ms':['time',.001],'s':['time',1],'min':['time',60],'h':['time',3600],'秒':['time',1],'分钟':['time',60],'小时':['time',3600],
+    '元':['money',1],'万元':['money',10000],'亿元':['money',100000000],
+    'kWh':['energy',1000],'Wh':['energy',1],'W':['power',1],'kW':['power',1000]
+  };
+  function measure(label){
+    const m=label.trim().match(/^(.+?)\s*[（(\[]([^）)\]]+)[）)\]]$/);
+    const unit=m&&Object.hasOwn(units,m[2])&&units[m[2]];
+    return unit?{name:m[1].trim(),kind:unit[0],factor:unit[1]}:{name:label.trim(),kind:'literal',factor:1};
+  }
+  function compareColumns(before,after){
+    return after.flatMap(({label,mean,count})=>{
+      const to=measure(label);
+      const candidates=before.filter(column=>{
+        const from=measure(column.label);
+        return from.name===to.name&&from.kind===to.kind;
+      });
+      const column=candidates.find(c=>c.label===label)||(candidates.length===1&&candidates[0]);
+      if(!column)return [];
+      const previous=column.mean*measure(column.label).factor/to.factor;
+      return [{label,from:column.label,previous,current:mean,delta:mean-previous,beforeCount:column.count,count}];
+    });
+  }
+
   // Keep quoted delimiters, escaped quotes and embedded line breaks intact.
   function parse(name,source) {
     let rows=[], head;
     if (/\.json$/i.test(name)) {
       const data=JSON.parse(source);
-      const list=Array.isArray(data)?data:[data];
+      const input=Array.isArray(data)?data:[data];
+      if(!input.length||input.length>100000||input.some(v=>!v||typeof v!=='object'||Array.isArray(v)))return;
+      const list=input.map(v=>flatten(v));
       if(!list.length||!list.every(o=>o&&typeof o==='object'&&!Array.isArray(o)))return;
       head=Object.keys(list[0]);
-      if(head.length>40||list.length>1000||list.some(o=>Object.keys(o).length!==head.length||head.some(k=>!Object.hasOwn(o,k)||typeof o[k]==='object'&&o[k]!==null)))return;
+      if(head.length>128||head.length*list.length>2000000||list.some(o=>Object.keys(o).length!==head.length||head.some(k=>!Object.hasOwn(o,k)||typeof o[k]==='object'&&o[k]!==null)))return;
       rows=list.map(o=>head.map(k=>String(o[k]??'')));
     } else if(/\.(csv|tsv)$/i.test(name)) {
       const delimiter=/\.tsv$/i.test(name)?'\t':',';
@@ -27,14 +80,14 @@
           else quoted=!quoted;
         } else if(!quoted&&(c===delimiter||c==='\n')){
           row.push(field);field='';
-          if(row.length>40||rows.length>1001)return;
+          if(row.length>128||rows.length>100001||rows.length*row.length>2000000)return;
           if(c==='\n'){if(row.some(v=>v.trim()))rows.push(row);row=[];}
         } else field+=c;
       }
       if(quoted)return;
       head=rows.shift();
     }
-    if(!head?.length||!rows.length||rows.length>1000||head.some(k=>!k.trim())||new Set(head).size!==head.length||rows.some(row=>row.length!==head.length))return;
+    if(!head?.length||!rows.length||rows.length>100000||head.some(k=>!k.trim())||new Set(head).size!==head.length||rows.some(row=>row.length!==head.length))return;
     return {head,rows};
   }
 
@@ -42,15 +95,17 @@
     let data;
     try{data=parse(name,source);}catch(_){return false;}
     if(!data)return false;
-    const {head,rows}=data;
+    const {head}=data,summary=summarize(data);
+    const pageSize=Math.min(1000,Math.floor(24000/head.length));
+    const rows=data.rows.slice(0,pageSize);
     const columns=head.map((_,i)=>i);
-    const nums=columns.filter(i=>rows.some(r=>numeric(r[i]))&&rows.every(r=>!r[i].trim()||numeric(r[i])));
+    const nums=columns.filter(i=>summary.some(stat=>stat.label===head[i]));
     const options=(cols,selected)=>cols.map(i=>`<option value="${i}" ${i===selected?'selected':''}>${esc(head[i])}</option>`).join('');
     const button=(act,text)=>`<button class="av-i-btn" data-result-action="${act}">${text}</button>`;
     host.className='av-results';
     const canPlot=rows.length>1 && nums.length;
     const y=nums.find(i=>i!==0)??nums[0];
-    host.innerHTML=`<div class="av-row"><b>${rows.length} 行 · ${head.length} 列</b>${button('copy','复制表格')}
+    host.innerHTML=`<div class="av-row"><b>${data.rows.length} 行 · ${head.length} 列</b>${data.rows.length>rows.length?`<small>表格、图形和拟合预览前 ${rows.length} 行，均值对照与复制使用全部行。</small>`:''}${button('copy','复制表格')}
       ${nums.length?button('pin','设为对照'):''}</div><div data-compare></div>
       ${canPlot?`<div class="av-row"><select data-chart aria-label="图表类型"><option value="line">折线图</option><option value="bar">柱状图</option><option value="dots">散点图</option></select>
       <label>X <select data-x><option value="-1">行号</option>${options(columns,y===0?-1:0)}</select></label>
@@ -77,16 +132,8 @@
     function compare() {
       if(baseline?.path!==path)return;
       const box=get('[data-compare]');
-      const lines=nums.flatMap(i=>{
-        const j=baseline.head.indexOf(head[i]);
-        if(j<0)return [];
-        const values=rows.map(r=>r[i]).filter(numeric).map(Number);
-        const previous=baseline.rows.map(r=>r[j]).filter(numeric).map(Number);
-        if(!previous.length)return [];
-        const mean=arr=>arr.reduce((sum,v)=>sum+v/arr.length,0);
-        const a=mean(previous), b=mean(values);
-        return [`<tr><td tabindex="-1">${esc(head[i])}</td><td tabindex="-1">${format(a)}</td><td tabindex="-1">${format(b)}</td><td tabindex="-1">${format(b-a)}</td></tr>`];
-      });
+      const lines=compareColumns(baseline.summary,summary).map(col=>
+        `<tr><td tabindex="-1">${esc(col.from===col.label?col.label:col.from+' → '+col.label)}</td><td>${format(col.previous)}</td><td>${format(col.current)}</td><td>${format(col.delta)}</td></tr>`);
       box.innerHTML=`<p>对照 · ${esc(baseline.name)}（${baseline.at}） ${button('clear','清除')}</p>
         ${lines.length?`<div class="av-table"><table aria-label="模型对照"><thead><tr><th>同名列</th><th>对照均值</th><th>当前均值</th><th>差值</th></tr></thead><tbody>${lines.join('')}</tbody></table></div><small>排除空值，比较前请核对样本和单位。</small>`:'没有可比较的同名数值列。'}`;
       if(lines.length)box.querySelector('td').tabIndex=0;
@@ -398,10 +445,10 @@
     host.onclick=async e=>{
       if(e.target.matches('td')&&e.detail&&!window.getSelection().isCollapsed)return;
       const action=e.target.dataset.resultAction;
-      if(action==='pin'){baseline={...data,path,name,at:new Date().toLocaleTimeString()};compare();say('已保留此表，打开另一份数据即可比较同名列。');}
+      if(action==='pin'){baseline={summary,path,name,at:new Date().toLocaleTimeString()};compare();say('已保留此表，打开另一份数据即可比较同名列。');}
       if(action==='clear'){baseline=null;get('[data-compare]').replaceChildren();}
       if(action==='copy'||e.target.matches('td')) {
-        try {await navigator.clipboard.writeText(action==='copy'?[head,...rows].map(r=>r.join('\t')).join('\n'):e.target.textContent);say('已复制。','success');}
+        try {await navigator.clipboard.writeText(action==='copy'?[head,...data.rows].map(r=>r.join('\t')).join('\n'):e.target.textContent);say('已复制。','success');}
         catch(_){say('剪贴板不可用，请选择内容后手动复制。','warning');}
       }
       if(action==='export'){
@@ -417,5 +464,6 @@
     };
     return true;
   }
-  root.AverisResults={show};
-})(window);
+  if(typeof window==='undefined')module.exports={parse,summarize,compareColumns};
+  else root.AverisResults={show,compareColumns};
+})(typeof window==='undefined'?null:window);

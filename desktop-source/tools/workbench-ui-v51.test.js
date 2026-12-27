@@ -661,3 +661,68 @@ test('persisted math selection wins over stale survey fields and never reuses th
   assert.equal(created?.[1]?.template,'高教社杯');
   assert.equal(t.state.active?.path,'C:/NewMath');
 });
+
+test('missing launch and stop acknowledgements query the kernel and unlock only after reconciliation',async()=>{
+  const never=deferred();let queries=0;
+  const h=fixture({launchTask:()=>never.promise,abortTask:()=>never.promise,getTaskState:async()=>{queries++;return {isRunning:false};}});
+  await h.flush();const t=h.window.__test,s=t.state;
+  const launching=t.submitTask('求解本项目。','solve','local');await h.flush();h.fireTimers(15000);await h.flush();
+  assert.equal(queries,1);assert.equal(await launching,false);assert.equal(s.pendingStarts.size,0);assert.equal(s.busy,false);
+  s.busy=true;s.run={...s.run,status:'running'};
+  const stopping=t.stopTask();await h.flush();h.fireTimers(8000);await h.flush();
+  assert.equal(queries,2);await stopping;assert.equal(s.stopRequests.size,0);assert.equal(s.stopPending,false);
+});
+
+test('navigating away keeps preflight results available without launching or stealing focus',async()=>{
+  const waiting=deferred();let launches=0;
+  const h=fixture({launchTask:async()=>{launches++;return {success:true};}});await h.flush();
+  const t=h.window.__test,s=t.state;h.window.AverisPreflight.run=()=>waiting.promise;
+  const check=t.submitTask('保留本轮说明','solve','local');await h.flush();
+  h.triggerClick({action:'dashboard'});await h.flush();
+  waiting.resolve({success:true,connection:{hasKey:true},checks:[],warnings:[],blockers:[]});await check;await h.flush();
+  assert.equal(s.view,'dashboard');assert.equal(launches,0);
+  assert.match(h.doc.querySelector('#avBackground').textContent,/检查完成/);
+  h.triggerClick({action:'view-check'});await h.flush();
+  assert.equal(s.view,'preflight');assert.equal(launches,0);
+  assert.match(h.doc.main.innerHTML,/重新检查/);
+  assert.doesNotMatch(h.doc.main.innerHTML,/检查通过后自动启动/);
+});
+
+test('disabled project environment check skips the optional probe but still checks the model',async()=>{
+  let checks=0,probes=0;
+  const h=fixture({checkEnvironment:async()=>{checks++;return {success:true};},averisApiProbe:async()=>{probes++;return {success:true};}});
+  await h.flush();
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../ui-next/preflight.js'),'utf8'),{window:h.window});
+  const result=await h.window.AverisPreflight.run({api:h.api,path:'C:/A',envCheck:false,source:'local'});
+  assert.equal(checks,0);assert.equal(probes,1);assert.equal(result.success,true);
+});
+
+test('a stalled final project read leaves a retryable draft without launching',async()=>{
+  let launches=0;
+  const h=fixture({launchTask:async()=>{launches++;return {success:true};}});
+  await h.flush();
+  const {state,submitTask}=h.window.__test,call=h.api.averisWorkbench,stalled=deferred();
+  h.api.averisWorkbench=(action,p)=>action==='projectRead'?stalled.promise:call(action,p);
+  const result=submitTask('复核后再启动','solve','local');
+  await h.flush();h.fireTimers(10000);await h.flush();
+  assert.equal(state.pendingStarts.size,0);
+  assert.equal(state.preflight.status,'blocked');
+  assert.equal(await result,false);
+  assert.equal(launches,0);
+});
+
+test('automatic template choice uses contest clues only for new math projects',async()=>{
+  for(const [title,material,expected] of [['APMCM 练习','','亚太赛'],['示例','数维杯历年题','数维杯秋季赛'],['一般题目','','高教社杯']]){
+    const h=fixture();await h.flush();
+    const t=h.window.__test;
+    t.state.view='new';
+    t.state.draft={...t.state.draft,title,material,files:[],projectType:'math',paperTemplate:'自动识别'};
+    t.renderNew();
+    h.api.averisWorkbench=async(action,args)=>{
+      h.calls.push([action,args]);
+      return action==='projectCreate'?{success:true,path:'C:/NewMath'}:{success:true};
+    };
+    h.triggerClick({action:'save-draft'});await h.flush();
+    assert.equal(h.calls.find(([action])=>action==='projectCreate')?.[1].paperTemplate,expected);
+  }
+});

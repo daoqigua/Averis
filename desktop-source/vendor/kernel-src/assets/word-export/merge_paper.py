@@ -51,7 +51,10 @@ if not title:
         if end != -1:
             title = uncommented[standard.end():end].strip()
 
-doc = document_body(main_tex, PAPER)
+try:
+    doc = document_body(main_tex, PAPER)
+except (FileNotFoundError, ValueError) as error:
+    sys.exit(str(error))
 
 # ============ 3) Count figure/table/equation numbers; build label -> (kind, number) map ============
 label_map = {}

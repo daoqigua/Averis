@@ -34,7 +34,9 @@ function prepareWorkspace(options) {
     solveScheme = 'parse内置';
   }
   console.log('[parse] prepareWorkspace -> projectPath=', projectPath, '| solve=', solveScheme, '| paper=', paperFormat);
-  const prepared = ctx.workspace.prepareCleanWorkspace(projectPath, { solveScheme, paperFormat });
+  const outDir = String(options?.outDir || '').trim();
+  const prepared = ctx.workspace.prepareCleanWorkspace(projectPath, { solveScheme, paperFormat, outDir });
+  if (outDir && !prepared.assemblyError) ctx.db?.setSetting?.('solveOutputRoots', ctx.workspace.getWorkspaceRoots());
   const workDir = typeof prepared === 'object' ? prepared.workDir : prepared;
   const assemblyError = typeof prepared === 'object' ? (prepared.assemblyError || '') : '';
   // 任务隔离：把全局项目路径钉到「本次准备的绝对工作区目录」，

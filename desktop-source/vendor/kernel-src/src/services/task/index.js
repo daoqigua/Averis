@@ -391,7 +391,11 @@ async function launch(opts = {}) {
     const requested = opts.projectPath && path.isAbsolute(opts.projectPath) ? opts.projectPath : ctx.getWorkDir();
     try {
       if(opts.apiConfig?.discussionMode!==true&&ctx.rulesLib&&typeof ctx.rulesLib.migrateLegacyTaskResources==='function')ctx.rulesLib.migrateLegacyTaskResources(requested);
-      require('../resource-resolution').resolveTaskResources(requested);
+      const {record}=require('../resource-resolution').resolveTaskResources(requested);
+      const template=opts.apiConfig?.template;
+      if(!opts.apiConfig?.discussionMode&&template&&template!=='自动识别'&&template!==record.paperFormat&&template!==record.template){
+        return {success:false,error:'当前论文与所选模板不符，请在项目参数中确认切换后再启动。'};
+      }
     }
     catch(e) { return {success:false,error:resourceLaunchError(e)}; }
   }
@@ -503,6 +507,8 @@ async function launch(opts = {}) {
   // 任务隔离：优先用「本次要跑的任务」显式传入的绝对工作区路径，绕开全局 currentTimestamp/workspaceOverride 的串任务
   //   （opts.projectPath 在历史装载/模板切换时是绝对路径；新建任务时 prepareWorkspace 已把 ctx 钉到绝对路径，此处兜底）。
   let workDir = (projectPath && path.isAbsolute(projectPath)) ? projectPath : ctx.getWorkDir();
+  apiConfig.outDir = workDir;
+  apiConfig.autoOpen = !isDiscussion && userCfg.autoOpen === true;
   if (!fs.existsSync(workDir)) {
     if (isDiscussion) return { success: false, error: '只读讨论需要现有项目目录' };
     try {
@@ -639,7 +645,7 @@ async function launch(opts = {}) {
   if (!isDiscussion && !isModify) {
     try {
       const currentSettings = ctx.db?.getAllSettings ? ctx.db.getAllSettings() : {};
-      taskPreferences = normalizeTaskPreferences(currentSettings);
+      taskPreferences = normalizeTaskPreferences(currentSettings, isSurvey ? {} : userCfg);
       preferencePrompt = buildPreferencePrompt(taskPreferences);
       writeTaskPreferenceSnapshot(workDir, taskPreferences);
       const loaded = require('./resource-rules').loadTaskRules(workDir, {
@@ -707,10 +713,8 @@ async function launch(opts = {}) {
 
   // 注入队伍信息到论文封面（论文模板已装配，确保封面显示本次设置的队伍信息，不被旧数据污染）
   if (!isDiscussion && !isSurvey && !isModify && hasProject) {
-    try {
-      const projectService = require('./project');
-      if (typeof projectService.injectTeamInfo === 'function') projectService.injectTeamInfo('', '');
-    } catch (e) {}
+    const cover = require('../project').injectTeamInfo('', '', taskPreferences, workDir);
+    if (!cover.success) require('../../core/logger').warn('[Preferences] ' + cover.error);
   }
 
   const win = ctx.getMainWindow();

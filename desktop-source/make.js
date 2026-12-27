@@ -7,7 +7,7 @@
    Averis 一条龙构建 —— build + deploy + brand 合一（ponytail）
    内核（Parse 的 app/）只在首次或 --kernel 时准备，之后增量：
      覆盖 4 个前端文件 → 重打 asar → 部署 exe → rcedit 品牌化
-   用法：node make.js [--kernel] [--build-only]
+   用法：node make.js [--kernel] [--build-only] [--native]
      --kernel  强制重新从 Parse 内核重建（改了 preload/src 时用）
      --build-only  只生成 dist/resources/app.asar，不写入当前 Averis-app
    ============================================================ */
@@ -938,6 +938,7 @@ function prepareKernel() {
     recursive: true, force: true, dereference: true,
     filter(s) {
       const rel = path.relative(src, s).replace(/\\/g, '/');
+      if (/^native\/(?:target\/|Cargo\.|.*\.rs$)/.test(rel)) return false;
       if (rel.includes('__pycache__') || rel.endsWith('.pyc')) return false;
       if (rel === 'renderer' || rel.startsWith('renderer/')) return false;
       return true;
@@ -999,6 +1000,11 @@ function main() {
   patchKernel();
   require('./desktop-v5-patch').install(KERNEL);
   require('./task-lifecycle-v51-patch').install(KERNEL);
+
+  if (process.argv.includes('--native')) {
+    execFileSync(process.execPath, [path.join(ROOT, 'tools/build-native.js')], { stdio:'inherit', windowsHide:true });
+    fs.copyFileSync(path.join(ROOT,'dist/rust/averis-core.node'),path.join(KERNEL,'native/parse-core.win32-x64-msvc.node'));
+  }
 
   // 1.6 品牌资产覆盖（窗口/任务栏原生图标，每次都覆盖）
   brandAssets();

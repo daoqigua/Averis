@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
 
-  async function run({ api, path, source = 'agent', fileCount = 0, expectedFiles = [], hiddenFiles = [], requireProblem = false, model = '', teamReviewCleared = false, projectType = 'math', taskMode = 'solve' }) {
+  async function run({ api, path, source = 'agent', fileCount = 0, expectedFiles = [], hiddenFiles = [], requireProblem = false, model = '', teamReviewCleared = false, envCheck = true, projectType = 'math', taskMode = 'solve' }) {
     const checks = [], warnings = [], blockers = [];
     const add = (target, label, status, detail) => target.push({ label, status, detail });
     if (!api?.averisWorkbench) throw Error('本机项目工作台接口不可用');
@@ -68,6 +68,8 @@
     const skipMathRuntime = projectType === 'survey' || taskMode === 'discussion';
     if (skipMathRuntime) {
       add(checks, '本地运行环境', 'ok', projectType === 'survey' ? '正大杯按调查阶段推进，不要求数学建模运行环境。' : '只读讨论不会启动本地求解器。');
+    } else if (envCheck === false) {
+      add(checks, '本地运行环境', 'ok', '本项目已关闭可选环境自检。');
     } else if (typeof api.checkEnvironment === 'function') {
       try {
         environment = await api.checkEnvironment();

@@ -320,7 +320,8 @@ def strip_num_prefix(txt):
 toc_pages = 0
 try:
     import fitz
-    pdf_path = os.path.join(PAPER_DIR, '论文.pdf')
+    master = os.environ.get('AVERIS_WORD_MAIN_TEX') or os.path.join(PAPER_DIR, '论文.tex')
+    pdf_path = os.path.splitext(master)[0] + '.pdf'
     entries = []
     for p in root.iter(q('p')):
         ppr = p.find(q('pPr'))

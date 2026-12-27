@@ -38,4 +38,29 @@ test('Word keeps the selected title and numbers TikZ figures where chapters are 
     'render.main()',
   ].join('\n')], opts).toString();
   assert.match(order, /\}A\\end.*流程图1\.png\s+.*\}B\\end.*流程图2\.png/);
+  fs.writeFileSync(master,'\\begin{document}\\input{missing}\\end{document}');
+  assert.throws(()=>execFileSync(python,['merge_paper.py'],{...opts,stdio:'pipe'}),error=>{
+    const reason=error.stderr.toString().trim();
+    assert.match(reason,/^找不到论文章节.*missing\.tex$/);
+    return true;
+  });
+});
+
+test('Word respects LaTeX comments and includes, and stops on missing and recursive chapters', t => {
+  const base=fs.mkdtempSync(path.join(process.env.AVERIS_TEST_SCRATCH||require('node:os').tmpdir(),'source-'));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  const file=path.join(base,'report.tex');
+  const python=process.env.AVERIS_TEST_PYTHON||(process.platform==='win32'?'python':'python3');
+  const expand=input=>{
+    fs.writeFileSync(file,'\\begin{document}\n'+input+'\nEnd\\end{document}');
+    return execFileSync(python,['-B','-c','from paper_source import document_body; import sys,os; print(document_body(open(sys.argv[1], encoding="utf8").read(),os.path.dirname(sys.argv[1])))',file],
+      {cwd:path.join(__dirname,'../vendor/kernel-src/assets/word-export'),windowsHide:true,stdio:'pipe'}).toString();
+  };
+  fs.writeFileSync(path.join(base,'content.tex'),'Current % \\input{old}\nNext');
+  fs.writeFileSync(path.join(base,'old.tex'),'Obsolete');
+  assert.match(expand('50\\% % \\end{document}\n\\include{content}'),/50\\%[\s]+Current\s+Next\s+End/);
+  assert.match(expand('\\input content.tex'),/Current\s+Next/);
+  assert.throws(()=>expand('\\input{missing}'),/missing.tex/);
+  fs.writeFileSync(path.join(base,'loop.tex'),'\\input{loop}');
+  assert.throws(()=>expand('\\input{loop}'),/loop.tex/);
 });

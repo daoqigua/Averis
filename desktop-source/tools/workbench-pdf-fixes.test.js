@@ -18,6 +18,16 @@ function loadFunction(source, name, context) {
   if(context.state){
     context.state.pendingStarts ||= new Map();
     context.state.stopRequests ||= new Map();
+    context.state.backgroundChecks ||= new Map();
+    context.state.uncertainStarts ||= new Set();
+    context.clearTimeout ||= clearTimeout;
+    context.solveConfigSnapshot ||= () => ({});
+    context.renderProjects ||= () => {};
+  }
+  if(source.includes('withDeadline(')&&!source.includes('function withDeadline(')){
+    context.setTimeout ||= setTimeout;
+    context.clearTimeout ||= clearTimeout;
+    source=sliceBetween('  async function withDeadline(', '  async function launchWithCheck(')+source;
   }
   context.projectPathKey ||= value => String(value||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
   vm.createContext(context);
@@ -57,7 +67,7 @@ test('a pending stop request is latched until the kernel responds', async () => 
   const notices = [];
   const state = { busy: true, stopPending: false, generation: 1, active: { path: 'C:/A' }, run: { status: 'running' } };
   const stopTask = loadFunction(
-    sliceBetween('  async function stopTask()', '  async function chooseFiles('),
+    sliceBetween('  async function withDeadline(', '  async function chooseFiles('),
     'stopTask',
     {
       state,
@@ -90,7 +100,7 @@ test('a stop request stays locked when the user switches away and back to the sa
   let abortCalls = 0;
   const state = { busy: true, stopPending: false, stopRequests: new Map(), generation: 1, active: { path: 'C:/A' }, run: { status: 'running' } };
   const stopTask = loadFunction(
-    sliceBetween('  async function stopTask()', '  async function chooseFiles('),
+    sliceBetween('  async function withDeadline(', '  async function chooseFiles('),
     'stopTask',
     {
       state,
@@ -157,9 +167,9 @@ test('leaving startup preflight clears its launch authority and keeps the task d
     'runPreflight',
     context,
   );
-  const cancelPreflightOnNavigation = loadFunction(
-    sliceBetween('  function cancelPreflightOnNavigation()', '  function render()'),
-    'cancelPreflightOnNavigation',
+  const parkPreflight = loadFunction(
+    sliceBetween('  function parkPreflight()', '  function render()'),
+    'parkPreflight',
     context,
   );
 
@@ -167,7 +177,7 @@ test('leaving startup preflight clears its launch authority and keeps the task d
   for(let index=0;index<5;index++)await Promise.resolve();
   assert.equal(state.view, 'preflight');
   state.view = 'dashboard';
-  assert.equal(cancelPreflightOnNavigation(), true);
+  assert.equal(parkPreflight(), true);
   finishProbe({ success: true, connection: { hasKey: true, apiBase: 'https://fixture/v1', apiModel: 'model' }, checks: [], warnings: [], blockers: [], globalNetwork: true, snapshot: { files: [] } });
   await pending;
 
@@ -334,7 +344,7 @@ test('a starting snapshot restores the project submission lock', async () => {
 
 test('settings returns to the project when navigation cancelled its in-flight preflight', () => {
   const state = { view: 'settings', beforeSettings: 'preflight', active: { path: 'C:/A' }, busy: true, preflight: { status: 'checking' } };
-  const cancel = loadFunction(sliceBetween('  function cancelPreflightOnNavigation()', '  function render()'), 'cancelPreflightOnNavigation', { state, notice() {} });
+  const cancel = loadFunction(sliceBetween('  function parkPreflight()', '  function render()'), 'parkPreflight', { state, notice() {} });
   assert.equal(cancel(), true);
   assert.equal(state.preflight, null);
   assert.equal(state.beforeSettings, 'home');
@@ -353,11 +363,11 @@ test('leaving during the final snapshot confirmation cannot launch or reopen the
     notice() {}, render() {},
   };
   const launchTaskNow = loadFunction(sliceBetween('  async function launchTaskNow(', '  async function continueAfterMaterial('), 'launchTaskNow', context);
-  const cancelPreflightOnNavigation = loadFunction(sliceBetween('  function cancelPreflightOnNavigation()', '  function render()'), 'cancelPreflightOnNavigation', context);
+  const parkPreflight = loadFunction(sliceBetween('  function parkPreflight()', '  function render()'), 'parkPreflight', context);
 
   const pending = launchTaskNow(task, { hasKey: true });
   state.view = 'dashboard';
-  assert.equal(cancelPreflightOnNavigation(), true);
+  assert.equal(parkPreflight(), true);
   finishRead({ success: true, files: [], run: null });
   assert.equal(await pending, false);
   assert.equal(launches, 0);

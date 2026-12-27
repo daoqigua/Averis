@@ -1010,7 +1010,7 @@ function createRulesLibrary(rootDir, options = {}) {
   //   内置 = system/default.template.json。供右栏拼接器「打开用户/内置模板格式」时恢复已有组成。
   function getPaperComposition(paperFormat) {
     const pf = String(paperFormat || '').replace(/^用户-/, '') || '';
-    if (pf === '数维杯秋季赛' || pf === '正大杯') {
+    if (['数维杯秋季赛','正大杯','亚太赛'].includes(pf)) {
       try {
         const jp = path.join(officialRoot, 'paper', 'system', 'competitions', pf, 'composition.json');
         if (fs.existsSync(jp)) {
@@ -1395,7 +1395,7 @@ function createRulesLibrary(rootDir, options = {}) {
       : getTemplates().find(t => t.paperFormat === paperFormat);
     const isUserComposition = userTemplate;
     let mainName = paperFormat; // builtin 默认赛名
-    const officialComposition = paperFormat === '数维杯秋季赛' || (paperFormat === '正大杯' && !useUserPaper)
+    const officialComposition = paperFormat === '数维杯秋季赛' || (['正大杯','亚太赛'].includes(paperFormat) && !useUserPaper)
       ? getPaperComposition(paperFormat)
       : null;
     if (officialComposition && officialComposition.ok) {
@@ -1441,7 +1441,7 @@ function createRulesLibrary(rootDir, options = {}) {
     // 2) 通用资源：format.cls + fonts/
     copyFileSafe(clsSrc, path.join(paperDst, 'format.cls'));
     copyDirSafe(fontsSrc, path.join(paperDst, 'fonts'));
-    // 赛题专属 LaTeX 支持文件（当前仅数维杯秋季赛）：与通用骨架并存，不影响其他模板。
+    // 赛题专属 LaTeX 支持文件：与通用骨架并存，不影响其他模板。
     if (fs.existsSync(customSupportSrc)) copyDirSafe(customSupportSrc, paperDst);
 
     // 3) 按「组成顺序」复刻章节 → 生成一级 \input 列表（变体按组成指定，缺省取「（默认）」）

@@ -19,7 +19,7 @@ function patchTaskFlow(source) {
       } catch (_) {}
     }
     if (userCfg.writingLang === 'en' || userCfg.writingLang === 'zh') writingLang = userCfg.writingLang;
-    taskPreferences = normalizeTaskPreferences({ ...currentSettings, writingLang });
+    taskPreferences = normalizeTaskPreferences({ ...currentSettings, writingLang }, isSurvey ? {} : userCfg);
     preferencePrompt = buildPreferencePrompt(taskPreferences);
     writeTaskPreferenceSnapshot(workDir, taskPreferences);
     if (isModify) {

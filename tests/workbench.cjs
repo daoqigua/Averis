@@ -1128,6 +1128,39 @@ async function panels({p,click,act,desktop}){
   console.log(desktop?'Electron':'Chrome','file drops, preview races, image recovery, three splitters and restored panels OK');
 }
 
+async function projectReview({p,click,act,desktop}){
+  await p.addInitScript(fixture,true);
+  await p.goto(url);
+  await p.waitForSelector('[data-action="restore-backup"]');
+  await p.evaluate(()=>{
+    const snapshot=qa.snap['D:/QA/traffic'];
+    const round=(id,label,mean)=>({runId:id,status:'finished',startedAt:new Date().toISOString(),artifacts:[
+      {relative:'求解/指标.csv',size:11,tables:[{sheet:'',columns:[{label,mean,count:12}]}]}]});
+    snapshot.history=[round('run-recent','距离 (km)',2),round('run-first','距离 (m)',1000)];
+    snapshot.run=snapshot.history[0];
+    snapshot.files.push({relative:'数据/原表.xlsx',size:3000,name:'原表.xlsx'});
+    const work=electronAPI.averisWorkbench;
+    electronAPI.averisWorkbench=(name,args)=>name==='systemMetrics'?Promise.resolve({success:true,cpu:31,totalBytes:8*1024**3,usedBytes:3*1024**3}):work(name,args);
+    const read=electronAPI.readFileContent;
+    electronAPI.readFileContent=async path=>path.endsWith('.xlsx')?{success:true,sheets:{上海:'区,数量\n甲,4\n乙,2',北京:'区,数量\n甲,10\n乙,20'}}:read(path);
+  });
+  await click('#avProjects [data-project$="/traffic"]');
+  await p.waitForFunction(()=>document.querySelector('#avSystem')?.textContent.includes('31%'));
+  await click('.av-history > summary');
+  await act('compare-runs');
+  assert.match(await p.innerText('#avRunDelta'),/差值 1（12 \/ 12/);
+  await click('.av-project-tabs [data-tab=materials]');
+  await click('[data-file$=".xlsx"]');
+  await p.waitForSelector('[data-sheet] [data-rows]');
+  assert.match(await p.innerText('[data-sheet]'),/甲\s*4/);
+  await p.selectOption('select[aria-label="选择工作表"]','1');
+  assert.match(await p.innerText('[data-sheet]'),/甲\s*10/);
+  await click('[data-act=disk-rename]');
+  assert.match(await p.innerText('#avDialog'),/磁盘文件名/);
+  await click('#avDialog button[value=cancel]');
+  console.log(desktop?'Electron':'Chrome','run comparison, system metrics, workbook sheets and physical rename dialog OK');
+}
+
 async function charts({p,click,act,desktop}){
   await p.addInitScript(fixture,true);
   await p.goto(url);await click('.av-continue .av-primary');await p.waitForSelector('#avInput');
@@ -1582,6 +1615,7 @@ async function auditUI({p,click,desktop}){
     if(process.argv.includes('--audit')){await run(desktop,paperEntry);await run(desktop,auditUI);continue;}
     if(process.argv.includes('--author')){await run(desktop,authoring);continue;}
     if(process.argv.includes('--paper')){await run(desktop,writing);await run(desktop,publishing);if(!desktop)await run(false,paperPreview);continue;}
+    if(process.argv.includes('--project-review')){await run(desktop,projectReview);continue;}
     if(process.argv.includes('--charts')){await run(desktop,charts);continue;}
     if(process.argv.includes('--panels')){await run(desktop,panels);continue;}
     if(process.argv.includes('--design')){await run(desktop,navigation);await run(desktop,collections);await run(desktop,design);continue;}

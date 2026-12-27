@@ -1,0 +1,13 @@
+'use strict';
+const path=require('node:path');
+const fs=require('node:fs');
+const {execFileSync}=require('node:child_process');
+const cwd=path.resolve(__dirname,'..');
+const dir=path.join(cwd,'dist','rust');
+const output=path.join(dir,'averis-core.node');
+if(process.platform!=='win32'||process.arch!=='x64')throw Error('此构建入口使用 Windows x64 目标');
+const opts={cwd,stdio:'inherit',windowsHide:true};
+execFileSync('cargo',['build','--locked','--release','--manifest-path','vendor/kernel-src/native/Cargo.toml','--target-dir',dir],opts);
+fs.copyFileSync(path.join(dir,'release','averis_core.dll'),output);
+execFileSync(process.execPath,['--test','tools/native-compat.test.js'],{...opts,env:{...process.env,AVERIS_TEST_NATIVE:output}});
+console.log('已验证原生模块',output);

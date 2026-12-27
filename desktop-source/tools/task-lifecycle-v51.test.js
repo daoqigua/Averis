@@ -20,6 +20,7 @@ const targets = [
   'src/services/task/index.js',
   'src/services/task/runner.js',
   'src/services/workbench-service.js',
+  'src/services/run-history.js',
   'src/ipc/settings.js',
   'src/core/task-status.js',
   'preload.js',
@@ -275,7 +276,12 @@ test('patched runner executes tracker and terminal lifecycle branches with revie
   assert.deepEqual(needsMaterial.finishArgs, [true], 'waiting-material path calls finish exactly once');
   assert.deepEqual(needsMaterial.stopped[0], ['fixture-project','waiting_material']);
 
-  const teamReview = runFixture({ isDiscussion:true });
+  const discussion = runFixture({ isDiscussion:true });
+  assert.deepEqual(discussion.states.map(event=>event.completionStatus), ['DISCUSSION_COMPLETE']);
+  assert.deepEqual(discussion.stopped[0], ['fixture-project','completed']);
+  assert.deepEqual(discussion.finishArgs, [true]);
+
+  const teamReview = runFixture({ isSurvey:true });
   assert.equal(teamReview.afterReview, false, 'TEAM_REVIEW_PENDING returns before the material branch');
   assert.deepEqual(teamReview.states.map(event=>event.completionStatus), ['TEAM_REVIEW_PENDING']);
   assert.deepEqual(teamReview.states.map(event=>event.status), ['stopped']);

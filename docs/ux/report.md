@@ -417,6 +417,8 @@ npm install --prefix node_modules/averis-qa --no-save --no-package-lock playwrig
 node tests/workbench.cjs --design
 node tests/workbench.cjs --panels
 node tests/workbench.cjs --charts
+node tests/workbench.cjs --project-review
+node tests/workbench.cjs --audit
 node tests/workbench.cjs
 ```
 
@@ -478,9 +480,23 @@ node tests/workbench.cjs --documents
 
 新增场景含 [948 × 937 首屏](after/compact.png)、[项目列表](after/projects.png)、[市场调查](after/survey.png)、[缺项提示](after/missing.png)、[数表图形](after/chart.png)、[侧边查资料](after/inspector.png)、[论文偏好](after/ed-settings.png)、[测试编译错误](after/compile.png)、[浏览器论文](after/browser-editor.png)、[深色模式](after/dark.png)、[小屏首页](after/small-dashboard.png)、[小屏求解](after/small-solve.png)、[小屏论文](after/small-editor.png)、[大屏求解](after/large-solve.png)。
 
-## 遗留问题和下一阶段
+## 当时的遗留问题和下一阶段
 
 1. **发布前优先做正式桌面联调。** 在隔离的真实项目上验证服务凭据保存、预检、启动与停止、断线重连、阶段确认、冷启动重放、备份恢复及成果 ZIP。使用含中文路径、公式、插图、参考文献和多文件引用的论文核对正式 PDF 预览、编译与 Word 版式。
 2. **文件操作的权限和范围。** 目前改名、归档和移出只改变本机显示，移出仍可恢复，原文件仍可被内核读取。若要物理删除或更改路径，需由桌面端提供安全的重命名、引用更新、回收站与撤销契约。浏览器只保存文字和文件描述，清除站点数据将丢失本地草稿。
 3. **跨运行证据与资源监控。** 现有快照无法确认每个文件属于哪一轮，缺少跨重启完整历史和 CPU、内存数据。建议主进程返回运行清单、产物时间及关联标识和可用资源字段，再做指定运行间的自动对照。当前仅能手动选择实际数表比较。
 4. **更多真实数据和可用性测试。** 图表目前主要面向 CSV、TSV、扁平 JSON。大文件、工作簿、复杂模型摘要和同单位对齐仍需扩展。建议邀请三类真实用户在限时任务中测试理解成本、误操作和求助次数，并覆盖 Windows 125% / 150% 缩放及读屏操作。
+
+## r25 后续实现与核对范围
+
+本节更新上面的计划，保留原验收结果。新版工作台继续使用晴空澄蓝浅色界面。
+
+| 场景 | 当前行为 | 验证边界 |
+| --- | --- | --- |
+| 文件管理 | 桌面端可改磁盘文件名、移入项目回收站、恢复和撤销。改名时处理常见 UTF-8 源码中的相对路径及 LaTeX 章节引用。 | 仅限项目内可编辑文件。同名目标或引用已被后续编辑时会拒绝覆盖。变量拼接、二进制文档内的路径需人工核对。 |
+| 历史与监控 | 本机保存各轮记录，按文件大小与修改时间关联变动成果。可选择两轮比较，并查看整机 CPU 与内存。 | 从启用新版记录开始。未留存的历史轮次、外部修改后的归属无法还原。运行对照使用各轮结束时的统计值。 |
+| 表格 | 桌面端支持切换 Excel 工作表。JSON 对象逐层展开，数组字段保留为文本。对照可换算质量、长度、时间、人民币金额、功率和能量的常用表头单位。 | 桌面端表格读取上限 8 MiB。每表最多 10 万数据行、128 列和约 200 万个单元格。表格、图形及拟合预览至多 1,000 行或 24,000 个单元格。均值对照与复制使用全部解析行。 |
+| 恢复 | 从完整备份 ZIP 恢复到独立目录，验证路径、CRC、记录和随包的规则快照，再将项目加入列表。 | 只导入可信的 Averis 备份。解压上限为 2 万个文件、4 GiB，项目记录上限 16 MiB。CRC 用于发现文件损坏，无法证明来源。 |
+| 任务与论文 | 只读讨论和市调确认分开处理。启动、停止超时会查询内核状态。换模板前先备份原稿，导出 Word 时核对有效章节。 | 桌面内核串联测试用隔离目录和模拟模型接口，覆盖项目创建、换模板、求解参数、备份、恢复和恢复后的再次提交。 |
+
+`--project-review` 在 Chrome 和隐藏的 Electron 窗口检查历史对照、资源显示、工作表切换和磁盘改名对话框。底层文件变更与恢复由 [内核测试](../../desktop-source/tools/workbench.test.js) 和 [装配测试](../../desktop-source/tools/assembled-flows.test.js) 使用真实临时文件验证。正式版凭据、联网求解、用户研究和不同系统缩放下的人工验收仍需单独执行。

@@ -1,0 +1,21 @@
+[package]
+name = "averis-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+napi = { version = "2", default-features = false, features = ["napi6"] }
+napi-derive = "2"
+aes-gcm = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
+hex = "0.4"
+ed25519-dalek = { version = "2", features = ["pem"] }
+
+[build-dependencies]
+napi-build = "2"

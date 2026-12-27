@@ -155,3 +155,102 @@ test('full project backup preserves raw inputs and chat but excludes connection 
   const bytes=fs.readFileSync(r.path).toString('utf8');
   assert.match(bytes,/a\.csv/);assert.match(bytes,/\.averis-chat\.json/);assert.match(bytes,/\.parse-resources\/rules\.md/);assert.ok(!bytes.includes('.env'));
 });
+
+test('an empty data file cannot count as stage evidence, but its corrected copy can',t=>{
+  const h=harness(t),params={path:h.project,stage:'scope',files:['数据/a.csv']};
+  fs.writeFileSync(path.join(h.project,'数据/a.csv'),'');
+  assert.throws(()=>h.dispatch('confirmStage',params),/空文件/);
+  fs.writeFileSync(path.join(h.project,'数据/a.csv'),'a,b');
+  assert.equal(h.dispatch('confirmStage',params).approvals[0].valid,true);
+});
+
+test('physical rename updates references, trash is reversible across restarts and undo never overwrites edits',t=>{
+  const h=harness(t),file=path.join(h.project,'main.tex'),call=(action,args={})=>h.dispatch(action,{path:h.project,...args});
+  fs.writeFileSync(file,'\\input{数据/a.csv}\n数据/a.csv.bak\n');
+  assert.throws(()=>call('fileRename',{relative:'数据/a.csv',name:'../b.csv'}));
+  const moved=call('fileRename',{relative:'数据/a.csv',name:'b.csv'});
+  assert.equal(moved.relative,'数据/b.csv');
+  assert.equal(fs.readFileSync(file,'utf8'),'\\input{数据/b.csv}\n数据/a.csv.bak\n');
+  call('fileTrash',{relative:moved.relative});
+  assert.equal(fs.existsSync(path.join(h.project,moved.relative)),false);
+  const fresh=createStore(path.join(h.base,'store'),h.options);
+  assert.equal(fresh.dispatch('projectRead',{path:h.project}).trash.length,1);
+  fresh.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(path.join(h.project,moved.relative),'utf8'),'a,b\n1,2');
+  fresh.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(file,'utf8'),'\\input{数据/a.csv}\n数据/a.csv.bak\n');
+  call('fileRename',{relative:'数据/a.csv',name:'b.csv'});
+  fs.appendFileSync(file,'Later change');
+  assert.throws(()=>call('fileUndo'),/改动/);
+  assert.match(fs.readFileSync(file,'utf8'),/Later change/);
+});
+
+test('restoring a complete backup verifies content and creates a second project without overwriting the original',async t=>{
+  const h=harness(t),workspace=path.join(h.base,'projects');fs.mkdirSync(workspace);
+  let pick=h.base;
+  fs.writeFileSync(path.join(h.project,'.averis-project.json'),JSON.stringify({format:'averis.project/v1',title:'原件',template:'高教社杯'}));
+  const options={...h.options,workspaceRoot:()=>workspace,projectAllowed:p=>p===h.project||path.dirname(p)===workspace,dialog:{showOpenDialog:async()=>({filePaths:[pick]})}};
+  const store=createStore(path.join(h.base,'backup'),options);
+  const run=store.beginRun(h.project,'local','solve');
+  for(const name of ['结果.csv','已改.csv'])fs.writeFileSync(path.join(h.project,name),'score\n42');
+  store.runEvent(h.project,run,'done');
+  fs.writeFileSync(path.join(h.project,'已改.csv'),'score\n100');
+  const archived=await store.dispatch('projectBackup',{path:h.project});pick=archived.path;
+  fs.writeFileSync(path.join(h.project,'数据/a.csv'),'Later');
+  const first=await store.dispatch('projectRestore');
+  for(const dir of ['题目','求解','论文'])assert.ok(fs.existsSync(path.join(first.path,dir)),dir);
+  assert.equal(fs.readFileSync(path.join(first.path,'数据/a.csv'),'utf8'),'a,b\n1,2');
+  assert.equal(fs.readFileSync(path.join(h.project,'数据/a.csv'),'utf8'),'Later');
+  const restored=store.dispatch('projectRead',{path:first.path});
+  assert.equal(restored.files.find(row=>row.name==='结果.csv').runId,run.runId);
+  assert.equal(restored.files.find(row=>row.name==='已改.csv').runId,undefined);
+  assert.notEqual((await store.dispatch('projectRestore')).path,first.path);
+  fs.writeFileSync(pick,'Incomplete');
+  await assert.rejects(store.dispatch('projectRestore'));
+  assert.equal(fs.readdirSync(workspace).length,2);
+});
+
+test('legacy math discussion records recover while actual survey approvals remain required',t=>{
+  const h=harness(t),run=h.store.beginRun(h.project,'m','discussion');
+  h.store.runEvent(h.project,run,'state',{status:'stopped',completionStatus:'TEAM_REVIEW_PENDING'});
+  const fresh=createStore(path.join(h.base,'store'),h.options);
+  for(const template of ['高教社杯','正大杯']){
+    fs.writeFileSync(path.join(h.project,'.averis-project.json'),JSON.stringify({template}));
+    assert.equal(fresh.projectSummary(h.project).status,template==='正大杯'?'待队员确认':'已停止');
+    assert.equal(fresh.dispatch('projectRead',{path:h.project}).run.status,template==='正大杯'?'waiting_user':'stopped');
+  }
+});
+
+test('runner cleanup before delivering done must not turn a successful solve into a failure',t=>{
+  const h=harness(t),run=h.store.beginRun(h.project,'m','continue');
+  h.store.endRun(h.project,run,true,false);
+  fs.writeFileSync(path.join(h.project,'result.csv'),'score\n42');
+  h.store.runEvent(h.project,run,'done',{completionStatus:'COMPLETE'});
+  const current=h.dispatch('projectRead',{path:h.project});
+  assert.equal(current.run.status,'finished');
+  assert.equal(current.history[0].status,'finished');
+  assert.equal(current.history[0].artifacts[0].relative,'result.csv');
+});
+
+test('project helpers and files outside a registered project cannot be renamed or trashed',t=>{
+  const h=harness(t),call=relative=>h.dispatch('fileTrash',{path:h.project,relative});
+  const relative='求解/special.py';
+  fs.mkdirSync(path.join(h.project,'求解'));
+  fs.writeFileSync(path.join(h.project,relative),'print(42)');
+  fs.writeFileSync(path.join(h.project,'.parse-resource-provenance.json'),JSON.stringify({entries:[{relativePath:relative}]}));
+  assert.throws(()=>call(relative),/工作台管理/);
+  h.options.editAllowed=()=>false;
+  assert.throws(()=>call('数据/a.csv'),/项目/);
+  assert.ok(fs.existsSync(path.join(h.project,'数据/a.csv')));
+});
+
+test('import rejects an invalid resource snapshot without publishing a half-restored project',async t=>{
+  const h=harness(t),root=path.join(h.base,'restored');
+  let pick=h.base;
+  fs.writeFileSync(path.join(h.project,'.parse-resource-provenance.json'),'{}');
+  const store=createStore(path.join(h.base,'backup'),{...h.options,workspaceRoot:()=>root,
+    projectAllowed:p=>p===h.project||path.dirname(p)===root,dialog:{showOpenDialog:async()=>({filePaths:[pick]})}});
+  pick=(await store.dispatch('projectBackup',{path:h.project})).path;
+  await assert.rejects(store.dispatch('projectRestore'),/RESOURCE|快照/);
+  assert.deepEqual(fs.readdirSync(root),[]);
+});

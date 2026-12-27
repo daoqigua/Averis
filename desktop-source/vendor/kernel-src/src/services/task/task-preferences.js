@@ -39,7 +39,7 @@ function enabledText(settings, enabledKey, valueKey, maxLength) {
   return isEnabled(settings[enabledKey]) ? cleanText(settings[valueKey], maxLength) : '';
 }
 
-function normalizeTaskPreferences(input = {}) {
+function normalizeTaskPreferences(input = {}, project = {}) {
   const settings = input && typeof input === 'object' ? input : {};
   const writingLang = settings.writingLang === 'en' ? 'en' : 'zh';
   const requestedPalette = cleanText(settings.chartPalette, 40) || 'academic';
@@ -51,8 +51,8 @@ function normalizeTaskPreferences(input = {}) {
   return {
     schemaVersion: 2,
     team: {
-      code: enabledText(settings, 'enableTeamCode', 'teamCode', 80),
-      group: enabledText(settings, 'enableGroup', 'group', 80),
+      code: typeof project.team === 'string' ? cleanText(project.team, 24) : enabledText(settings, 'enableTeamCode', 'teamCode', 80),
+      group: typeof project.group === 'string' ? cleanText(project.group, 80) : enabledText(settings, 'enableGroup', 'group', 80),
       problemNumber: enabledText(settings, 'enableProblemNum', 'problemNumber', 40),
     },
     writingLang,

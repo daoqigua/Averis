@@ -51,5 +51,6 @@ test('read-only discussions restrict tools and leave solver files unchanged thro
   assert.equal(initialized,false);
   assert.ok(events.some(e=>e.type==='state'&&e.payload.message?.includes('讨论结束')));
   assert.ok(!events.some(e=>e.payload.content?.includes('市调交接')));
+  assert.equal(events.filter(e=>e.type==='state').at(-1).payload.completionStatus,'DISCUSSION_COMPLETE');
   assert.deepEqual(snapshot(),before);
 });

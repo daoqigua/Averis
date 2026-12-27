@@ -71,21 +71,22 @@ function setCurrentTemplate(templateName) {
 // 注入有效的封面信息到论文模板。
 //   学校、队员和指导老师已从求解设置移除，保留同名宏的空白写入，
 //   用于清理旧论文中可能残留的个人信息。
-function injectTeamInfo(teamCode, problemNumber) {
+function injectTeamInfo(teamCode, problemNumber, snapshot, workDir) {
   const ctx = _ctx;
   try {
-    const paperTex = path.join(ctx.getWorkDir(), '论文', '论文.tex');
+    const root = workDir || ctx.getWorkDir();
+    const paperTex = path.join(root, '论文', '论文.tex');
     if (!fs.existsSync(paperTex)) return { success: false, error: '论文模板不存在' };
     let content = fs.readFileSync(paperTex, 'utf-8');
-    if (require('./task/survey-prompt').isSurveyWorkspace(ctx.getWorkDir())) return { success: true, unchanged: true };
+    if (require('./task/survey-prompt').isSurveyWorkspace(root)) return { success: true, unchanged: true };
 
     // 读取当前仍启用的队伍信息设置（队伍编号/组别/题号）
     // 必须走 getAllSettings()（自动解密），直接读 r.value 拿到的是 AES-GCM 密文，
     //   会写进封面 \group{} 等宏导致编译出来是一串 hex 乱码（见 P1: 封面乱码修复）
     let s = {};
-    try { s = ctx.db.getAllSettings(); } catch {}
+    if (!snapshot) try { s = ctx.db.getAllSettings(); } catch {}
 
-    const preferences = normalizeTaskPreferences(s);
+    const preferences = snapshot || normalizeTaskPreferences(s);
     const enabledTeam = preferences.team;
     const escapeLatex = function(value) {
       const escaped = {
@@ -116,14 +117,15 @@ function injectTeamInfo(teamCode, problemNumber) {
     // 更新已存在的宏；缺失的收集后插入到 \begin{document} 之后（须在封面渲染前设置 token）
     let missingBlock = '';
     for (const name in values) {
-      const re = new RegExp('\\\\' + name + '\\{[^}]*\\}');
+      if (snapshot && !['tihao','baominghao','group'].includes(name)) continue;
+      const re = new RegExp('\\\\' + name + '\\{(?:\\\\.|[^{}\\\\]|\\{\\})*\\}', 'g');
       if (re.test(content)) {
-        content = content.replace(new RegExp('\\\\' + name + '\\{[^}]*\\}', 'g'), '\\' + name + '{' + values[name] + '}');
+        content = content.replace(re, () => '\\' + name + '{' + values[name] + '}');
       } else {
         missingBlock += '\\' + name + '{' + values[name] + '}\n';
       }
     }
-    if (missingBlock) {
+    if (!snapshot && missingBlock) {
       if (/\\begin\{document\}/.test(content)) {
         content = content.replace(/\\begin\{document\}/, '\\begin{document}\n' + missingBlock);
       } else {
@@ -132,8 +134,8 @@ function injectTeamInfo(teamCode, problemNumber) {
     }
 
     // 兼容旧占位符
-    content = content.replace(/\\teamcode\{[^}]*\}/g, '\\teamcode{' + values.baominghao + '}');
-    content = content.replace(/\\problemnumber\{[^}]*\}/g, '\\problemnumber{' + values.tihao + '}');
+    content = content.replace(/\\teamcode\{(?:\\.|[^{}\\]|\{\})*\}/g, () => '\\teamcode{' + values.baominghao + '}');
+    content = content.replace(/\\problemnumber\{(?:\\.|[^{}\\]|\{\})*\}/g, () => '\\problemnumber{' + values.tihao + '}');
 
     // 只有内容真正变化才写盘。每次启动重写会把用户手动改过的封面/正文当作"被改乱"；
     //   对比原内容，无变化直接返回（也避免无意义地刷新 mtime 触发实时面板重载）。

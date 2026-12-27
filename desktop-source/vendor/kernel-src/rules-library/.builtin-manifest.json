@@ -1,6 +1,6 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "ec923a2ea440e8f3",
+  "version": "ac3f54f1c13c26f3",
   "files": {
     "common/主引导.md": {
       "size": 6295,
@@ -235,9 +235,10 @@
       "hash": "bf565020ed350fa02d0469fbbaf6d609611bcc64b8a4bb425c30df11ced24d23"
     },
     "paper/system/competitions/正大杯/rules.md": {
-      "size": 3881,
-      "hash": "69a4d7a705ea16cfbe8179386b63114206050206ac75e235a2c1ca6f16b852aa",
+      "size": 4015,
+      "hash": "9692c7f274a8859804c7ab55fc99de162ad5f15750317b5946242e9c355ef835",
       "previousHashes": [
+        "69a4d7a705ea16cfbe8179386b63114206050206ac75e235a2c1ca6f16b852aa",
         "6df0f42c3db3fd3e0ab25c2847e276b21038d0d3ae6880b3523451293b12b7c7"
       ]
     },
@@ -333,8 +334,11 @@
       ]
     },
     "paper/system/latex-support/正大杯/市调交接.md": {
-      "size": 414,
-      "hash": "635d7adc546489b9f74d4aef966a4231c084541c1a4f7f61fb9d13d57c8b7bd3"
+      "size": 431,
+      "hash": "01703ddd7c2899468917be543e8ece29e9032a33b352f51d50cbf6388b50ba70",
+      "previousHashes": [
+        "635d7adc546489b9f74d4aef966a4231c084541c1a4f7f61fb9d13d57c8b7bd3"
+      ]
     },
     "paper/system/latex-support/正大杯/附录.tex": {
       "size": 639,

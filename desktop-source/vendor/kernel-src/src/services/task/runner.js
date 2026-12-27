@@ -1074,13 +1074,15 @@ function createRunner(ctx) {
         settleBilling(usageRecord.estimatedCost);
         if (isSurvey || isDiscussion) {
           const message = isDiscussion ? '讨论结束，未授权模型修改文件。' : '本轮市调协作结束。请核对「论文/市调交接.md」并继续确认下一阶段；此状态不代表参赛稿已验收。';
-          if (ctx.workspace && hasProject) ctx.workspace.markTaskStopped(projectPath, 'waiting_user');
+          const completionStatus = isDiscussion ? 'DISCUSSION_COMPLETE' : 'TEAM_REVIEW_PENDING';
+          const finalStatus = isDiscussion ? 'completed' : 'waiting_user';
+          if (ctx.workspace && hasProject) ctx.workspace.markTaskStopped(projectPath, finalStatus);
           if (taskLogId && ctx.db) {
-            try { ctx.db.prepare("UPDATE task_logs SET status = 'waiting_user', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(durationMs, inputTokens, outputTokens, JSON.stringify({ ...usageRecord, completionStatus: 'TEAM_REVIEW_PENDING' }), taskLogId); } catch {}
+            try { ctx.db.prepare("UPDATE task_logs SET status = ?, finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(finalStatus, durationMs, inputTokens, outputTokens, JSON.stringify({ ...usageRecord, completionStatus }), taskLogId); } catch {}
           }
           closeOpenBlocks('done');
           send('text', { content: '\n\n' + message });
-          send('state', { status: 'stopped', completionStatus: 'TEAM_REVIEW_PENDING', message });
+          send('state', { status: 'stopped', completionStatus, message });
           finish(true);
           return;
         }
@@ -1185,6 +1187,9 @@ function createRunner(ctx) {
           // gap appears.  Clearing here keeps the guard from blocking forever.
           clearReworkGuard(workDir);
           closeOpenBlocks('done');
+          if (apiConfig.autoOpen && outputTimestampDir && completionStatus !== 'INCOMPLETE') {
+            require('electron').shell.openPath(outputTimestampDir).catch(() => {});
+          }
           send('done', {
             steps: stepCount,
             tokens: { input: inputTokens, output: outputTokens },

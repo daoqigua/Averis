@@ -52,7 +52,7 @@
       });
     }
     function eligibleApprovalFiles() {
-      return (Array.isArray(ctx.snapshot?.files) ? ctx.snapshot.files : []).filter(f => f && typeof f.relative === 'string' && typeof f.name === 'string' && !f.scaffold && !INTERNAL.test(f.relative) && !TEMPLATE.test(f.relative + ' ' + f.name) && !/^求解\/(?:engines|domain_packs)\//.test(f.relative) && (!filter || (f.relative + ' ' + f.name).toLowerCase().includes(filter.toLowerCase())));
+      return (Array.isArray(ctx.snapshot?.files) ? ctx.snapshot.files : []).filter(f => f && typeof f.relative === 'string' && typeof f.name === 'string' && !f.scaffold && Number(f.size)!==0 && !INTERNAL.test(f.relative) && !TEMPLATE.test(f.relative + ' ' + f.name) && !/^求解\/(?:engines|domain_packs)\//.test(f.relative) && (!filter || (f.relative + ' ' + f.name).toLowerCase().includes(filter.toLowerCase())));
     }
     function rememberFiles() {
       const list=host.querySelector('.av-i-files'), brief=host.querySelector('.av-brief');
@@ -83,7 +83,7 @@
         const info=fileInfo(f.relative);
         return `<button type="button" class="av-i-file ${selected===f.relative?'selected':''}" aria-current="${selected===f.relative}" data-file="${esc(f.relative)}">
           <span class="av-ext">${esc(f.name.includes('.')?f.name.split('.').pop().slice(0,5).toUpperCase():'文件')}</span>
-          <span class="av-i-file-name"><strong>${esc(info.alias||f.name)}</strong><small>${category(f,input)} · ${esc(f.relative)}</small></span>
+          <span class="av-i-file-name"><strong>${esc(info.alias||f.name)}</strong><small>${category(f,input)} · ${esc(f.relative)}${f.runId?' · 运行 '+esc(f.runId):''}</small></span>
           <span class="av-i-file-size">${bytes(f.size)}</span></button>`;
       }).join('')}</div>`:'';
       const empty=()=>{
@@ -115,6 +115,9 @@
         ${ctx.inline?'':`<div class="av-i-tabs" id="avInspectorTabs" role="tablist" aria-label="检查器">${[['results','成果'],['materials','资料'],['versions','版本']].map(([key,label])=>`<button data-tab="${key}" aria-current="${ctx.tab===key?'page':'false'}" class="${ctx.tab===key?'active':''}">${label}</button>`).join('')}</div>`}
         <section class="av-i-content">${ctx.tab==='versions'?(ctx.desktop?renderVersions(run):ctx.stateMessage('desktop','请在桌面版查看版本','可比较文件快照和恢复历史版本。')):`
         ${uploads}${approvalUI}
+        ${ctx.desktop&&ctx.snapshot?.undoFile?`<details class="av-brief"><summary>文件操作与回收站 · ${ctx.snapshot.trash?.length||0}</summary>
+        <button class="av-i-btn" data-act="undo-file">撤销上次操作 · ${esc(ctx.snapshot.undoFile)}</button>
+        ${(ctx.snapshot.trash||[]).map(row=>`<button class="av-i-btn" data-act="undo-file" data-id="${esc(row.id)}">恢复 ${esc(row.from)}</button>`).join('')}</details>`:''}
         ${input&&project.brief?`<details class="av-brief" ${view.briefOpen?'open':''}><summary>查看已保存的题面与目标</summary><pre>${esc(project.brief)}</pre></details>`:''}
         <div class="av-file-space"><div id="${host.id}List"><div class="av-file-filter">
           <input type="search" data-filter aria-label="搜索文件" value="${esc(filter)}" placeholder="搜索文件">
@@ -154,6 +157,7 @@
         ${ctx.desktop&&/\.(?:pdf|docx?|xlsx?|csv|png|jpe?g|txt|md|tex)$/i.test(ext)?'<button class="av-i-btn" data-act="open">打开</button>':''}
         ${/\.tex$/i.test(ext)&&ctx.desktop?'<button class="av-i-btn" data-action="editor">编辑论文</button>':''}
         <button class="av-i-btn" data-act="reference">引用</button>
+        ${ctx.desktop&&!ctx.busy&&/^(题目|数据|论文|求解)\//.test(relative)&&!TEMPLATE.test(relative)?'<button class="av-i-btn" data-act="disk-rename">磁盘改名</button><button class="av-i-btn danger" data-act="disk-trash">移入回收站</button>':''}
         <button class="av-i-btn" data-act="rename">修改显示名</button><button class="av-i-btn" data-act="hide" title="仅更改列表显示，保留原始文件">${fileInfo(relative).hidden?'恢复':'移出'}</button></header>`;
       const ready=()=>!disposed && token===epoch;
       box.innerHTML=header+'<div class="av-preview-body" aria-busy="true">'+ctx.stateMessage('loading','正在读取文件…')+'</div>';
@@ -161,7 +165,8 @@
       try {
         if (TEXT.test(ext)) {
           if (!api.readFileContent) throw Error('文本预览接口不可用');
-          const r = await api.readFileContent(fullPath(relative), { maxBytes: MAX_TEXT });
+          const table=/\.(csv|tsv|json)$/i.test(ext);
+          const r = await api.readFileContent(fullPath(relative), { maxBytes: table?8*1024*1024:MAX_TEXT });
           if (disposed || token !== epoch) return;
           if (!r?.success) throw Error(r?.error || '读取失败');
           const content = String(r.text || '');
@@ -169,7 +174,7 @@
           if(!shown){body.innerHTML=ctx.stateMessage('file','此文件为空','文件读取成功，暂时没有可显示的文字。');return;}
           const truncated = !!r.truncated || content.length > MAX_TEXT;
           body.innerHTML='<div data-data></div>';
-          if(truncated||!root.AverisResults?.show(body.firstElementChild,relative,shown,project.path,say)) {
+          if(!table||r.truncated||!root.AverisResults?.show(body.firstElementChild,relative,content,project.path,say)) {
             body.innerHTML=`<pre>${esc(shown)}</pre>${truncated?'<p class="av-i-truncated">预览已截断（最多 512 KB），不绘制不完整数据。</p>':''}`;
           }
         } else if (IMAGE.test(ext)) {
@@ -221,6 +226,17 @@
           if (r._tooLarge) throw Error('表格超过 8 MB，无法安全解析预览');
           const entries = Object.entries(r.sheets || {});
           if (!entries.length) throw Error('此表格没有可预览的工作表');
+          if(root.AverisResults?.show){
+            body.innerHTML=`<label>工作表 <select aria-label="选择工作表">${entries.map(([name],n)=>`<option value="${n}">${esc(name)}</option>`).join('')}</select></label><div data-sheet></div>`;
+            const picker=body.querySelector('select'),panel=body.querySelector('[data-sheet]');
+            const showSheet=()=>{
+              const [name,text]=entries[Number(picker.value)];
+              const target=document.createElement('div');panel.replaceChildren(target);
+              if(!root.AverisResults.show(target,relative+' · '+name+'.csv',String(text||''),project.path,say))
+                panel.innerHTML='<pre>'+esc(String(text||'').slice(0,MAX_TEXT))+'</pre>';
+            };
+            picker.onchange=showSheet;showSheet();return;
+          }
           let remaining = MAX_TEXT, truncated = false;
           const sheets = [];
           for (const [name, value] of entries) {
@@ -330,7 +346,7 @@
       if(!e.target.matches('[data-table-file]'))return;
       const file=e.target.files[0];e.target.value='';
       if(!file)return;
-      if(file.size>MAX_TEXT)return say('表格预览上限为 512 KB。','warning');
+      if(file.size>8*1024*1024)return say('表格分析上限为 8 MB。','warning');
       const current=++epoch;
       try {
         const text=await file.text();
@@ -344,6 +360,20 @@
     }
     host.addEventListener('input', onInput);
     function onInput(e) { if (!e.isComposing && e.target.matches('[data-filter]')) { filter = e.target.value; render(); const q=host.querySelector('[data-filter]'); if(q){q.focus();q.setSelectionRange(filter.length,filter.length);} } }
+    async function editFile(action,args) {
+      try{
+        const result=await api.averisWorkbench(action,{path:project.path,...args});
+        if(!result?.success)throw Error(result?.error||'文件操作失败');
+        const info={...project.fileInfo};
+        if(result.relative&&info[result.previous]){
+          info[result.relative]=info[result.previous];delete info[result.previous];ctx.update({fileInfo:info});
+        }
+        selected=view.selected=result.relative||'';
+        chosen.clear();
+        await ctx.refresh();
+        say(action==='fileTrash'?'已移入项目回收站，可随时恢复。':'文件已更新，关联更新 '+result.updated+' 个引用文件。','success');
+      }catch(error){say(error.message,'error');}
+    }
     async function onClick(e) {
       const tab=e.target.closest('button[data-tab]');
       if(tab){
@@ -371,6 +401,14 @@
             if(result===false||result?.success===false)throw Error(result?.error||'无法打开该文件');
           }catch(error){say(error.message,'error');}
           break;
+        case 'disk-rename': {
+          const relative=selected;
+          ctx.renameFile(relative.split('/').pop(),name=>editFile('fileRename',{relative,name}),true);break;
+        }
+        case 'disk-trash':
+          if(confirm('将 '+selected+' 移入项目回收站？恢复前引用将不可用。'))await editFile('fileTrash',{relative:selected});
+          break;
+        case 'undo-file':await editFile('fileUndo',{id:b.dataset.id});break;
         case 'hide':
         case 'rename': {
           const file=selected, info={...fileInfo(file)};
