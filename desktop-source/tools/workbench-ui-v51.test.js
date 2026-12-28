@@ -825,3 +825,52 @@ test('a saved long task remains retryable after reopening and an oversized draft
   assert.equal(sent.length,2);
   assert.match(h.doc.main.innerHTML,/200000/);
 });
+
+test('a busy kernel keeps stop available when the parallel snapshot times out or rejects',async()=>{
+  for(const timeout of [true,false]){
+    const reply=deferred(),blocked=deferred();let runId;
+    const h=fixture({
+      launchTask:(_,config)=>{runId=config.clientRunId;return reply.promise;},
+      getTaskState:async()=>({isRunning:true})
+    });
+    await h.flush();
+    const t=h.window.__test,submit=t.submitTask('检查','solve','local');await h.flush();
+    const read=h.api.averisWorkbench;
+    h.api.averisWorkbench=(name,p)=>name==='projectRead'?blocked.promise:read(name,p);
+    h.fireTimers(15000);await h.flush();
+    if(timeout)h.fireTimers(5000);else blocked.reject(Error('暂时不可读'));
+    await h.flush();
+    assert.match(h.doc.main.innerHTML,/data-action="stop"/);
+    reply.resolve({success:true});await h.flush();
+    h.event({type:'state',payload:{runId,projectPath:'C:/A',sequence:1,status:'running'}});
+    assert.equal(await submit,true);
+    assert.equal(t.state.run.status,'running');
+    assert.equal(t.state.pendingTaskDurable,null);
+  }
+});
+
+test('returning during launch releases a refused request and offers the original draft',async()=>{
+  const reply=deferred(),drafts=new Map(),sent=[];
+  const h=fixture({launchTask:(_,config,prompt)=>{
+    sent.push(prompt);
+    return sent.length===1?reply.promise:Promise.resolve({success:true});
+  }});
+  await h.flush();
+  const t=h.window.__test,call=h.api.averisWorkbench;
+  h.api.averisWorkbench=async(action,p)=>{
+    if(action==='draftSave'){drafts.set(p.key,p);return {success:true};}
+    if(action==='draftLoad')return {success:true,draft:drafts.get(p.key)};
+    return call(action,p);
+  };
+  const submit=t.submitTask('核对资料','solve','local');await h.flush();
+  assert.equal(sent.length,1);
+  h.triggerClick({project:'C:/B'});await h.flush();
+  h.triggerClick({project:'C:/A'});await h.flush();
+  reply.resolve({success:false,error:'启动已取消'});
+  await submit;await h.flush();
+  assert.equal(t.state.busy,false);
+  assert.equal(t.state.run.runId,'run-A');
+  assert.match(h.doc.main.innerHTML,/data-action="resume-pending-task"/);
+  h.triggerClick({action:'resume-pending-task'});await h.flush();
+  assert.deepEqual(sent,['核对资料','核对资料']);
+});

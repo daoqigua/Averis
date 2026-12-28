@@ -1074,7 +1074,10 @@
         if(!error.timeout)throw error;
       }
       state.uncertainStarts.add(key);
-      const [kernel,snapshot]=await withDeadline(Promise.all([api.getTaskState?.(),api.averisWorkbench('projectRead',{path,historyLimit:0})]),5000);
+      const [kernel,snapshot]=await Promise.all([
+        withDeadline(api.getTaskState?.(),5000).catch(()=>null),
+        withDeadline(api.averisWorkbench('projectRead',{path,historyLimit:0}),5000).catch(()=>null)
+      ]);
       const run=snapshot?.run;
       if(run?.runId===config.clientRunId&&run.status!=='failed'){state.uncertainStarts.delete(key);return {success:true,run};}
       // The SDK and input reader start before the new run has a snapshot.
@@ -1408,6 +1411,19 @@
     if(state.pendingStarts.has(lockKey)||state.stopRequests.has(lockKey))return false;
     const current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath);
     const preflight=state.preflight;
+    function releaseStart(accepted=false){
+      if(state.pendingStarts.get(lockKey)!==task)return;
+      state.pendingStarts.delete(lockKey);
+      if(generation===state.generation||!pathsEqual(state.active?.path,projectPath))return;
+      // Reopening the project may have installed a placeholder for this request.
+      if(!accepted&&state.currentRunId===task.clientRunId&&state.run?.status==='starting'){
+        state.currentRunId=null;state.run=null;state.eventSequence=0;
+        state.knownRunByPath.delete(projectPath);
+        state.busy=projectBusy(projectPath);
+        state.pendingTaskDurable={...task,projectPath};
+      }
+      loadRunState();
+    }
     state.pendingStarts.set(lockKey,task);state.busy=true;
     try{
       const snapshot=await withDeadline(api.averisWorkbench('projectRead',{path:projectPath,historyLimit:0}),10000);
@@ -1431,9 +1447,7 @@
     }catch(error){
       if(current()&&state.preflight===preflight&&!preflight?.paused){state.preflight={status:'blocked',checks:[],warnings:[],blockers:[{label:'项目状态复核',detail:error.message}],pendingTask:task};state.busy=false;render();}
       return false;
-    }finally{
-      if(state.pendingStarts.get(lockKey)===task)state.pendingStarts.delete(lockKey);
-    }
+    }finally{releaseStart();}
     if(!current()||(preflight&&(preflight.paused||state.view!=='preflight'||state.preflight!==preflight)))return false;
     state.pendingStarts.set(lockKey,task);
     const runId=task.clientRunId,userMessage={role:'user',text:task.prompt,at:Date.now()};
@@ -1465,6 +1479,7 @@
       autoOpen:projectType==='survey'?false:(typeof projectConfig.autoOpen==='boolean'?projectConfig.autoOpen:defaults.autoOpen),
       outDir:projectType==='survey'?'':(projectConfig.outDir || defaults.outDir)
     };
+    let accepted=false;
     const preferencesSynced=await persistProjectPreferences(projectPath,config);
     if(!preferencesSynced)notice('项目偏好同步失败，本轮仍会按当前已选参数运行。请在项目参数中重新保存。','warning');
     try{
@@ -1472,6 +1487,7 @@
       const result=await launchWithCheck(projectPath,config,task);
       if(result?.run&&current()&&state.run?.status==='starting'){state.run=result.run;state.busy=result.run.status==='running';}
       if(!result?.success)throw Error(result?.error||'内核未确认任务启动');
+      accepted=true;
       await clearPendingTask(projectPath);
       if(current()){
         if(state.inputs.get(projectPath)===inputAtLaunch) {
@@ -1494,9 +1510,8 @@
       }
       return false;
     }finally{
-      if(state.pendingStarts.get(lockKey)===task)state.pendingStarts.delete(lockKey);
-      if(pathsEqual(state.active?.path,projectPath)&&generation!==state.generation)loadRunState();
-      else if(current()&&state.currentRunId===runId&&state.busy&&!state.stopRequests.has(lockKey)&&!['starting','running'].includes(state.run?.status)){
+      releaseStart(accepted);
+      if(current()&&state.currentRunId===runId&&state.busy&&!state.stopRequests.has(lockKey)&&!['starting','running'].includes(state.run?.status)){
         state.busy=false;if(state.view==='home')renderHome();
       }
     }
@@ -2409,9 +2424,13 @@
       for(const sheet of item.tables||[]){
         const prev=old.tables?.find(t=>t.sheet===sheet.sheet);
         if(!prev)continue;
-        for(const col of window.AverisResults.compareColumns(prev.columns,sheet.columns)){
+        for(const col of window.AverisResults.compareColumns(prev.columns,sheet.columns,!!sheet.sheet)){
           const fmt=value=>Number(value.toPrecision(6));
           const label=[sheet.sheet,col.from!==col.label?col.from+' → '+col.label:col.label].filter(Boolean).join(' · ');
+          if(col.unknownTimeUnit){
+            lines.push(`<li>${escapeHtml(label)}　旧记录未保留时长格式，请对照原表核实单位。</li>`);
+            continue;
+          }
           lines.push(`<li>${escapeHtml(label)}　${fmt(col.previous)} → ${fmt(col.current)}　差值 ${fmt(col.delta)}（${col.beforeCount} / ${col.count} 个有效值）</li>`);
         }
       }

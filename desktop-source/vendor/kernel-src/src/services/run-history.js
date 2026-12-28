@@ -19,14 +19,14 @@ function tableStats(file){
   const renderer=path.resolve(__dirname,'../../renderer/ui-next/results.js');
   const {parse,summarize}=require(fs.existsSync(renderer)?renderer:'../../../../ui-next/results');
   const tables=[];
-  function add(name,source,sheet=''){
+  function add(name,source,sheet='',types){
     const parsed=parse(name,source);
     if(!parsed)return;
-    const columns=summarize(parsed);
+    const columns=summarize(parsed,types);
     if(columns.length)tables.push({sheet,columns,rows:parsed.rows.length});
   }
   if(/\.xlsx?$/i.test(file)){
-    for(const [name,csv] of require('./excel-sheets')(file))add('sheet.csv',csv,name);
+    for(const [name,csv,types] of require('./excel-sheets')(file))add('sheet.csv',csv,name,types);
   }else add(file,fs.readFileSync(file,'utf8'));
   return tables;
 }

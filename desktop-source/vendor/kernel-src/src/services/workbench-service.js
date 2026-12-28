@@ -422,10 +422,12 @@ function createStore(root, options = {}) {
   }
   async function backupProject(base,preferences) {
     base=project(base);if(options.running?.())throw Error('请先等待任务收尾，再备份项目');
-    const picked=await options.dialog.showOpenDialog({title:'选择完整项目备份目录（包含原始资料和对话，不包含 API Key）',properties:['openDirectory','createDirectory']});
+    const picked=await options.dialog.showOpenDialog({title:'请选择项目目录以外的备份位置（包含原始资料和对话，不包含 API Key）',properties:['openDirectory','createDirectory']});
     if(picked.canceled||!picked.filePaths?.[0])return {success:false,canceled:true};
     if(options.running?.())throw Error('任务已启动，未导出不一致的项目快照');
     const rootName=path.basename(base),folder=picked.filePaths[0];
+    if(require('../core/path-guard').isInsidePath(fs.realpathSync.native(folder),fs.realpathSync.native(base)))
+      throw Error('请选择项目目录以外的备份位置，避免将备份重复打包');
     let destination=path.join(folder,rootName+'-完整备份.zip'),index=1;
     while(fs.existsSync(destination))destination=path.join(folder,rootName+'-完整备份-'+(index++)+'.zip');
     if(fs.existsSync(path.join(base,'Averis-项目记录.json')))throw Error('请先改名项目根目录中的 Averis-项目记录.json');
@@ -441,9 +443,10 @@ function createStore(root, options = {}) {
         if(entry.isSymbolicLink()||/^(node_modules|\.git|\.claude|\.env.*)$/i.test(entry.name))continue;
         if(entry.name.startsWith('.')&&!['.averis-chat.json','.averis-project.json','.parse-resource-provenance.json','.parse-resources','.parse-ws.solve.json','.parse-ws.modify.json','.parse-ws.json'].includes(entry.name))continue;
         const file=path.join(dir,entry.name),rel=relative?relative+'/'+entry.name:entry.name;
-        if(path.resolve(file)===path.resolve(destination))continue;
         if(entry.isDirectory())walk(file,rel);
         else if(entry.isFile()){
+          if(/-完整备份(?:-\d+)?\.zip$/i.test(entry.name))
+            throw Error('发现疑似旧备份 '+rel+'，请先移出项目目录。如为普通附件，请确认内容后改名');
           const item=latest.get(rel),stat=fs.statSync(file);
           if(item&&stat.size===item.size&&stat.mtimeMs===item.mtime)item.inBackup=true;
           total+=stat.size;

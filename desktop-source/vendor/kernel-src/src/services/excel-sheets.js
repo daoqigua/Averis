@@ -4,16 +4,25 @@ const xlsx=require('xlsx');
 module.exports=function* readSheets(file){
   const book=xlsx.readFile(file,{cellNF:true});
   for(const name of book.SheetNames){
-    const sheet=book.Sheets[name];
+    const sheet=book.Sheets[name],types=[];
+    const start=sheet['!ref']&&xlsx.utils.decode_range(sheet['!ref']).s;
     for(const address in sheet){
       const cell=sheet[address];
-      if(cell.t!=='n'||!cell.z||!xlsx.SSF.is_date(cell.z))continue;
-      // Elapsed time is a number of days, even beyond 24 hours. Keep calendar dates as text.
-      if(!/\[(?:hh?|mm?|ss?)\]/i.test(cell.z)){
-        cell.v=xlsx.utils.format_cell(cell);
-        cell.t='s';
+      if(cell.t!=='n')continue;
+      const pos=xlsx.utils.decode_cell(address);
+      let type='number';
+      if(cell.z&&xlsx.SSF.is_date(cell.z)){
+        if(/\[(?:hh?|mm?|ss?)\]/i.test(cell.z))type='elapsed';
+        else{
+          cell.v=xlsx.utils.format_cell(cell);
+          cell.t='s';
+          type='date';
+        }
       }
+      if(!start||pos.r<=start.r)continue;
+      const index=pos.c-start.c;
+      types[index]=!types[index]||types[index]===type?type:'mixed';
     }
-    yield [name,xlsx.utils.sheet_to_csv(sheet,{rawNumbers:true})];
+    yield [name,xlsx.utils.sheet_to_csv(sheet,{rawNumbers:true}),types];
   }
 };

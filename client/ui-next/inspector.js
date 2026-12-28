@@ -233,7 +233,7 @@
             const showSheet=()=>{
               const [name,text]=entries[Number(picker.value)];
               const target=document.createElement('div');panel.replaceChildren(target);
-              if(!root.AverisResults.show(target,relative+' · '+name+'.csv',String(text||''),project.path,say))
+              if(!root.AverisResults.show(target,relative+' · '+name+'.csv',String(text||''),project.path,say,r.sheetTypes?.[name]))
                 panel.innerHTML='<pre>'+esc(String(text||'').slice(0,MAX_TEXT))+'</pre>';
             };
             picker.onchange=showSheet;showSheet();return;

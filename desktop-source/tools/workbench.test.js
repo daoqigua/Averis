@@ -378,3 +378,98 @@ test('a late stop or cleanup from the previous attempt cannot finalize a retry w
   assert.equal(row.status,'finished');
   assert.deepEqual(row.artifacts.map(a=>a.relative),['result.csv']);
 });
+
+test('a comma cannot split the selection when renaming an included chapter',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'first.tex'),'FIRST');
+  const source='\\includeonly{first}\n\\include{first}';
+  fs.writeFileSync(main,source);
+  const change=name=>h.dispatch('fileRename',{path:h.project,relative:'论文/first.tex',name});
+  assert.throws(()=>change('Intro,rev.tex'),/逗号/);
+  assert.equal(fs.readFileSync(path.join(dir,'first.tex'),'utf8'),'FIRST');
+  assert.equal(fs.readFileSync(main,'utf8'),source);
+  assert.equal(change('Intro rev.tex').updated,1);
+});
+
+test('a full backup cannot nest itself or silently carry a prior project archive',async t=>{
+  const h=harness(t),outside=path.join(h.base,'project-backups');fs.mkdirSync(outside);
+  let pick=h.project;
+  const store=createStore(path.join(h.base,'store'),{...h.options,dialog:{showOpenDialog:async()=>({filePaths:[pick]})}});
+  const backup=()=>store.dispatch('projectBackup',{path:h.project});
+  await assert.rejects(backup(),/项目目录以外/);
+  pick=path.join(h.project,'数据');
+  await assert.rejects(backup(),/项目目录以外/);
+  pick=outside;
+  fs.writeFileSync(path.join(h.project,'数据','source.zip'),'ordinary input');
+  const first=await backup();
+  const prior=path.join(h.project,'数据','project-完整备份-1.zip');
+  fs.copyFileSync(first.path,prior);
+  await assert.rejects(backup(),/旧备份/);
+  assert.deepEqual(fs.readFileSync(prior),fs.readFileSync(first.path));
+  assert.equal(fs.readdirSync(outside).length,1);
+  assert.match(fs.readFileSync(first.path,'utf8'),/source\.zip/);
+});
+
+test('renaming a chapter understands a comment before the argument and keeps the line ending',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'first.tex'),'FIRST');
+  const source='\\input% introduction\r\n  {first}\n\\include% notes\n{first.tex}';
+  fs.writeFileSync(main,source);
+  const renamed=h.dispatch('fileRename',{path:h.project,relative:'论文/first.tex',name:'changed.tex'});
+  assert.equal(renamed.updated,1);
+  assert.equal(fs.readFileSync(main,'utf8'),source.replaceAll('first','changed'));
+});
+
+test('chapter changes keep comments inside selection lists and split arguments byte for byte',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'first.tex'),'FIRST');
+  const source='\\includeonly{second,% notes\r\n  first,third}\n\\include{fi% keep , } here\n  rst}';
+  fs.writeFileSync(main,source);
+  h.dispatch('fileRename',{path:h.project,relative:'论文/first.tex',name:'changed.tex'});
+  const next=fs.readFileSync(main,'utf8');
+  assert.ok(next.includes('% notes\r\n  '));
+  assert.ok(next.includes('% keep , } here\n  '));
+  assert.equal(next.replace(/%[^\n]*\n[ \t]*/g,''),'\\includeonly{second,changed,third}\n\\include{changed}');
+  h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(main,'utf8'),source);
+});
+
+test('a nested main and its chapter resolve inputs from that manuscript directory',t=>{
+  const h=harness(t),paper=path.join(h.project,'论文'),dir=path.join(paper,'final');
+  fs.mkdirSync(path.join(dir,'parts'),{recursive:true});
+  const main='\\documentclass{article}\n\\input{first}';
+  fs.writeFileSync(path.join(paper,'root.tex'),main);
+  for(const root of [paper,dir])fs.writeFileSync(path.join(root,'first.tex'),'FIRST');
+  const draft=path.join(dir,'report.tex'),chapter=path.join(dir,'parts/part.tex');
+  fs.writeFileSync(draft,main+'\n\\input{parts/part}');
+  fs.writeFileSync(chapter,'\\input{first.tex}');
+  const rename=name=>h.dispatch('fileRename',{path:h.project,relative:'论文/final/first.tex',name});
+  assert.equal(rename('intro.tex').updated,2);
+  assert.equal(fs.readFileSync(draft,'utf8'),main.replace('first','intro')+'\n\\input{parts/part}');
+  assert.equal(fs.readFileSync(chapter,'utf8'),'\\input{intro.tex}');
+  assert.equal(fs.readFileSync(path.join(paper,'root.tex'),'utf8'),main);
+  h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(chapter,'utf8'),'\\input{first.tex}');
+  fs.appendFileSync(path.join(paper,'root.tex'),'\n\\input{final/parts/part}');
+  assert.throws(()=>rename('intro.tex'),/多个主稿/);
+  assert.equal(fs.readFileSync(path.join(dir,'first.tex'),'utf8'),'FIRST');
+});
+
+test('quoted input filenames with spaces follow rename and undo',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'first.tex'),'FIRST');
+  const source='\\input "first.tex"\n\\input "first"\n\\input{"first.tex"}\n% \\input "first.tex"';
+  fs.writeFileSync(main,source);
+  const rename=(from,name)=>h.dispatch('fileRename',{path:h.project,relative:'论文/'+from,name});
+  rename('first.tex','new name.tex');
+  const changed='\\input "new name.tex"\n\\input "new name"\n\\input{"new name.tex"}\n% \\input "first.tex"';
+  assert.equal(fs.readFileSync(main,'utf8'),changed);
+  rename('new name.tex','final.tex');
+  assert.equal(fs.readFileSync(main,'utf8'),changed.replaceAll('new name','final'));
+  for(let n=0;n<2;n++)h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(main,'utf8'),source);
+});

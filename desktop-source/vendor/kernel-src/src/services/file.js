@@ -273,8 +273,12 @@ async function readFileContent(filePath, options = {}) {
         if (fileSize > excelLimit) {
           return { success: true, binary: true, excel: true, ext, path: filePath, sheets: {}, _tooLarge: true };
         }
-        const sheets = Object.fromEntries(require('./excel-sheets')(filePath));
-        return { success: true, binary: true, excel: true, ext, path: filePath, sheets };
+        const sheets = Object.create(null), sheetTypes = Object.create(null);
+        for (const [name, csv, types] of require('./excel-sheets')(filePath)) {
+          sheets[name] = csv;
+          sheetTypes[name] = types;
+        }
+        return { success: true, binary: true, excel: true, ext, path: filePath, sheets, sheetTypes };
       } catch (e) {
         return { success: true, binary: true, ext, path: filePath };
       }

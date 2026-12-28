@@ -1199,7 +1199,10 @@ async function projectReview({p,click,act,desktop}){
     const work=electronAPI.averisWorkbench;
     electronAPI.averisWorkbench=(name,args)=>name==='systemMetrics'?Promise.resolve({success:true,cpu:31,totalBytes:8*1024**3,usedBytes:3*1024**3}):work(name,args);
     const read=electronAPI.readFileContent;
-    electronAPI.readFileContent=async path=>path.endsWith('.xlsx')?{success:true,sheets:{上海:'区,数量\n甲,4\n乙,2',北京:'区,数量\n甲,10\n"乙\n""分区""\t北",20'}}:read(path);
+    electronAPI.readFileContent=async path=>path.endsWith('.xlsx')?{success:true,sheets:{
+      上海:'区,数量\n甲,4\n乙,2',北京:'区,数量\n甲,10\n"乙\n""分区""\t北",20',
+      计时:'日期,工时 (h)\n20241231,0.25\n20250101,0.5',分钟:'日期,工时 (min)\n20241231,360\n20250101,720'
+    },sheetTypes:{计时:['date','elapsed'],分钟:['date','number']}}:read(path);
   });
   await click('#avProjects [data-project$="/traffic"]');
   await p.waitForFunction(()=>document.querySelector('#avSystem')?.textContent.includes('31%'));
@@ -1217,6 +1220,12 @@ async function projectReview({p,click,act,desktop}){
   const copied=await p.evaluate(()=>qa.copied);
   const table=require('../client/ui-next/results').parse('copied.tsv',copied);
   assert.deepEqual(table,{head:['区','数量'],rows:[['甲','10'],['乙\n"分区"\t北','20']]});
+  await p.selectOption('select[aria-label="选择工作表"]','2');
+  await click('[data-sheet] [data-result-action=pin]');
+  await p.selectOption('select[aria-label="选择工作表"]','3');
+  const elapsed=await p.innerText('[data-sheet] [data-compare]');
+  assert.match(elapsed,/工时 \(h\) → 工时 \(min\)\s+540\s+540\s+0/);
+  assert.doesNotMatch(elapsed,/日期|20245666/);
   await click('[data-act=disk-rename]');
   assert.match(await p.innerText('#avDialog'),/磁盘文件名/);
   await click('#avDialog button[value=cancel]');

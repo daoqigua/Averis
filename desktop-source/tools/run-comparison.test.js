@@ -51,11 +51,12 @@ test('Excel numeric formats do not round stored observations or omit percentages
     sheet.A2.z=sheet.A3.z=format;sheet.B2.z=sheet.B3.z='0%';
     xlsx.utils.book_append_sheet(book,sheet,format);
   }
-  const durations=xlsx.utils.aoa_to_sheet([['时长','累计分钟','日期'],[0.25,1.25,45012],[0.5,1.5,45013]]);
+  const durations=xlsx.utils.aoa_to_sheet([['时长','累计分钟','日期','紧凑日期'],[0.25,1.25,45657,45657],[0.5,1.5,45658,45658]]);
   for(const row of [2,3]){
     durations['A'+row].z='[h]:mm';
     durations['B'+row].z='[mm]:ss';
     durations['C'+row].z='yyyy-mm-dd';
+    durations['D'+row].z='yyyymmdd';
   }
   xlsx.utils.book_append_sheet(book,durations,'时间');
   xlsx.writeFile(book,path.join(project,'检查.xlsx'));
@@ -63,4 +64,28 @@ test('Excel numeric formats do not round stored observations or omit percentages
   const tables=store.dispatch('projectRead',{path:project}).history[0].artifacts[0].tables;
   assert.deepEqual(tables.map(t=>t.columns.map(c=>Number(c.mean.toFixed(4)))),[[1.15,0.405],[1.15,0.405],[0.375,1.375]]);
   assert.deepEqual(tables[2].columns.map(c=>c.label),['时长','累计分钟']);
+});
+
+test('elapsed workbook days and numeric hours agree in both directions with minutes',t=>{
+  const xlsx=require('xlsx'),base=fs.mkdtempSync(path.join(process.env.AVERIS_TEST_SCRATCH||require('node:os').tmpdir(),'hours-'));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  const project=path.join(base,'sheet');fs.mkdirSync(project);
+  const store=require('../vendor/kernel-src/src/services/workbench-service').createStore(path.join(base,'store'),{projectAllowed:p=>p===project});
+  const book=xlsx.utils.book_new(),run=store.beginRun(project,'sample','solve');
+  for(const [name,label,n,format] of [['累计','h',.25,'[h]:mm'],['小时','h',6,'0'],['分钟','min',360,'0']]){
+    const sheet=xlsx.utils.aoa_to_sheet([['班次','工时 ('+label+')'],['甲',n],['乙',null],['丙',2*n]],{origin:'C3'});
+    sheet['!ref']='C3:D6';sheet.D4.z=sheet.D6.z=format;
+    xlsx.utils.book_append_sheet(book,sheet,name);
+  }
+  xlsx.writeFile(book,path.join(project,'hours.xlsx'));
+  store.runEvent(project,run,'done');
+  const [days,hours,minutes]=store.dispatch('projectRead',{path:project}).history[0].artifacts[0].tables.map(row=>row.columns);
+  assert.equal(days[0].mean,.375);
+  const legacy=[{label:'工时 (h)',mean:.375,count:2}];
+  assert.equal(compareColumns(legacy,minutes,true)[0].unknownTimeUnit,true);
+  assert.equal(compareColumns(days,legacy,true)[0].unknownTimeUnit,true);
+  for(const [first,last,n] of [[days,minutes,540],[minutes,days,9],[days,hours,9],[hours,minutes,540]]){
+    const [diff]=compareColumns(first,last,true);
+    assert.deepEqual([diff.previous,diff.current,diff.delta,diff.count],[n,n,0,2]);
+  }
 });

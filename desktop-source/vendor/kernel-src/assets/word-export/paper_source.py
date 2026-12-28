@@ -60,12 +60,17 @@ def document_body(main_tex, paper, literals=None):
     if not body:
         raise ValueError('主稿缺少完整的 document 环境')
     only = re.findall(r'\\includeonly\s*\{([^}]*)\}', main[:body.start()])
-    selected = {os.path.normpath(n.strip().removesuffix('.tex')) for n in only[-1].split(',')} if only else None
+    # LaTeX compares chapter names before filesystem resolution, including ./ prefixes.
+    selected = {n.strip().removesuffix('.tex') for n in only[-1].split(',')} if only else None
 
     def expand(text, stack=()):
         def include(match):
+            if match[0] == r'\\':
+                return match[0]  # A line break consumes both backslashes.
             name = (match.group(1) or match.group(2)).strip()
-            if selected is not None and match[0].startswith(r'\include') and os.path.normpath(name.removesuffix('.tex')) not in selected:
+            if match[0].startswith(r'\input') and name.startswith('"') and name.endswith('"'):
+                name = name[1:-1]
+            if selected is not None and match[0].startswith(r'\include') and name.removesuffix('.tex') not in selected:
                 return ''
             filename = os.path.realpath(os.path.join(root, name if name.endswith('.tex') else name + '.tex'))
             if os.path.commonpath([root, filename]) != root:
@@ -77,7 +82,7 @@ def document_body(main_tex, paper, literals=None):
             with open(filename, encoding='utf-8') as source:
                 return expand(prepare(source.read()), stack + (filename,))
 
-        return re.sub(r'\\(?:(?:input|include)\s*\{([^}]+)\}|input\s+([^\s{}\\]+))', include, text)
+        return re.sub(r'\\\\|\\(?:(?:input|include)\s*\{([^}]+)\}|input\s+("[^"\n]+"|[^\s{}\\"]+))', include, text)
 
     text = expand(body.group(1))
     return restore_literals(text, codes) if literals is None else text

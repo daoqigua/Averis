@@ -18,8 +18,10 @@
     return result;
   }
 
-  function summarize({head,rows}){
+  function summarize({head,rows},types){
     return head.flatMap((label,index)=>{
+      const type=types?.[index];
+      if(type==='mixed'||type==='date')return [];
       let sum=0,count=0;
       for(const row of rows){
         const value=row[index];
@@ -27,7 +29,10 @@
         if(!numeric(value))return [];
         sum+=Number(value);count++;
       }
-      return count&&Number.isFinite(sum)?[{label,mean:sum/count,count}]:[];
+      if(!count||!Number.isFinite(sum))return [];
+      const column={label,mean:sum/count,count};
+      if(types&&measure(label).kind==='time')column.elapsed=type==='elapsed';
+      return [column];
     });
   }
 
@@ -43,8 +48,14 @@
     const unit=m&&Object.hasOwn(units,m[2])&&units[m[2]];
     return unit?{name:m[1].trim(),kind:unit[0],factor:unit[1]}:{name:label.trim(),kind:'literal',factor:1};
   }
-  function compareColumns(before,after){
-    return after.flatMap(({label,mean,count})=>{
+  function compareColumns(before,after,workbook=false){
+    // Excel stores elapsed time as days. Convert both values to the target header unit.
+    const convert=(column,to)=>{
+      const factor=column.elapsed?86400:measure(column.label).factor;
+      return factor===to.factor?column.mean:column.mean*factor/to.factor;
+    };
+    return after.flatMap(target=>{
+      const {label,count}=target;
       const to=measure(label);
       const candidates=before.filter(column=>{
         const from=measure(column.label);
@@ -52,8 +63,10 @@
       });
       const column=candidates.find(c=>c.label===label)||(candidates.length===1&&candidates[0]);
       if(!column)return [];
-      const previous=column.mean*measure(column.label).factor/to.factor;
-      return [{label,from:column.label,previous,current:mean,delta:mean-previous,beforeCount:column.count,count}];
+      if(workbook&&to.kind==='time'&&(column.elapsed==null||target.elapsed==null))
+        return [{label,from:column.label,unknownTimeUnit:true}];
+      const previous=convert(column,to),current=convert(target,to);
+      return [{label,from:column.label,previous,current,delta:current-previous,beforeCount:column.count,count}];
     });
   }
 
@@ -95,11 +108,11 @@
     return row.map(value=>/["\t\r\n]/.test(value)?'"'+value.replaceAll('"','""')+'"':value).join('\t');
   }
 
-  function show(host,name,source,path,say) {
+  function show(host,name,source,path,say,types) {
     let data;
     try{data=parse(name,source);}catch(_){return false;}
     if(!data)return false;
-    const {head}=data,summary=summarize(data);
+    const {head}=data,summary=summarize(data,types);
     const pageSize=Math.min(1000,Math.floor(24000/head.length));
     const rows=data.rows.slice(0,pageSize);
     const columns=head.map((_,i)=>i);

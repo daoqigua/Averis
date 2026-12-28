@@ -60,12 +60,23 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   fs.writeFileSync(path.join(base,'old.tex'),'Obsolete');
   assert.match(expand('50\\% % \\end{document}\n\\include{content}'),/50\\%[\s]+Current\s+Next\s+End/);
   assert.match(expand('\\input content.tex'),/Current\s+Next/);
+  fs.writeFileSync(path.join(base,'new name.tex'),'New');
+  assert.match(expand('\\input "content.tex"\\input "new name"\\input{"new name.tex"}'),/Current\s+NextNewNew/);
   assert.throws(()=>expand('\\input{missing}'),/missing.tex/);
   const selected=expand('\\include{old}\\include{content}\\input{content}','\\includeonly{content}\n');
   assert.doesNotMatch(selected,/Obsolete/);
+  for(const [listed,used] of [['./old','old'],['old','./old']]){
+    const body=expand('\\include{'+used+'}\\include{content}','\\includeonly{'+listed+',content.tex}\n');
+    assert.doesNotMatch(body,/Obsolete/);
+    assert.match(body,/Current/);
+  }
+  assert.match(expand('\\include{./content.tex}','\\includeonly{./content}\n'),/Current/);
   assert.match(selected,/Current[\s\S]+Current/);
   const sample='\\begin{verbatim}\n\\input{missing} % code\n\\end{document}\n\\end{verbatim}\n\\verb|50%| tail';
   assert.ok(expand(sample).includes(sample));
+  const ordinary='One\\\\input{old}\\\\include{missing}';
+  assert.ok(expand(ordinary).includes(ordinary));
+  assert.match(expand('One\\\\\\input{content}'),/Current/);
   fs.writeFileSync(path.join(base,'part.tex'),'First\n\\endinput Last\nHidden');
   const body=expand('\\input{part}\nConclusion');
   assert.match(body,/First\s+Last\s+Conclusion\s+End/);
