@@ -423,37 +423,64 @@ function patchRunner(source) {
     '/* averis-task-lifecycle-v51-waiting-material-v7 */',
   ];
   if (!source.includes(RUNNER_WAITING_MARKER)) {
-    const integratedWaitMarker = '/* averis-task-lifecycle-v51-waiting-material-integrated-v1 */';
-    const waitingDeclaration = '        const waitingForMaterial = contractBlocked';
-    if (source.includes(waitingDeclaration)) {
-      source = replaceOnce(source, waitingDeclaration,
-        `        const needsDataItems = Array.isArray(needsMaterialItems) ? needsMaterialItems.slice(0, 20) : [];
-        const waitingForMaterial = (contractBlocked && missingUserInputs.length > 0 && capabilityGaps.length === 0 && qualityStatus !== 'FAIL' && !preFinishBaseIncomplete)
-          || (!contractBlocked && !isModify && !isDiscussion && needsDataItems.length > 0); ${integratedWaitMarker}`,
-        'runner completion contract waiting material');
-      const missingItemsAnchor = '        const missingMaterialItems = missingUserInputs.flatMap(';
-      source = replaceOnce(source, missingItemsAnchor,
-        '        const missingMaterialItems = needsDataItems.concat(missingUserInputs.flatMap(',
-        'runner requested material collection');
-      const missingItemsEnd = "filter(Boolean).join(' · ')));";
-      source = replaceOnce(source, missingItemsEnd,
-        "filter(Boolean).join(' · ')));",
-        'runner missing material report');
+    if (source.includes('        const waitingForMaterial =') && source.includes('        const terminalCompletionStatus =')) {
+      if (!source.includes('        const needsDataItems = Array.isArray(needsMaterialItems)')) {
+        source = replaceOnce(source, '        const blockedReason =',
+          '        const needsDataItems = Array.isArray(needsMaterialItems) ? needsMaterialItems.slice(0, 20) : [];\n        const blockedReason =',
+          'runner requested material declaration');
+      }
       const blockedReasonAnchor = "          reviewSummary.length ? '仍需人工复核：' + reviewSummary.join('、') : '',";
-      source = replaceOnce(source, blockedReasonAnchor,
-        blockedReasonAnchor + "\n          needsDataItems.length ? 'Agent 请求补充材料：' + needsDataItems.join('、') : '',",
-        'runner requested material reason');
-      source = replaceOnce(source, '        if (contractBlocked) {\n          if (ctx.workspace) {\n            if (waitingForMaterial)',
-        '        if (contractBlocked || waitingForMaterial) {\n          if (ctx.workspace) {\n            if (waitingForMaterial)',
-        'runner material terminal condition');
-      source = source.replace(
-        '  return source;\n}\n\nfunction patchNetworkPolicyIpc(source) {',
-        `  if (source.includes(integratedWaitMarker)) source = source.replace(integratedWaitMarker, RUNNER_WAITING_MARKER);
-  return source;
-}
+      if (!source.includes("needsDataItems.length ? 'Agent 请求补充材料：'")) {
+        source = replaceOnce(source, blockedReasonAnchor,
+          blockedReasonAnchor + "\n          needsDataItems.length ? 'Agent 请求补充材料：' + needsDataItems.join('、') : '',",
+          'runner requested material reason');
+      }
+      const waitingDeclarationStart = source.indexOf('        const waitingForMaterial =');
+      const terminalStatusStart = source.indexOf('        const terminalCompletionStatus =', waitingDeclarationStart);
+      if (waitingDeclarationStart < 0 || terminalStatusStart <= waitingDeclarationStart) throw new Error('task-lifecycle-v51: anchor missing (material status declaration)');
+      source = source.slice(0, waitingDeclarationStart)
+        + `        const waitingForMaterial = (contractBlocked && missingUserInputs.length > 0 && capabilityGaps.length === 0 && qualityStatus !== 'FAIL' && !preFinishBaseIncomplete)
+          || (!contractBlocked && !isModify && !isDiscussion && needsDataItems.length > 0);\n`
+        + source.slice(terminalStatusStart);
 
-function patchNetworkPolicyIpc(source) {`,
-      );
+      const missingItemsStart = source.indexOf('        const missingMaterialItems =');
+      const finishStart = source.indexOf('        finish(!contractBlocked', missingItemsStart);
+      if (missingItemsStart < 0 || finishStart <= missingItemsStart) throw new Error('task-lifecycle-v51: anchor missing (missing material report)');
+      source = source.slice(0, missingItemsStart)
+        + `        const missingMaterialItems = needsDataItems.concat(
+          missingUserInputs.flatMap(item => (Array.isArray(item.requirements) ? item.requirements : [])
+            .map(requirement => [
+              item.questions?.join('、') || '',
+              requirement.description || '',
+              requirement.source || '',
+            ].filter(Boolean).join(' · '))),
+        );\n`
+        + source.slice(finishStart);
+
+      const oldTerminalCondition = '        if (contractBlocked) {\n          if (ctx.workspace) {\n            if (waitingForMaterial)';
+      if (source.includes(oldTerminalCondition)) {
+        source = replaceOnce(source, oldTerminalCondition,
+          '        if (contractBlocked || waitingForMaterial) {\n          if (ctx.workspace) {\n            if (waitingForMaterial)',
+          'runner material terminal condition');
+      }
+      const waitingBranch = `        if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) && needsMaterialItems.length) {
+          const missingItems = needsMaterialItems.slice(0, 20);
+          const metadata = { ...usageRecord, completionStatus: 'NEEDS_MATERIAL', missingItems };
+          if (ctx.workspace) {
+            try { ctx.workspace.markTaskStopped(projectPath, 'waiting_material'); } catch {}
+            try { ctx.workspace.writeWsState(projectPath, { completionStatus: 'NEEDS_MATERIAL', missingItems }, isModify ? 'modify' : 'solve'); } catch {}
+          }
+          if (taskLogId && ctx.db != null) {
+            try { ctx.db.prepare("UPDATE task_logs SET status = 'waiting_material', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {}
+          }
+          closeOpenBlocks('done');
+          send('state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems });
+          finish(true);
+          return;
+        }
+        ${RUNNER_WAITING_MARKER}\n`;
+      source = replaceOnce(source, '        finish(!contractBlocked,', waitingBranch + '        finish(!contractBlocked,',
+        'waiting material before terminal finish');
       return source;
     }
     const oldMarker = oldWaitingMarkers.find(marker => source.includes(marker));
@@ -469,7 +496,8 @@ function patchNetworkPolicyIpc(source) {`,
       source = source.slice(0, lineStart) + source.slice(markerLineEnd + 1);
     }
     const waitingBlock = `        if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) && needsMaterialItems.length) {\n          const missingItems = needsMaterialItems.slice(0,20);\n          const metadata = { ...usageRecord, completionStatus: 'NEEDS_MATERIAL', missingItems };\n          if (ctx.workspace) {\n            try { ctx.workspace.markTaskStopped(projectPath, 'waiting_material'); } catch {}\n            try { ctx.workspace.writeWsState(projectPath, { completionStatus: 'NEEDS_MATERIAL', missingItems }, isModify ? 'modify' : 'solve'); } catch {}\n          }\n          if (taskLogId && ctx.db != null) {\n            try { ctx.db.prepare(\"UPDATE task_logs SET status = 'waiting_material', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?\").run(durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {}\n          }\n          closeOpenBlocks('done');\n          send('state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems });\n          finish(true);\n          return;\n        }\n        ${RUNNER_WAITING_MARKER}\n`;
-    source = replaceOnce(source, terminalAnchor, waitingBlock + terminalAnchor,
+    const finishAnchor = source.includes('        finish(!contractBlocked,') ? '        finish(!contractBlocked,' : terminalAnchor;
+    source = replaceOnce(source, finishAnchor, waitingBlock + finishAnchor,
       'waiting material before terminal finish');
   }
   return source;
