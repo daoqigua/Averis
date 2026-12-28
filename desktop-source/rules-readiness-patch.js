@@ -123,14 +123,14 @@ function patchTaskIpc(source) {
   source = source.replace(/\r\n/g, '\n');
   if (source.includes(RULES_MARK)) return source;
   const anchor = "  ipcMain.handle('launch-task', async (event, opts = {}) => {\n";
-  return replaceOnce(source, anchor, anchor + `    // ${RULES_MARK}: do not launch before the verified cache is complete.\n    try { if (ctx.whenRulesReady) await ctx.whenRulesReady(); } catch (e) { return { success: false, error: '规则库尚未就绪：' + (e && e.message || e) }; }\n`, 'launch-task gate');
+  return replaceOnce(source, anchor, anchor + `    // ${RULES_MARK}: do not launch before the verified cache is complete.\n    const queuedAt = Date.now();\n    try { if (ctx.whenRulesReady) await ctx.whenRulesReady(); } catch (e) { return { success: false, error: '规则库尚未就绪：' + (e && e.message || e) }; }\n    if (Date.now() - queuedAt >= 15000) return {success:false,error:'规则准备超时，请重新检查'};\n`, 'launch-task gate');
 }
 
 function patchTaskService(source) {
   source = source.replace(/\r\n/g, '\n');
   if (source.includes(RULES_MARK)) return source;
   const anchor = "  if (!ctx) throw new Error('TaskService not initialized');\n";
-  return replaceOnce(source, anchor, anchor + `  // ${RULES_MARK}: defense-in-depth for non-IPC callers.\n  if (ctx.whenRulesReady) { try { await ctx.whenRulesReady(); } catch (e) { return { success: false, error: '规则库尚未就绪：' + (e && e.message || e) }; } }\n`, 'task service gate');
+  return replaceOnce(source, anchor, anchor + `  // ${RULES_MARK}: defense-in-depth for non-IPC callers.\n  if (ctx.whenRulesReady) { try { await ctx.whenRulesReady(); } catch (e) { return { success: false, error: '规则库尚未就绪：' + (e && e.message || e) }; } }\n  if (opts.preparationSignal?.aborted) return {success:false,error:'本轮启动已失效'};\n`, 'task service gate');
 }
 
 function patchProjectIpc(source) {

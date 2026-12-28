@@ -158,7 +158,7 @@ function launchHandler() {
     '../core/logger': { log() {} },
   };
   vm.runInNewContext(fs.readFileSync(path.join(kernel, 'src/ipc/task.js'), 'utf8'), {
-    module: mod, require: name => dependencies[name] || require(name),
+    module: mod, AbortController, require: name => dependencies[name] || require(name),
   });
   mod.exports.register({ whenRulesReady: async () => {} });
   return apiConfig => handlers['launch-task']({}, { projectPath: kernel, apiConfig });
@@ -259,14 +259,14 @@ test('patched runner executes tracker and terminal lifecycle branches with revie
   assert.ok(reviewStart >= 0 && reviewEnd > reviewStart, 'existing TEAM_REVIEW_PENDING branch is present before material handling');
   const reviewBranch = runner.slice(reviewStart, reviewEnd);
   const body = `fixture.afterReview = false;\n${reviewBranch}\nfixture.afterReview = true;\n${waitingBranch}\nfinish(!contractBlocked);`;
-  const execute = new Function('fixture','isSurvey','isDiscussion','hasProject','ctx','projectPath','taskLogId','durationMs','inputTokens','outputTokens','usageRecord','completionStatus','contractBlocked','needsMaterialItems','isModify','closeOpenBlocks','send','finish',body);
+  const execute = new Function('fixture','wb','workDir','isSurvey','isDiscussion','hasProject','ctx','projectPath','taskLogId','durationMs','inputTokens','outputTokens','usageRecord','completionStatus','contractBlocked','needsMaterialItems','isModify','closeOpenBlocks','send','finish',body);
   function runFixture(overrides = {}) {
     const states = [], sent = [], finishArgs = [], stopped = [], closed = [];
     const ctx = { workspace: { markTaskStopped: (...args) => stopped.push(args), writeWsState: (...args) => stopped.push(args) }, db: null };
     const defaults = { isSurvey:false, isDiscussion:false, hasProject:true, projectPath:'fixture-project', taskLogId:'fixture-task', durationMs:1, inputTokens:1, outputTokens:1, usageRecord:{ estimatedCost:0 }, completionStatus:'COMPLETE', contractBlocked:false, needsMaterialItems:['dataset'], isModify:false };
     const input = { ...defaults, ...overrides };
     const fixtureState = { afterReview: null };
-    const result = execute(fixtureState,input.isSurvey,input.isDiscussion,input.hasProject,ctx,input.projectPath,input.taskLogId,input.durationMs,input.inputTokens,input.outputTokens,input.usageRecord,input.completionStatus,input.contractBlocked,input.needsMaterialItems,input.isModify,kind=>closed.push(kind),(type,payload)=>{sent.push({type,payload});if(type==='state')states.push(payload);},ok=>{finishArgs.push(ok);return ok;});
+    const result = execute(fixtureState,{reviewComplete:()=>!!input.reviewed},input.projectPath,input.isSurvey,input.isDiscussion,input.hasProject,ctx,input.projectPath,input.taskLogId,input.durationMs,input.inputTokens,input.outputTokens,input.usageRecord,input.completionStatus,input.contractBlocked,input.needsMaterialItems,input.isModify,kind=>closed.push(kind),(type,payload)=>{sent.push({type,payload});if(type==='state')states.push(payload);},ok=>{finishArgs.push(ok);return ok;});
     return { result, afterReview: fixtureState.afterReview, states, sent, finishArgs, stopped, closed };
   }
 
@@ -287,6 +287,11 @@ test('patched runner executes tracker and terminal lifecycle branches with revie
   assert.deepEqual(teamReview.states.map(event=>event.status), ['stopped']);
   assert.deepEqual(teamReview.finishArgs, [true], 'team review retains its original single finish');
   assert.deepEqual(teamReview.stopped[0], ['fixture-project','waiting_user']);
+
+  const reviewed = runFixture({isSurvey:true,reviewed:true});
+  assert.deepEqual(reviewed.states.map(event=>event.completionStatus),['TEAM_REVIEW_COMPLETE']);
+  assert.deepEqual(reviewed.stopped[0],['fixture-project','completed']);
+  assert.deepEqual(reviewed.finishArgs,[true]);
 
   const structuredTeamReview = runFixture({ completionStatus:'TEAM_REVIEW_PENDING' });
   assert.equal(structuredTeamReview.afterReview, true);
@@ -556,4 +561,32 @@ test('installer fails closed on a missing required anchor', () => {
   const kernel = makeKernelFixture();
   fs.writeFileSync(path.join(kernel, 'src/services/workbench-service.js'), 'module.exports = {};\n', 'utf8');
   assert.throws(() => patch.install(kernel), /anchor missing|missing target/);
+});
+
+test('an explicit rejection releases the client run id immediately', async () => {
+  const once=patch.createLaunchDeduper();
+  const opts={prompt:'retry',apiConfig:{clientRunId:'r1'}};
+  assert.equal((await once(opts,os.tmpdir(),()=>({success:false}))).success,false);
+  assert.equal((await once(opts,os.tmpdir(),()=>({success:true}))).success,true);
+});
+
+test('stale preparation is superseded only after an idle kernel check', async () => {
+  let now=1, idle=false, calls=0, release;
+  const once=patch.createLaunchDeduper({now:()=>now,isIdle:()=>idle});
+  const opts={prompt:'prepare',apiConfig:{clientRunId:'pending'}};
+  const start=once(opts,os.tmpdir(),signal=>new Promise(done=>{
+    calls++;release=()=>done({success:!signal.aborted});
+  }));
+  await Promise.resolve();
+  now+=16000;
+  const waiting=once(opts,os.tmpdir(),()=>{calls++;return {success:false}});
+  await Promise.resolve();assert.equal(calls,1);
+  idle=true;
+  const retry=once(opts,os.tmpdir(),()=>{calls++;return {success:true}});
+  await Promise.resolve();assert.equal(calls,2);
+  release();
+  assert.equal((await start).success,false);
+  assert.equal((await waiting).success,false);
+  assert.equal((await retry).success,true);
+  assert.equal((await once(opts,os.tmpdir(),()=>({success:false}))).success,true);
 });

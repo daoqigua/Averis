@@ -2,7 +2,7 @@
 # parse Word export — merge LaTeX chapters into one flat .tex for pandoc.
 # Pipeline: merge chapters (this script) -> pandoc + layout.lua -> postprocess.py
 import sys, os, re, json
-from paper_source import document_body
+from paper_source import document_body, restore_literals
 
 # Directory layout: <project>/转word/工具/merge_paper.py -> <project>/转word
 WORK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # <project>/转word
@@ -52,7 +52,8 @@ if not title:
             title = uncommented[standard.end():end].strip()
 
 try:
-    doc = document_body(main_tex, PAPER)
+    literals = []
+    doc = document_body(main_tex, PAPER, literals)
 except (FileNotFoundError, ValueError) as error:
     sys.exit(str(error))
 
@@ -632,7 +633,7 @@ if TITLE_MARK not in out and title:
 
 out_path = os.path.join(WORK, 'merged.tex')
 with open(out_path, 'w', encoding='utf-8') as f:
-    f.write(out)
+    f.write(restore_literals(out, literals))
 
 side = os.path.join(WORK, '工具', 'table_widths.json')
 with open(side, 'w', encoding='utf-8') as f:

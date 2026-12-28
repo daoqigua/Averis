@@ -51,16 +51,21 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
   const file=path.join(base,'report.tex');
   const python=process.env.AVERIS_TEST_PYTHON||(process.platform==='win32'?'python':'python3');
-  const expand=input=>{
-    fs.writeFileSync(file,'\\begin{document}\n'+input+'\nEnd\\end{document}');
+  const expand=(input,preamble='')=>{
+    fs.writeFileSync(file,preamble+'\\begin{document}\n'+input+'\nEnd\\end{document}');
     return execFileSync(python,['-B','-c','from paper_source import document_body; import sys,os; print(document_body(open(sys.argv[1], encoding="utf8").read(),os.path.dirname(sys.argv[1])))',file],
-      {cwd:path.join(__dirname,'../vendor/kernel-src/assets/word-export'),windowsHide:true,stdio:'pipe'}).toString();
+      {cwd:path.join(__dirname,'../vendor/kernel-src/assets/word-export'),windowsHide:true,stdio:'pipe'}).toString().replaceAll('\r\n','\n');
   };
   fs.writeFileSync(path.join(base,'content.tex'),'Current % \\input{old}\nNext');
   fs.writeFileSync(path.join(base,'old.tex'),'Obsolete');
   assert.match(expand('50\\% % \\end{document}\n\\include{content}'),/50\\%[\s]+Current\s+Next\s+End/);
   assert.match(expand('\\input content.tex'),/Current\s+Next/);
   assert.throws(()=>expand('\\input{missing}'),/missing.tex/);
+  const selected=expand('\\include{old}\\include{content}\\input{content}','\\includeonly{content}\n');
+  assert.doesNotMatch(selected,/Obsolete/);
+  assert.match(selected,/Current[\s\S]+Current/);
+  const sample='\\begin{verbatim}\n\\input{missing} % code\n\\end{document}\n\\end{verbatim}\n\\verb|50%| tail';
+  assert.ok(expand(sample).includes(sample));
   fs.writeFileSync(path.join(base,'loop.tex'),'\\input{loop}');
   assert.throws(()=>expand('\\input{loop}'),/loop.tex/);
 });

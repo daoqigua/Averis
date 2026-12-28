@@ -26,8 +26,8 @@ function tableStats(file){
     if(columns.length)tables.push({sheet,columns,rows:parsed.rows.length});
   }
   if(/\.xlsx?$/i.test(file)){
-    const xlsx=require('xlsx'),book=xlsx.readFile(file);
-    for(const name of book.SheetNames)add('sheet.csv',xlsx.utils.sheet_to_csv(book.Sheets[name]),name);
+    const xlsx=require('xlsx'),book=xlsx.readFile(file,{cellDates:true});
+    for(const name of book.SheetNames)add('sheet.csv',xlsx.utils.sheet_to_csv(book.Sheets[name],{rawNumbers:true}),name);
   }else add(file,fs.readFileSync(file,'utf8'));
   return tables;
 }

@@ -191,6 +191,9 @@ test('restoring a complete backup verifies content and creates a second project 
   fs.writeFileSync(path.join(h.project,'.averis-project.json'),JSON.stringify({format:'averis.project/v1',title:'原件',template:'高教社杯'}));
   const options={...h.options,workspaceRoot:()=>workspace,projectAllowed:p=>p===h.project||path.dirname(p)===workspace,dialog:{showOpenDialog:async()=>({filePaths:[pick]})}};
   const store=createStore(path.join(h.base,'backup'),options);
+  const preferences={lang:'English',group:'研究生组',team:'T2',brief:'题目正文\n\n期望成果：均值',model:'m1',initialMode:'discussion',source:'local',envCheck:false,autoOpen:true};
+  store.dispatch('projectPreferences',{path:h.project,preferences:{...preferences,apiKey:'excluded',outDir:'old-path'}});
+  store.dispatch('projectPreferences',{path:h.project,preferences:{lang:'English',group:'研究生组',team:'T2',brief:undefined}});
   const run=store.beginRun(h.project,'local','solve');
   for(const name of ['结果.csv','已改.csv'])fs.writeFileSync(path.join(h.project,name),'score\n42');
   store.runEvent(h.project,run,'done');
@@ -202,6 +205,7 @@ test('restoring a complete backup verifies content and creates a second project 
   assert.equal(fs.readFileSync(path.join(first.path,'数据/a.csv'),'utf8'),'a,b\n1,2');
   assert.equal(fs.readFileSync(path.join(h.project,'数据/a.csv'),'utf8'),'Later');
   const restored=store.dispatch('projectRead',{path:first.path});
+  assert.deepEqual(restored.preferences,preferences);
   assert.equal(restored.files.find(row=>row.name==='结果.csv').runId,run.runId);
   assert.equal(restored.files.find(row=>row.name==='已改.csv').runId,undefined);
   assert.notEqual((await store.dispatch('projectRestore')).path,first.path);
@@ -253,4 +257,80 @@ test('import rejects an invalid resource snapshot without publishing a half-rest
   pick=(await store.dispatch('projectBackup',{path:h.project})).path;
   await assert.rejects(store.dispatch('projectRestore'),/RESOURCE|快照/);
   assert.deepEqual(fs.readdirSync(root),[]);
+});
+
+test('oversized legacy history migrates, pages and survives a ZIP restore and a new run',async t=>{
+  const h=harness(t),root=path.join(h.base,'restored'),dir=path.join(h.base,'store');
+  fs.mkdirSync(root);
+  const run=h.store.beginRun(h.project,'test','solve');h.store.runEvent(h.project,run,'done');
+  const rows=Array.from({length:18},(_,n)=>({...run,attemptId:'attempt-'+n,runId:'run-'+n,
+    artifacts:[{relative:'result.csv',tables:[{columns:[{label:'x'.repeat(1024*1024),mean:n}]}]}]}));
+  fs.writeFileSync(path.join(dir,'history-'+run.projectId+'.json'),JSON.stringify(rows));
+  let pick=h.base;
+  const open=()=>createStore(dir,{...h.options,workspaceRoot:()=>root,projectAllowed:p=>p===h.project||path.dirname(p)===root,
+    dialog:{showOpenDialog:async()=>({filePaths:[pick]})}});
+  const store=open(),page=store.dispatch('projectRead',{path:h.project,historyLimit:10});
+  assert.equal(page.history.length,10);assert.equal(page.historyCount,18);
+  assert.equal(store.dispatch('projectRead',{path:h.project,historyLimit:0}).history.length,0);
+  const next=store.beginRun(h.project,'test','solve');store.runEvent(h.project,next,'done');
+  pick=(await open().dispatch('projectBackup',{path:h.project})).path;
+  const copy=await open().dispatch('projectRestore');
+  const all=open().dispatch('projectRead',{path:copy.path});
+  assert.equal(all.history.length,19);
+  assert.equal(all.history.at(-1).artifacts[0].tables[0].columns[0].mean,17);
+  assert.equal(all.history[0].runId,next.runId);
+});
+
+test('nested chapter references follow the paper root on rename and undo',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文','chapters'),source=path.join(dir,'part.tex');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'target.tex'),'DETAILS');
+  const before='\\input{chapters/target}\n\\include{chapters/target.tex}';
+  fs.writeFileSync(source,before);
+  const moved=h.dispatch('fileRename',{path:h.project,relative:'论文/chapters/target.tex',name:'changed.tex'});
+  assert.equal(moved.updated,1);
+  assert.equal(fs.readFileSync(source,'utf8'),before.replaceAll('target','changed'));
+  h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(source,'utf8'),before);
+});
+
+test('all six approvals finish review and the team can reopen just the affected stages',t=>{
+  const h=harness(t),act=(action,params={})=>h.dispatch(action,{path:h.project,...params});
+  fs.writeFileSync(path.join(h.project,'.averis-project.json'),JSON.stringify({template:'正大杯'}));
+  const stages=['scope','design','collection','analysis','report','delivery'];
+  for(const stage of stages)act('confirmStage',{stage,files:['数据/a.csv']});
+  const run=h.store.beginRun(h.project,'m','solve');
+  h.store.runEvent(h.project,run,'state',{status:'stopped',completionStatus:'TEAM_REVIEW_PENDING'});
+  const completed=act('projectRead');
+  assert.equal(completed.run.status,'stopped');
+  assert.equal(completed.run.completionStatus,'TEAM_REVIEW_COMPLETE');
+  assert.throws(()=>act('reopenStage',{stage:'unknown'}));
+  const reopened=act('reopenStage',{stage:'report'});
+  assert.deepEqual(reopened.approvals.map(x=>x.stage),stages.slice(0,4));
+  for(const stage of stages.slice(4))act('confirmStage',{stage,files:['数据/a.csv']});
+  assert.equal(act('projectRead').approvals.length,6);
+});
+
+test('fresh survey source files are ineligible until the team adds real material',t=>{
+  const h=harness(t),file='论文/研究.tex',text='标题和填写说明',target=path.join(h.project,file);
+  fs.mkdirSync(path.dirname(target));fs.writeFileSync(target,text);
+  const sha256=require('node:crypto').createHash('sha256').update(text).digest('hex');
+  fs.writeFileSync(path.join(h.project,'.parse-resource-provenance.json'),JSON.stringify({paperFormat:'正大杯',
+    entries:[{kind:'template-input',sha256}]}));
+  const check=()=>h.dispatch('projectRead',{path:h.project}).files.find(f=>f.relative===file);
+  const confirm=()=>h.dispatch('confirmStage',{path:h.project,stage:'scope',files:[file]});
+  assert.equal(check().approvalExcluded,true);
+  assert.throws(confirm,/模板/);
+  fs.appendFileSync(target,'本次范围为本校一二年级学生');
+  assert.ok(!check().approvalExcluded);
+  assert.ok(confirm().approvals[0].valid);
+  fs.writeFileSync(target,text);assert.equal(h.dispatch('projectRead',{path:h.project}).approvals[0].valid,false);
+});
+
+test('a failed oversized save leaves existing project preferences readable',t=>{
+  const h=harness(t),preferences={lang:'中文',group:'本科组',team:'T1',brief:'已保存的题面'};
+  const save=brief=>h.dispatch('projectPreferences',{path:h.project,preferences:{...preferences,brief}});
+  save(preferences.brief);
+  assert.throws(()=>save('题'.repeat(6*1024*1024)),/过大/);
+  assert.deepEqual(h.dispatch('projectRead',{path:h.project}).preferences,preferences);
 });

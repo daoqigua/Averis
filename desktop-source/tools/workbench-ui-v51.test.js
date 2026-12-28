@@ -726,3 +726,29 @@ test('automatic template choice uses contest clues only for new math projects',a
     assert.equal(h.calls.find(([action])=>action==='projectCreate')?.[1].paperTemplate,expected);
   }
 });
+
+test('viewing a parked final project check cannot authorize its delayed launch',async()=>{
+  let launches=0;
+  const h=fixture({launchTask:async()=>{launches++;return {success:true}}});await h.flush();
+  const {state,submitTask}=h.window.__test,call=h.api.averisWorkbench,stalled=deferred();
+  h.api.averisWorkbench=(action,p)=>action==='projectRead'?stalled.promise:call(action,p);
+  const result=submitTask('复核后再启动','solve','local');await h.flush();
+  assert.equal(state.preflight.status,'starting');
+  h.triggerClick({action:'dashboard'});await h.flush();
+  h.triggerClick({action:'view-check'});await h.flush();
+  assert.match(h.doc.main.innerHTML,/重新检查前不会启动/);
+  stalled.resolve({success:true,run:null,files:[]});
+  assert.equal(await result,false);
+  assert.equal(launches,0);
+});
+
+test('attempts with one client run id remain independently comparable',async()=>{
+  const rows=['second','first'].map(attemptId=>({attemptId,runId:'same-run-01',status:'finished',artifacts:[{relative:attemptId+'.csv'}]}));
+  const h=fixture({averisWorkbench:async action=>['projectRead','runSnapshot'].includes(action)?
+    {success:true,run:{...rows[0],artifacts:undefined},history:rows,files:[]}:{success:true}});
+  await h.flush();
+  const history=h.window.__test.state.history.get('C:/A');
+  assert.equal(history.length,2);
+  assert.equal(history[0].artifacts[0].relative,'second.csv');
+  assert.equal(history[1].attemptId,'first');
+});

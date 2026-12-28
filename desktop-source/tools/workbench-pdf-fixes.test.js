@@ -189,7 +189,7 @@ test('leaving startup preflight clears its launch authority and keeps the task d
 });
 
 test('project preference sync failures have explicit save and run feedback', () => {
-  assert.match(workbenchSource, /const preferencesSynced=await persistProjectPreferences\(projectPath, projectType==='math'\?math:defaults\)/);
+  assert.match(workbenchSource, /const preferencesSynced=await persistProjectPreferences\(projectPath,projectConfig\)/);
   assert.match(workbenchSource, /项目偏好同步失败/);
   assert.match(workbenchSource, /本轮仍会按当前已选参数运行/);
 });
@@ -321,7 +321,7 @@ test('a starting snapshot restores the project submission lock', async () => {
   const state = {
     active: { path: 'C:/A' }, generation: 1, readGeneration: 0, eventVersion: 0,
     currentRunId: null, eventSequence: 0, run: null, events: [], knownRunByPath: new Map(),
-    view: 'dashboard', busy: false, projectPreferences: null,
+    view: 'dashboard', busy: false, projectPreferences: null, history: new Map(),
   };
   const context = {
     state,

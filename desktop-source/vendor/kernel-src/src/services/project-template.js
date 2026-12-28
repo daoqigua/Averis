@@ -4,11 +4,14 @@ const path=require('node:path');
 const {resolveTaskResources}=require('./resource-resolution');
 
 // Stage the replacement separately. Retain solver inputs, data and the previous manuscript.
-module.exports=function changeTemplate(base,format,rules,file) {
+module.exports=function changeTemplate(base,format,rules,file,{preview=false,upgrade=false}={}) {
   const previous=resolveTaskResources(base).record;
-  if(previous.paperFormat==='正大杯'||format==='正大杯'||!rules?.getTemplates().some(row=>row.name===format||row.paperFormat===format))
-    throw Error('请选择有效的数学建模模板');
-  if(previous.paperFormat===format)return {success:true};
+  const same=previous.paperFormat===format;
+  if((preview||upgrade)&&(!same||previous.templateSource!=='official-bundle'))throw Error('仅支持检查当前内置模板');
+  if(same&&!preview&&!upgrade)return {success:true};
+  if(!same&&(previous.paperFormat==='正大杯'||format==='正大杯'))throw Error('市调与数学模板不能互相切换');
+  if(!rules?.getTemplates().some(row=>row.name===format||row.paperFormat===format))
+    throw Error('请选择有效的论文模板');
   const stage=fs.mkdtempSync(path.join(base,'.template-'));
   const marker='.parse-resource-provenance.json',paperRule='.parse-resources/paper/rules.md';
   const affected=entry=>entry.kind==='template-input'||entry.relativePath===paperRule;
@@ -17,9 +20,16 @@ module.exports=function changeTemplate(base,format,rules,file) {
     const built=rules.assembleWorkspace(stage,{solveScheme:previous.solveScheme,paperFormat:format});
     if(!built.ok)throw Error(built.error||'模板装配失败');
     const next=resolveTaskResources(stage).record;
+    if(same){
+      const previousVersion=previous.paperManifestVersion||previous.manifestVersion;
+      const currentVersion=next.manifestVersion;
+      const chapters=dir=>(fs.readFileSync(file(dir,'论文/论文.tex'),'utf8').match(/^\s*\\(?:input|include)\s*\{/gm)||[]).length;
+      if(preview)return {success:true,previousVersion,currentVersion,oldChapters:chapters(base),newChapters:chapters(stage)};
+      if(currentVersion===previousVersion)return {success:true,current:true};
+    }
     const entries=next.entries.filter(affected);
     for(const item of entries)if(item.relativePath)item.loadedPath=file(base,item.relativePath);
-    const metadata={...previous,paperFormat:format,template:format,templateSource:next.templateSource,
+    const metadata={...previous,paperFormat:format,template:format,templateSource:next.templateSource,paperManifestVersion:next.manifestVersion,
       entries:[...previous.entries.filter(e=>!affected(e)),...entries]};
     fs.writeFileSync(path.join(stage,marker),JSON.stringify(metadata,null,2));
     const swap=['论文',paperRule,marker];

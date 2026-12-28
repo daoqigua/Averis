@@ -1128,6 +1128,63 @@ async function panels({p,click,act,desktop}){
   console.log(desktop?'Electron':'Chrome','file drops, preview races, image recovery, three splitters and restored panels OK');
 }
 
+async function reviewActions({p,click,act,desktop}){
+  await p.addInitScript(fixture,true);
+  await p.goto(url);
+  await p.waitForSelector('[data-action="restore-backup"]');
+  await p.evaluate(()=>{
+    const work=electronAPI.averisWorkbench;
+    const survey=qa.snap['D:/QA/survey'];
+    survey.paperTemplate='正大杯';
+    survey.files.push({name:'空模板.tex',relative:'论文/空模板.tex',size:35,approvalExcluded:true});
+    survey.approvals=['scope','design','collection','analysis','report','delivery'].map(stage=>({stage,valid:true}));
+    electronAPI.averisWorkbench=async(name,args)=>{
+      if(name==='projectTemplate'){
+        if(args.preview)return {success:true,previousVersion:'old',currentVersion:'new',oldChapters:5,newChapters:5};
+        qa.upgraded=args.upgrade&&args.paperTemplate==='正大杯';
+        return {success:true,backup:'D:/QA/backup'};
+      }
+      if(name==='reopenStage'){
+        qa.reopened=args.stage;
+        survey.approvals=survey.approvals.slice(0,4);
+        return {success:true,...survey};
+      }
+      return work(name,args);
+    };
+  });
+  await click('#avProjects [data-project$="/survey"]');
+  await click('#avMain [data-tab=materials]');
+  await click('#avMain .av-i-approval summary');
+  await click('#avMain [data-act=reopen-stage][data-stage=report]');
+  await p.waitForFunction(()=>document.querySelector('#avMain meter')?.value===4);
+  assert.equal(await p.evaluate(()=>qa.reopened),'report');
+  assert.equal(await p.locator('[data-approval-file="论文/空模板.tex"]').count(),0);
+  await click('#avMain [data-tab=overview]');
+  await act('solve-config');
+  await click('#avDialog [data-template-update]');
+  await p.waitForFunction(()=>qa.upgraded);
+  await click('#avProjects [data-project$="/traffic"]');
+  await p.fill('#avInput','复核提交');
+  await p.evaluate(async()=>{
+    const api=electronAPI,work=api.averisWorkbench;
+    await work('connectionSave',{apiBase:'https://fixture.invalid',apiModel:'mock',apiFormat:'anthropic'});
+    qa.launches=0;
+    api.launchTask=async()=>{qa.launches++;return {success:true}};
+    api.averisWorkbench=(name,args)=>{
+      if(name==='projectRead'&&document.querySelector('#avMain h1')?.textContent.includes('正在启动'))
+        return new Promise(resolve=>{qa.release=()=>resolve(work(name,args))});
+      return work(name,args);
+    };
+  });
+  await act('send');await p.waitForFunction(()=>typeof qa.release==='function');
+  await click('.av-home-nav[data-action=dashboard]');
+  await click('#avBackground[data-action=view-check]');
+  await p.evaluate(async()=>{qa.release();await new Promise(resolve=>setTimeout(resolve,100))});
+  assert.equal(await p.evaluate(()=>qa.launches),0);
+  assert.match(await p.innerText('#avMain'),/重新检查前不会启动/);
+  console.log(desktop?'Electron':'Chrome','reopen survey, preview template upgrade and view paused request OK');
+}
+
 async function projectReview({p,click,act,desktop}){
   await p.addInitScript(fixture,true);
   await p.goto(url);
@@ -1615,7 +1672,7 @@ async function auditUI({p,click,desktop}){
     if(process.argv.includes('--audit')){await run(desktop,paperEntry);await run(desktop,auditUI);continue;}
     if(process.argv.includes('--author')){await run(desktop,authoring);continue;}
     if(process.argv.includes('--paper')){await run(desktop,writing);await run(desktop,publishing);if(!desktop)await run(false,paperPreview);continue;}
-    if(process.argv.includes('--project-review')){await run(desktop,projectReview);continue;}
+    if(process.argv.includes('--project-review')){await run(desktop,projectReview);await run(desktop,reviewActions);continue;}
     if(process.argv.includes('--charts')){await run(desktop,charts);continue;}
     if(process.argv.includes('--panels')){await run(desktop,panels);continue;}
     if(process.argv.includes('--design')){await run(desktop,navigation);await run(desktop,collections);await run(desktop,design);continue;}

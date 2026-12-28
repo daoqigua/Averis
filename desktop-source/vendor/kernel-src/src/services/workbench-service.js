@@ -14,15 +14,44 @@ function createStore(root, options = {}) {
   const projectRuns = new Map();
   const inputs = new Map();
   const rounds = require('./run-history');
-  function history(base){
-    const id=identity(base);
-    return read('history-'+id+'.json',[]).map(row=>row.status==='running'&&!activeRuns.has(row.runId)?{...row,status:'interrupted'}:row);
+  // Commit an index only after its per-attempt records are durable. Legacy files
+  // can exceed the normal settings limit before this first migration.
+  function saveAttempt(id,row){
+    if(!row.attemptId)row.attemptId=crypto.randomUUID();
+    const key=digest(Buffer.from(row.attemptId));
+    write('attempt-'+id+'-'+key+'.json',row);
+    return key;
+  }
+  function updateLineage(latest,row){
+    for(const {relative,size,mtime} of row.artifacts||[])latest.set(relative,{size,mtime,runId:row.runId});
+  }
+  function saveHistory(id,rows){
+    const latest=new Map();
+    for(const row of [...rows].reverse())updateLineage(latest,row);
+    const index={attempts:rows.map(row=>saveAttempt(id,row)),latest:[...latest]};
+    if(rows.length)write('history-'+id+'.json',index);
+    return index;
+  }
+  function historyIndex(id){
+    const data=read('history-'+id+'.json',[]);
+    return Array.isArray(data)?saveHistory(id,data):data;
+  }
+  function attempt(id,key){
+    if(!/^[a-f0-9]{64}$/.test(key))throw Error('运行索引无效');
+    const row=read('attempt-'+id+'-'+key+'.json',null);
+    if(!row)throw Error('缺少运行历史文件');
+    if(row.status==='running'&&!activeRuns.has(row.runId))row.status='interrupted';
+    return row;
   }
   function recordRun(base,run){
-    const rows=history(base);
-    const index=rows.findIndex(item=>item.attemptId===run.attemptId);
-    if(index===-1)rows.unshift(run);else rows[index]=run;
-    write('history-'+identity(base)+'.json',rows);
+    const id=identity(base),index=historyIndex(id),key=saveAttempt(id,run);
+    if(!index.attempts.includes(key))index.attempts.unshift(key);
+    if(run.artifacts?.length){
+      const latest=new Map(index.latest);
+      updateLineage(latest,run);
+      index.latest=[...latest];
+    }
+    write('history-'+id+'.json',index);
   }
   function target(name) {
     fs.mkdirSync(root, { recursive:true });
@@ -30,15 +59,18 @@ function createStore(root, options = {}) {
     if (fs.lstatSync(root).isSymbolicLink() || (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink())) throw Error('存储路径不能是链接');
     return file;
   }
+  function recordLimit(name){return /^(?:history|attempt)-/.test(name)?256*1024**2:16*1024**2;}
   function read(name, fallback) {
     const file=target(name);
     if (!fs.existsSync(file)) return fallback;
-    if (fs.statSync(file).size>16*1024*1024) throw Error('存储文件过大');
+    if (fs.statSync(file).size>recordLimit(name)) throw Error('存储文件过大');
     return JSON.parse(fs.readFileSync(file,'utf8'));
   }
   function write(name,value) {
     const file=target(name), tmp=file+'.'+crypto.randomUUID()+'.tmp';
-    try { fs.writeFileSync(tmp,JSON.stringify(value),{flag:'wx',mode:0o600}); fs.renameSync(tmp,file); }
+    const data=JSON.stringify(value);
+    if(Buffer.byteLength(data)>recordLimit(name))throw Error('存储文件过大，已保留原记录');
+    try { fs.writeFileSync(tmp,data,{flag:'wx',mode:0o600}); fs.renameSync(tmp,file); }
     finally { if(fs.existsSync(tmp))fs.unlinkSync(tmp); }
   }
   function project(rootPath) {
@@ -59,12 +91,29 @@ function createStore(root, options = {}) {
     return file;
   }
   function identity(base) { return digest(Buffer.from(base.toLowerCase())).slice(0,24); }
-  function scan(base,expectedFiles=[]) {
+  function surveySources(base) {
+    const file=projectFile(base,'.parse-resource-provenance.json');
+    if(!fs.existsSync(file))return null;
+    const record=JSON.parse(fs.readFileSync(file,'utf8'));
+    return record.paperFormat==='正大杯'?new Set((record.entries||[]).map(entry=>entry.sha256)):null;
+  }
+  const builtinOnly=relative=>/^(?:资料备份\/|论文\/fonts\/)|\.(?:otf|ttf|cls)$/i.test(relative);
+  function placeholder(relative,bytes,sources){
+    if(builtinOnly(relative))return true;
+    const hash=digest(bytes);
+    return options.templateDigests?.[relative]===hash||!!sources?.has(hash)||
+      (relative==='论文/论文.tex'&&bytes.includes('市调报告标题待队员填写'));
+  }
+  function scan(base,expectedFiles=[],sources=null) {
     const items=[];
     function add(file) {
       const s=fs.statSync(file),relative=path.relative(base,file).replace(/\\/g,'/'),templateDigest=options.templateDigests?.[relative];
-      const scaffold=!!templateDigest&&s.size<=1024*1024&&templateDigest===digest(fs.readFileSync(file));
-      items.push({relative,name:path.basename(file),size:s.size,modified:s.mtime.toISOString(),mtime:s.mtimeMs,scaffold});
+      const resource=builtinOnly(relative);
+      const candidate=!!sources&&!resource&&/\.(?:tex|py|md|bib|sty|txt|r|m)$/i.test(relative);
+      const bytes=(templateDigest||candidate)&&s.size<=32*1024*1024?fs.readFileSync(file):null;
+      const scaffold=!!templateDigest&&!!bytes&&templateDigest===digest(bytes);
+      const approvalExcluded=!!sources&&(resource||s.size>32*1024*1024||!!bytes&&placeholder(relative,bytes,sources));
+      items.push({relative,name:path.basename(file),size:s.size,modified:s.mtime.toISOString(),mtime:s.mtimeMs,scaffold,approvalExcluded});
     }
     function walk(dir,depth) {
       if(depth>5||items.length>=800)return;
@@ -91,12 +140,27 @@ function createStore(root, options = {}) {
     }
     return items;
   }
-  function approvals(base) {
+  function portablePreferences(prefs) {
+    if(!prefs)return;
+    if(!['中文','English'].includes(prefs.lang)||!['本科组','研究生组'].includes(prefs.group)||typeof prefs.team!=='string'||prefs.team.length>24)throw Error('项目配置无效');
+    const value={lang:prefs.lang,group:prefs.group,team:prefs.team};
+    for(const key of ['brief','model'])if(typeof prefs[key]==='string')value[key]=prefs[key];
+    for(const key of ['envCheck','autoOpen'])if(typeof prefs[key]==='boolean')value[key]=prefs[key];
+    if(['discussion','solve'].includes(prefs.initialMode))value.initialMode=prefs.initialMode;
+    if(['agent','local'].includes(prefs.source))value.source=prefs.source;
+    return value;
+  }
+  function approvals(base,sources=surveySources(base)) {
     const file='project-'+identity(base)+'.json', record=read(file,{approvals:[]});
     let valid=true;
     record.approvals=(record.approvals||[]).map(item=>{
       let unchanged=valid&&!!item.files?.length;
-      for(const input of item.files||[])try {const p=projectFile(base,input.relative);const size=fs.statSync(p).size;unchanged=unchanged&&size>0&&size<=32*1024*1024&&digest(fs.readFileSync(p))===input.sha256;}catch{unchanged=false;}
+      for(const input of item.files||[])try {
+        const p=projectFile(base,input.relative),size=fs.statSync(p).size;
+        if(!unchanged||!size||size>32*1024*1024){unchanged=false;break;}
+        const bytes=fs.readFileSync(p);
+        unchanged=digest(bytes)===input.sha256&&!placeholder(input.relative,bytes,sources);
+      }catch{unchanged=false;}
       valid=unchanged;return {...item,valid:unchanged};
     });
     return record;
@@ -177,15 +241,15 @@ function createStore(root, options = {}) {
           item.mtime=stat.mtimeMs;
           delete item.inBackup;
         }
-        write('project-'+id+'.json',{preferences:record.preferences,approvals:record.approvals});
-        if(Array.isArray(record.history))write('history-'+id+'.json',record.history.map(run=>({...run,projectId:id,projectPath:base})));
+        write('project-'+id+'.json',{preferences:portablePreferences(record.preferences),approvals:record.approvals});
+        if(record.history)saveHistory(id,record.history.map(run=>({...run,projectId:id,projectPath:base})));
         if(record.run)write('run-'+id+'.json',{...record.run,projectId:id,projectPath:base});
       });
     }
-    if(action==='projectBackup')return backupProject(p.path);
+    if(action==='projectBackup')return backupProject(p.path,p.preferences);
     if(action==='projectTemplate'){
       if(options.running?.())throw Error('请等待任务结束后切换模板');
-      return require('./project-template')(editableProject(p.path),p.paperTemplate,options.rulesLib,projectFile);
+      return require('./project-template')(editableProject(p.path),p.paperTemplate,options.rulesLib,projectFile,{preview:p.preview===true,upgrade:p.upgrade===true});
     }
     if(action==='projectCreate') {
       if(options.running?.())throw Error('运行或收尾中不能创建项目');
@@ -233,18 +297,31 @@ function createStore(root, options = {}) {
     }
     if(action==='projectPreferences') {
       const base=project(p.path),file='project-'+identity(base)+'.json',record=read(file,{approvals:[]});
-      const prefs=p.preferences||{};
-      if(!['中文','English'].includes(prefs.lang)||!['本科组','研究生组'].includes(prefs.group)||typeof prefs.team!=='string'||prefs.team.length>24)throw Error('项目配置无效');
-      record.preferences={lang:prefs.lang,group:prefs.group,team:prefs.team};write(file,record);return {success:true};
+      record.preferences={...record.preferences,...portablePreferences(p.preferences||{})};
+      write(file,record);return {success:true};
     }
-    if(action==='projectRead'||action==='confirmStage') {
-      const base=project(p.path), record=approvals(base);
+    if(action==='projectRead'||action==='confirmStage'||action==='reopenStage') {
+      const base=project(p.path),sources=surveySources(base),record=approvals(base,sources);
+      if(action==='reopenStage'){
+        if(options.running?.())throw Error('运行或收尾中不能重开阶段');
+        const index=STAGES.indexOf(p.stage);
+        if(index<0||!record.approvals.some(a=>a.stage===p.stage&&a.valid))throw Error('请选择已确认的阶段');
+        record.approvals=record.approvals.filter(a=>STAGES.indexOf(a.stage)<index&&a.valid);
+        write('project-'+identity(base)+'.json',record);
+      }
       if(action==='confirmStage') {
         if(options.running?.())throw Error('运行或收尾中不能确认材料');
         const next=STAGES.find(s=>!record.approvals.some(a=>a.stage===s&&a.valid));
-        if(p.stage!==next)throw Error('请按顺序确认当前阶段');
+        if(!next||p.stage!==next)throw Error('请按顺序确认当前阶段');
         if(!Array.isArray(p.files)||!p.files.length||p.files.length>64)throw Error('请选择本阶段的真实材料');
-        const files=p.files.map(relative=>{const file=projectFile(base,relative);const s=fs.statSync(file);if(!s.size)throw Error('空文件不能作为确认材料');if(!s.isFile()||s.size>32*1024*1024)throw Error('确认材料无效或过大');const sha256=digest(fs.readFileSync(file));if(options.templateDigests?.[relative]===sha256)throw Error('该文件仍是未补充的模板占位内容，请先添加团队真实材料');return {relative,sha256};});
+        const files=p.files.map(relative=>{
+          const file=projectFile(base,relative),s=fs.statSync(file);
+          if(!s.size)throw Error('空文件不能作为确认材料');
+          if(!s.isFile()||s.size>32*1024*1024)throw Error('确认材料无效或过大');
+          const bytes=fs.readFileSync(file);
+          if(placeholder(relative,bytes,sources))throw Error('该文件是内置资源或未补充的模板占位内容，请先添加团队真实材料');
+          return {relative,sha256:digest(bytes)};
+        });
         record.approvals=record.approvals.filter(a=>STAGES.indexOf(a.stage)<STAGES.indexOf(next)&&a.valid);
         record.approvals.push({stage:next,at:new Date().toISOString(),files,valid:true});
         write('project-'+identity(base)+'.json',record);
@@ -253,21 +330,24 @@ function createStore(root, options = {}) {
       if(run?.status==='running'&&!activeRuns.has(run.runId))run={...run,status:'interrupted'};
       let provenance={};try {provenance=JSON.parse(fs.readFileSync(projectFile(base,'.parse-resource-provenance.json'),'utf8'));}catch{}
       let projectMeta={};try {projectMeta=JSON.parse(fs.readFileSync(projectFile(base,'.averis-project.json'),'utf8'));}catch{}
-      run=discussionState(run,projectMeta,provenance);
+      run=reviewedRun(discussionState(run,projectMeta,provenance),record.approvals);
       let lifecycle=null;try{lifecycle=JSON.parse(fs.readFileSync(projectFile(base,'求解/task-lifecycle.json'),'utf8'));}catch{}
-      const files=scan(base,p.expectedFiles);
+      const files=scan(base,p.expectedFiles,sources);
       const paperTemplate=provenance.paperFormat||projectMeta.paperTemplate||projectMeta.template||'';
-      const past=history(base),unassigned=new Map(files.map(file=>[file.relative,file]));
-      for(const row of past)Object.assign(row,discussionState(row,projectMeta,provenance));
-      for(const row of past)for(const artifact of row.artifacts||[]){
-        const file=unassigned.get(artifact.relative);
-        if(!file)continue;
-        if(file.size===artifact.size&&file.mtime===artifact.mtime)file.runId=row.runId;
-        unassigned.delete(artifact.relative);
+      const id=identity(base),index=historyIndex(id),latest=new Map(index.latest);
+      const limit=Number.isInteger(p.historyLimit)?Math.max(0,p.historyLimit):index.attempts.length;
+      const past=index.attempts.slice(0,limit).map(key=>{
+        const row=attempt(id,key);
+        if(run?.attemptId&&run.attemptId===row.attemptId)return {...row,...run};
+        return discussionState(row,projectMeta,provenance);
+      });
+      for(const file of files){
+        const item=latest.get(file.relative);
+        if(item&&file.size===item.size&&file.mtime===item.mtime)file.runId=item.runId;
       }
       const edits=read('file-actions-'+identity(base)+'.json',[]);
       const trash=edits.filter(op=>op.trash).map(({id,from})=>({id,from}));
-      return {success:true,files,history:past,trash,undoFile:edits.at(-1)?.from,truncated:files.length>=800,approvals:record.approvals,preferences:record.preferences||null,run,lifecycle,template:paperTemplate,projectType:projectMeta.template==='正大杯'?'survey':'math',paperTemplate};
+      return {success:true,files,history:past,historyCount:index.attempts.length,trash,undoFile:edits.at(-1)?.from,truncated:files.length>=800,approvals:record.approvals,preferences:record.preferences||null,run,lifecycle,template:paperTemplate,projectType:projectMeta.template==='正大杯'?'survey':'math',paperTemplate};
     }
     if(action==='libraryLoad') {
       const bundled=options.catalog||{format:'averis.chart-index/v1',items:[]};
@@ -304,6 +384,15 @@ function createStore(root, options = {}) {
     }
     write('media.json',{count,at:new Date().toISOString()});return {success:true,count};
   }
+  function allConfirmed(rows) {
+    return STAGES.every(stage=>rows.some(a=>a.stage===stage&&a.valid));
+  }
+  function reviewComplete(base) {return allConfirmed(approvals(project(base)).approvals);}
+  function reviewedRun(run,rows){
+    if(run?.completionStatus==='TEAM_REVIEW_PENDING'&&allConfirmed(rows))
+      return {...run,status:'stopped',completionStatus:'TEAM_REVIEW_COMPLETE'};
+    return run;
+  }
   function reviewContext(base) {
     base=project(base);
     const record=approvals(base),next=STAGES.find(stage=>!record.approvals.some(a=>a.stage===stage&&a.valid));
@@ -325,10 +414,11 @@ function createStore(root, options = {}) {
       try{provenance=JSON.parse(fs.readFileSync(projectFile(base,'.parse-resource-provenance.json'),'utf8'));}catch{}
       run=discussionState(run,meta,provenance);
     }
+    if(run?.completionStatus==='TEAM_REVIEW_PENDING')run=reviewedRun(run,approvals(base).approvals);
     const labels={running:'运行中',waiting_user:'待队员确认',failed:'失败',stopped:'已停止',interrupted:'已中断',finished:'执行结束·待核查'};
     return {title:meta.title,template:meta.template,created:meta.format==='averis.project/v1',status:run?labels[run.status]:null};
   }
-  async function backupProject(base) {
+  async function backupProject(base,preferences) {
     base=project(base);if(options.running?.())throw Error('请先等待任务收尾，再备份项目');
     const picked=await options.dialog.showOpenDialog({title:'选择完整项目备份目录（包含原始资料和对话，不包含 API Key）',properties:['openDirectory','createDirectory']});
     if(picked.canceled||!picked.filePaths?.[0])return {success:false,canceled:true};
@@ -337,7 +427,7 @@ function createStore(root, options = {}) {
     let destination=path.join(folder,rootName+'-完整备份.zip'),index=1;
     while(fs.existsSync(destination))destination=path.join(folder,rootName+'-完整备份-'+(index++)+'.zip');
     if(fs.existsSync(path.join(base,'Averis-项目记录.json')))throw Error('请先改名项目根目录中的 Averis-项目记录.json');
-    const past=history(base),latest=new Map();
+    const id=identity(base),past=historyIndex(id).attempts.map(key=>attempt(id,key)),latest=new Map();
     for(const row of past)for(const item of row.artifacts||[]){
       if(!latest.has(item.relative))latest.set(item.relative,item);
     }
@@ -362,7 +452,23 @@ function createStore(root, options = {}) {
     }
     try {
       walk(base);
-      const info=JSON.stringify({format:'averis.project-backup/v1',history:past,fileCount:count,exportedAt:new Date().toISOString(),...projectSummary(base),...approvals(base),run:read('run-'+identity(base)+'.json',null)});
+      const metadata=approvals(base);
+      if(preferences?.lang)metadata.preferences={...metadata.preferences,...portablePreferences(preferences)};
+      const record={format:'averis.project-backup/v1',history:past,fileCount:count,exportedAt:new Date().toISOString(),...projectSummary(base),...metadata,run:read('run-'+id+'.json',null)};
+      if(past.reduce((n,row)=>n+Buffer.byteLength(JSON.stringify(row)),0)>8*1024**2){
+        record.format='averis.project-backup/v2';
+        delete record.history;
+        record.historyCount=past.length;
+        for(const [n,row] of past.entries()){
+          const data=JSON.stringify(row);
+          if(Buffer.byteLength(data)>256*1024**2)throw Error('单轮历史过大');
+          total+=Buffer.byteLength(data);
+          if(++count>=20000||total>4*1024**3)throw Error('备份超过恢复上限');
+          archive.append(data,{name:rootName+'/.averis-history/'+n+'.json'});
+        }
+        record.fileCount=count;
+      }
+      const info=JSON.stringify(record);
       const bytes=Buffer.byteLength(info);
       if(bytes>16*1024**2||total+bytes>4*1024**3)throw Error('项目记录超过恢复上限，未生成备份');
       archive.append(info,{name:rootName+'/Averis-项目记录.json'});
@@ -371,7 +477,7 @@ function createStore(root, options = {}) {
       return {success:true,path:destination,fileCount:count+1};
     }catch(e){archive.abort();output.destroy();await done.catch(()=>{});try{if(fs.existsSync(destination))fs.unlinkSync(destination);}catch{}throw e;}
   }
-  return {dispatch,associate,connectionPrivate,beginRun,runEvent,endRun,reviewContext,projectSummary};
+  return {dispatch,associate,connectionPrivate,beginRun,runEvent,endRun,reviewContext,reviewComplete,projectSummary};
 }
 
 function register(ctx,taskService) {
@@ -393,4 +499,4 @@ function register(ctx,taskService) {
     catch(e){return {success:false,error:e.message};}
   });
 }
-module.exports={createStore,register,getPrivateConnection:expected=>activeStore?.connectionPrivate(expected),beginRun:(...a)=>activeStore?.beginRun(...a),runEvent:(...a)=>activeStore?.runEvent(...a),endRun:(...a)=>activeStore?.endRun(...a),getReviewContext:base=>activeStore?.reviewContext(base)||'尚无本机团队确认记录，不得推断团队已确认后续阶段。',getProjectSummary:base=>activeStore?.projectSummary(base)||{}};
+module.exports={createStore,register,getPrivateConnection:expected=>activeStore?.connectionPrivate(expected),beginRun:(...a)=>activeStore?.beginRun(...a),runEvent:(...a)=>activeStore?.runEvent(...a),endRun:(...a)=>activeStore?.endRun(...a),reviewComplete:base=>activeStore?.reviewComplete(base),getReviewContext:base=>activeStore?.reviewContext(base)||'尚无本机团队确认记录，不得推断团队已确认后续阶段。',getProjectSummary:base=>activeStore?.projectSummary(base)||{}};

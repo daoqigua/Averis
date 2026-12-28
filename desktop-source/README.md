@@ -28,7 +28,7 @@ node tools/check.js
 
 - `--kernel` 从源码重新装配内核和规则库。`--build-only` 只生成 `dist/resources/app.asar` 候选包。省略 `--native` 会沿用仓库随附的预编译模块。完整的本地部署使用 `node make.js`，需要上文的桌面运行环境。
 - `vendor/kernel-src/native/` 提供按现有包装层接口编写的 Rust 实现，覆盖机器码、签名验证和数据库字段加解密。历史预编译文件的原始 Rust 工程未公开。`--native` 用锁定依赖构建，在装配前核对临时字段双向读写和测试签名。JavaScript 回退仍保留。
-- `node tools/check.js` 自动运行 `tools/*.test.js`，并列出发布环境的 22 组附加测试。当前源码仓库未提供这些 `dist/*.test.js` 文件，仅运行实际存在的测试。界面回归的环境和命令见[体验验收记录](../docs/ux/report.md)。
+- `node tools/check.js` 自动运行 `tools/*.test.js`，并列出发布环境的 22 组附加测试。当前源码仓库未提供这些 `dist/*.test.js` 文件，仅运行实际存在的测试。原生兼容性用例需要重编产物。未构建时标为跳过，显式指定的 `AVERIS_TEST_NATIVE` 文件不存在时测试失败。界面回归的环境和命令见[体验验收记录](../docs/ux/report.md)。
 - 候选包装配和离线测试不包含正式安装、真实模型调用、密钥持久化或联网计费验收。
 
 ## 独立许可素材

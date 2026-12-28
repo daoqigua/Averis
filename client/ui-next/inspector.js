@@ -52,7 +52,7 @@
       });
     }
     function eligibleApprovalFiles() {
-      return (Array.isArray(ctx.snapshot?.files) ? ctx.snapshot.files : []).filter(f => f && typeof f.relative === 'string' && typeof f.name === 'string' && !f.scaffold && Number(f.size)!==0 && !INTERNAL.test(f.relative) && !TEMPLATE.test(f.relative + ' ' + f.name) && !/^求解\/(?:engines|domain_packs)\//.test(f.relative) && (!filter || (f.relative + ' ' + f.name).toLowerCase().includes(filter.toLowerCase())));
+      return (Array.isArray(ctx.snapshot?.files) ? ctx.snapshot.files : []).filter(f => f && typeof f.relative === 'string' && typeof f.name === 'string' && !f.scaffold && !f.approvalExcluded && Number(f.size)!==0 && !INTERNAL.test(f.relative) && !TEMPLATE.test(f.relative + ' ' + f.name) && !/^求解\/(?:engines|domain_packs)\//.test(f.relative) && (!filter || (f.relative + ' ' + f.name).toLowerCase().includes(filter.toLowerCase())));
     }
     function rememberFiles() {
       const list=host.querySelector('.av-i-files'), brief=host.querySelector('.av-brief');
@@ -99,11 +99,12 @@
         <button class="av-drop" data-dropzone="problem" data-kind="problem" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}<span>添加题目 <small>或拖入</small></span></button>
         <button class="av-drop" data-dropzone="data" data-kind="data" data-action="attach-active" ${run?'disabled':''}>${ctx.icon('upload',16)}<span>添加附件 <small>或拖入</small></span></button></div>`:'';
       const approvalFiles=survey&&input?eligibleApprovalFiles():[];
+      const reopen=confirmed?`<details><summary>重开已确认阶段</summary>${stages.slice(0,confirmed).map(([id,label])=>`<button class="av-i-btn" data-act="reopen-stage" data-stage="${id}" ${run?'disabled':''}>${esc(label)}</button>`).join('')}</details>`:'';
       const approvalUI = ctx.tab === 'materials' && survey ? `<section class="av-i-approval"><div class="av-i-approval-head"><div>
         <strong>${nextStage ? esc(nextStage[1]) : '全部阶段已确认'}</strong>
         ${Array.isArray(ctx.snapshot?.approvals)?`<meter min="0" max="${stages.length}" value="${confirmed}" aria-label="已确认的调研阶段"></meter>
         <span>团队已确认 ${confirmed} / ${stages.length} 阶段</span>`:'<span>暂无阶段确认记录</span>'}
-      </div>${nextStage ? `<button class="av-i-btn av-i-confirm" data-act="confirm-stage" ${run ? 'disabled' : ''}>确认此阶段材料</button>` : ''}</div>${nextStage ? `<p>选择本阶段实际审阅过的材料。确认后会核对文件指纹。请勿选择模板或占位文件。</p><div class="av-i-approval-files">${approvalFiles.map(f => `<label><input type="checkbox" data-approval-file="${esc(f.relative)}" ${chosen.has(f.relative) ? 'checked' : ''} ${run ? 'disabled' : ''}><span>${esc(f.relative)}</span><small>${bytes(f.size)}</small></label>`).join('') || '<small>没有可供确认的文件</small>'}</div>` : '<p>此项目各阶段均已确认。</p>'}</section>` : '';
+      </div>${nextStage ? `<button class="av-i-btn av-i-confirm" data-act="confirm-stage" ${run ? 'disabled' : ''}>确认此阶段材料</button>` : ''}</div>${reopen}${nextStage ? `<p>选择本阶段实际审阅过的材料。确认后会核对文件指纹。请勿选择模板或占位文件。</p><div class="av-i-approval-files">${approvalFiles.map(f => `<label><input type="checkbox" data-approval-file="${esc(f.relative)}" ${chosen.has(f.relative) ? 'checked' : ''} ${run ? 'disabled' : ''}><span>${esc(f.relative)}</span><small>${bytes(f.size)}</small></label>`).join('') || '<small>没有可供确认的文件</small>'}</div>` : '<p>此项目各阶段均已确认。</p>'}</section>` : '';
       const title=ctx.tab==='versions'?'版本记录':input?'题目与资料':'项目成果';
       const tools=ctx.desktop?`<button class="av-i-btn" data-act="refresh">刷新</button>
         ${!input?'<button class="av-i-btn" data-act="download">成果 ZIP</button>':''}
@@ -433,6 +434,15 @@
         case 'editor': ctx.editor?.(); break;
         case 'load-versions': await listVersions(); break;
         case 'restore': await restore(b.closest('.av-i-revision').querySelector('summary').dataset.revision); break;
+        case 'reopen-stage': {
+          const stage=stages.find(row=>row[0]===b.dataset.stage);
+          if(!stage||ctx.busy||!window.confirm('重开「'+stage[1]+'」及之后的阶段？需要重新确认材料，已有文件会保留。'))break;
+          try {
+            ctx.snapshot=await call('reopenStage',{path:project.path,stage:stage[0]});
+            chosen.clear();await ctx.refresh?.();render();
+          }catch(error){say(error.message,'error');}
+          break;
+        }
         case 'confirm-stage': await confirmStage(); break;
         case 'reference': if (selected) ctx.reference?.(selected, null); break;
         case 'backup':
@@ -441,7 +451,8 @@
           if(!backup&&!api.downloadProject)return say('下载接口不可用','error');
           b.disabled=true;b.innerHTML=`<span class="av-loading" role="status">${backup?'备份中':'打包中'}…</span>`;
           try {
-            const r=backup?await api.averisWorkbench('projectBackup',{path:project.path}):await api.downloadProject(project.path);
+            const {lang,group,team,brief,model,initialMode,source,envCheck,autoOpen}=project;
+            const r=backup?await api.averisWorkbench('projectBackup',{path:project.path,preferences:{lang,group,team,brief,model,initialMode,source,envCheck,autoOpen}}):await api.downloadProject(project.path);
             if(r?.canceled||r?.cancelled)break;
             if(!r?.success)throw Error(r?.error||'请检查保存位置后重试');
             say((backup?'完整备份已保存':'成果 ZIP 已生成')+(r.path?'：'+r.path:'。'),'success');

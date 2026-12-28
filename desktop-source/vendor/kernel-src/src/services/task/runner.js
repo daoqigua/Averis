@@ -1073,9 +1073,10 @@ function createRunner(ctx) {
         }, cfg.modelingCostRates || {});
         settleBilling(usageRecord.estimatedCost);
         if (isSurvey || isDiscussion) {
-          const message = isDiscussion ? '讨论结束，未授权模型修改文件。' : '本轮市调协作结束。请核对「论文/市调交接.md」并继续确认下一阶段；此状态不代表参赛稿已验收。';
-          const completionStatus = isDiscussion ? 'DISCUSSION_COMPLETE' : 'TEAM_REVIEW_PENDING';
-          const finalStatus = isDiscussion ? 'completed' : 'waiting_user';
+          const reviewed = !isDiscussion && wb.reviewComplete(workDir);
+          const message = isDiscussion ? '讨论结束，未授权模型修改文件。' : reviewed ? '本轮复核结束，六阶段材料仍已确认。需要修改时可在资料页重开相应阶段。' : '本轮市调协作结束。请核对「论文/市调交接.md」并继续确认下一阶段；此状态不代表参赛稿已验收。';
+          const completionStatus = isDiscussion ? 'DISCUSSION_COMPLETE' : reviewed ? 'TEAM_REVIEW_COMPLETE' : 'TEAM_REVIEW_PENDING';
+          const finalStatus = isDiscussion || reviewed ? 'completed' : 'waiting_user';
           if (ctx.workspace && hasProject) ctx.workspace.markTaskStopped(projectPath, finalStatus);
           if (taskLogId && ctx.db) {
             try { ctx.db.prepare("UPDATE task_logs SET status = ?, finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(finalStatus, durationMs, inputTokens, outputTokens, JSON.stringify({ ...usageRecord, completionStatus }), taskLogId); } catch {}

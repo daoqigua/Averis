@@ -319,7 +319,8 @@
   }
   async function persistProjectPreferences(path, cfg) {
     if (!path || !desktop) return true;
-    const preferences = { lang: cfg.lang, group: cfg.group, team: cfg.team };
+    const {lang,group,team,brief,initialMode,model,source,envCheck,autoOpen}={...loadProjectConfig(path),...cfg};
+    const preferences = {lang,group,team,brief,initialMode,model,source,envCheck,autoOpen};
     try { return !!(await withDeadline(api.averisWorkbench('projectPreferences',{path,preferences}),10000))?.success; }
     catch (_) { return false; }
   }
@@ -542,6 +543,15 @@
     const target=event?.target?.closest?.('[data-action]');
     if (action!=='sidebar' && action!=='toggle-project-list' && document.body.classList.contains('av-mobile-sidebar-open')) toggleSidebar(false);
     if(action==='compare-runs'){compareRuns();return;}
+    if(action==='more-history'){
+      const path=state.active.path,limit=(state.history.get(path)?.length||0)+10;
+      api.averisWorkbench('projectRead',{path,historyLimit:limit}).then(r=>{
+        if(!pathsEqual(state.active?.path,path)||!r?.success)return;
+        state.history.set(path,r.history);
+        if(state.view==='home'){renderHome();const panel=$('.av-history');if(panel)panel.open=true;}
+      }).catch(error=>notice(error.message,'error'));
+      return;
+    }
     if (action==='dashboard') { state.view='dashboard'; render(); }
     if (action==='sort-projects') {
       state.shelf=target.dataset.shelf;renderDashboard();
@@ -788,7 +798,7 @@
     const current = () => generation === state.generation && serial === state.readGeneration && pathsEqual(state.active?.path, path);
     const seq = value => Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
     try {
-      const r = await api.averisWorkbench('projectRead', { path });
+      const r = await api.averisWorkbench('projectRead', { path,historyLimit:Math.max(10,state.history.get(path)?.length||0) });
       if (!current()) return null;
       if (!r?.success) throw Error(r?.error||'快照不可用');
       state.readError='';
@@ -800,7 +810,9 @@
         if (listed) { listed.template = String(r.template); listed.paperTemplate = String(r.paperTemplate || r.template); }
       }
       if (r.projectType === 'survey' || r.projectType === 'math') state.active.projectType = r.projectType;
-      const savedConfig = loadProjectConfig(path);
+      const savedConfig = {...r.preferences,...loadProjectConfig(path)};
+      if(!state.active.source&&savedConfig.source)state.source=savedConfig.source;
+      if(!state.active.initialMode&&!r.run&&savedConfig.initialMode)state.taskMode=savedConfig.initialMode;
       if (Object.keys(savedConfig).length) state.active = { ...state.active, ...savedConfig, paperTemplate:r.paperTemplate||savedConfig.paperTemplate };
       state.projectPreferences = savedConfig.lang
         ? {lang:savedConfig.lang,group:savedConfig.group,team:savedConfig.team}
@@ -927,8 +939,10 @@
     if (pathsEqual(state.active?.path,path)) state.active.status=project.status;
     if(run.runId) {
       const history=state.history.get(path)||[];
-      const summary={...history.find(x=>x.runId===run.runId),runId:run.runId,status:project.status,phase:phaseName(run.phase),startedAt:run.startedAt,endedAt:run.endedAt||run.finishedAt,model:run.apiModel||run.model};
-      state.history.set(path,[summary,...history.filter(x=>x.runId!==run.runId)]);
+      const match=history.find(x=>run.attemptId?x.attemptId===run.attemptId:x.runId===run.runId)
+        ||history.find(x=>!x.attemptId&&x.runId===run.runId);
+      const summary={...match,runId:run.runId,attemptId:run.attemptId||match?.attemptId,status:project.status,phase:phaseName(run.phase),startedAt:run.startedAt||match?.startedAt,endedAt:run.endedAt||run.finishedAt||match?.endedAt,model:run.apiModel||run.model||match?.model};
+      state.history.set(path,[summary,...history.filter(x=>x!==match)]);
     }
     renderProjects();
     if(state.view==='dashboard')renderDashboard();
@@ -1044,7 +1058,7 @@
       if(!error.timeout)throw error;
       const key=projectPathKey(path);
       state.uncertainStarts.add(key);
-      const [kernel,snapshot]=await withDeadline(Promise.all([api.getTaskState?.(),api.averisWorkbench('projectRead',{path})]),5000);
+      const [kernel,snapshot]=await withDeadline(Promise.all([api.getTaskState?.(),api.averisWorkbench('projectRead',{path,historyLimit:0})]),5000);
       const run=snapshot?.run;
       if(run?.runId===config.clientRunId&&run.status!=='failed'){state.uncertainStarts.delete(key);return {success:true,run};}
       if(!snapshot?.success||kernel?.isRunning!==false||kernel?.settling)throw Error('暂时无法确认启动结果，请刷新运行状态再继续。');
@@ -1273,7 +1287,7 @@
       const listed=state.projects.find(p=>pathsEqual(p.path,projectPath));
       saveProjectConfig(projectPath,{...loadProjectConfig(projectPath),...projectConfig});
       Object.assign(listed,projectConfig,{status:'待开始'});
-      const preferencesSynced=await persistProjectPreferences(projectPath, projectType==='math'?math:defaults);
+      const preferencesSynced=await persistProjectPreferences(projectPath,projectConfig);
       if(desktop && draft.files.length){
         const attached=await api.averisWorkbench('projectAttach',{path:projectPath,files:draft.files.map(file=>({path:file.path,kind:file.kind==='data'?'data':'problem'}))});
         if(!current())return;if(!attached?.success)throw Error((attached?.error||'附件导入失败')+'。项目与未导入的附件草稿已保留，可重试。');
@@ -1323,7 +1337,8 @@
       state.tab='materials';renderHome();notice('请先完成本阶段团队确认。','warning');return false;
     }
     if(!window.AverisPreflight?.run){notice('预检模块缺失；本轮未启动。请重建 5.1 桌面版。','error');return false;}
-    const projectPath=state.active.path,generation=state.generation,current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath)&&state.view==='preflight'&&state.preflight?.pendingTask===task;
+    task={...task};
+    const projectPath=state.active.path,generation=state.generation,current=()=>generation===state.generation&&pathsEqual(state.active?.path,projectPath)&&state.view==='preflight'&&state.preflight?.pendingTask===task&&!state.preflight.paused;
     state.backgroundChecks.delete(projectPathKey(projectPath));
     state.preflight={status:'checking',checks:[],warnings:[],blockers:[],pendingTask:task};state.view='preflight';state.busy=true;render();
     try{await savePendingTask(projectPath,task);if(!current()||state.preflight?.pendingTask!==task)return false;state.pendingTaskDurable={...task,projectPath};}
@@ -1377,8 +1392,8 @@
     const preflight=state.preflight;
     state.pendingStarts.set(lockKey,task);state.busy=true;
     try{
-      const snapshot=await withDeadline(api.averisWorkbench('projectRead',{path:projectPath}),10000);
-      if(!current()||(preflight&&(state.view!=='preflight'||state.preflight!==preflight)))return false;
+      const snapshot=await withDeadline(api.averisWorkbench('projectRead',{path:projectPath,historyLimit:0}),10000);
+      if(!current()||(preflight&&(preflight.paused||state.view!=='preflight'||state.preflight!==preflight)))return false;
       if(!snapshot?.success)throw Error(snapshot?.error||'无法确认项目最新状态，本轮未启动。');
       const latestRun=snapshot.run||snapshot.snapshot?.run;
       if(state.uncertainStarts.has(lockKey)){
@@ -1396,12 +1411,12 @@
         state.busy=false;render();return false;
       }
     }catch(error){
-      if(current()&&state.preflight===preflight){state.preflight={status:'blocked',checks:[],warnings:[],blockers:[{label:'项目状态复核',detail:error.message}],pendingTask:task};state.busy=false;render();}
+      if(current()&&state.preflight===preflight&&!preflight?.paused){state.preflight={status:'blocked',checks:[],warnings:[],blockers:[{label:'项目状态复核',detail:error.message}],pendingTask:task};state.busy=false;render();}
       return false;
     }finally{
       if(state.pendingStarts.get(lockKey)===task)state.pendingStarts.delete(lockKey);
     }
-    if(!current()||(preflight&&(state.view!=='preflight'||state.preflight!==preflight)))return false;
+    if(!current()||(preflight&&(preflight.paused||state.view!=='preflight'||state.preflight!==preflight)))return false;
     state.pendingStarts.set(lockKey,task);
     const runId=task.clientRunId,userMessage={role:'user',text:task.prompt,at:Date.now()};
     const previous={run:state.run,events:state.events,currentRunId:state.currentRunId,eventSequence:state.eventSequence};
@@ -1892,9 +1907,29 @@
     const math=projectTypeOf(project)==='math',dialog=$('#avDialog');
     dialog.innerHTML=`<form method="dialog"><h2 id="avDialogTitle">求解配置 · ${escapeHtml(project.name)}</h2>
       ${math?configFields(draftMathConfig(project),desktop?project.path:null):'<p>市场调查使用正大杯模板，按团队确认阶段推进。</p>'}
+      ${desktop&&state.snapshot?.paperTemplate?'<button class="av-text-btn" type="button" data-template-update>检查当前模板更新</button>':''}
       ${sourceFields(state.source)}
     <p role="alert"></p><footer><button value="save" class="av-primary">保存项目参数</button><button value="cancel" class="av-ghost" formnovalidate>取消</button></footer></form>`;
     const form=dialog.querySelector('form');
+    const upgrade=form.querySelector('[data-template-update]');
+    if(upgrade)upgrade.onclick=async()=>{
+      const args={path:project.path,paperTemplate:state.snapshot.paperTemplate};
+      upgrade.disabled=true;
+      const hint=form.querySelector('[role="alert"]');
+      try{
+        const info=await api.averisWorkbench('projectTemplate',{...args,preview:true});
+        if(!info?.success)throw Error(info?.error||'检查模板失败');
+        if(!dialog.contains(form)||!dialog.open||!pathsEqual(state.active?.path,project.path))return;
+        if(info.previousVersion===info.currentVersion){hint.textContent='当前模板已是随应用提供的版本。';return;}
+        if(!window.confirm(`${args.paperTemplate} 模板 ${info.previousVersion} → ${info.currentVersion}\n主稿章节引用 ${info.oldChapters} → ${info.newChapters}。\n请先保存并关闭论文。原稿将移入“资料备份”，新稿需要手动合并已有内容。题目、数据与求解文件保留。现在升级？`))return;
+        const result=await api.averisWorkbench('projectTemplate',{...args,upgrade:true});
+        if(!result?.success)throw Error(result?.error||'升级模板失败');
+        if(result.backup)notice('模板已升级，原稿已保存到 '+result.backup,'success');
+        if(dialog.contains(form))dialog.close();
+        await loadRunState();
+      }catch(error){hint.textContent=error.message;}
+      finally{upgrade.disabled=false;}
+    };
     const pick=form.querySelector('[data-action="pick-output-dir"]');
     if(pick)pick.onclick=async()=>{
       try {
@@ -1923,13 +1958,10 @@
       }
       if(!updateMeta(project,patch,form))return;
       state.source=data.source;
-      let synced=true;
-      if(math) {
-        state.projectPreferences={lang:data.lang,team:patch.team,group:data.group};
-        e.submitter.disabled=true;
-        e.submitter.innerHTML='<span class="av-loading" role="status">正在同步…</span>';
-        synced=await persistProjectPreferences(project.path,state.projectPreferences);
-      }
+      if(math)state.projectPreferences={lang:data.lang,team:patch.team,group:data.group};
+      e.submitter.disabled=true;
+      e.submitter.innerHTML='<span class="av-loading" role="status">正在同步…</span>';
+      const synced=await persistProjectPreferences(project.path,project);
       if(!dialog.contains(form))return;
       dialog.close();
       if(state.view==='home')renderHome();
@@ -2369,12 +2401,14 @@
   }
 
   function runHistory(history){
-    const opts=history.map((row,n)=>[String(n),dateText(row.startedAt)+' · '+row.runId.slice(-8)]);
-    return `<details class="av-history"><summary>运行历史 <small>${history.length} 轮 · 本机记录</small></summary>
+    const opts=history.map((row,n)=>[String(n),dateText(row.startedAt)+' · '+row.runId.slice(-8)+(row.attemptId?' / '+row.attemptId.slice(-6):'')]);
+    const total=Math.max(history.length,state.snapshot?.historyCount||0);
+    return `<details class="av-history"><summary>运行历史 <small>${total} 轮 · 本机记录</small></summary>
+      ${total>history.length?'<button class="av-text-btn" data-action="more-history">加载更早的运行</button>':''}
       ${history.length>1?`<div class="av-row"><label>对照 <select id="avOlder">${choiceList(opts,'1')}</select></label>
         <label>本轮 <select id="avNewer">${choiceList(opts,'0')}</select></label>
         <button class="av-text-btn" data-action="compare-runs">比较两轮</button></div><div id="avRunDelta" aria-live="polite"></div>`:''}
-      ${history.map(row=>`<div class="av-history-row"><time>${dateText(row.startedAt)}</time><code>${escapeHtml(row.runId)}</code><span>${escapeHtml(row.model||'—')}</span><span>${escapeHtml(row.phase||'—')}</span><span>${projectStatusLabel(row.status)}</span></div>
+      ${history.map(row=>`<div class="av-history-row"><time>${dateText(row.startedAt)}</time><code>${escapeHtml(row.runId)}${row.attemptId?' / '+escapeHtml(row.attemptId.slice(-6)):''}</code><span>${escapeHtml(row.model||'—')}</span><span>${escapeHtml(row.phase||'—')}</span><span>${projectStatusLabel(row.status)}</span></div>
       ${row.artifacts?.length?`<details><summary>运行期间变动的文件 · ${row.artifacts.length}</summary>
         ${row.artifacts.map(f=>`<p>${escapeHtml(f.relative)} · ${f.size} 字节</p>`).join('')}</details>`:''}`).join('')||'<p>当前没有可对照的运行。</p>'}
     </details>`;

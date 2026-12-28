@@ -24,7 +24,7 @@
     }
 
     try {
-      snapshot = await api.averisWorkbench('projectRead', { path, expectedFiles });
+      snapshot = await api.averisWorkbench('projectRead', { path, expectedFiles, historyLimit:0 });
     } catch (e) {
       add(blockers, '项目快照', 'error', '读取本机项目失败：' + (e.message || '未知错误'));
     }

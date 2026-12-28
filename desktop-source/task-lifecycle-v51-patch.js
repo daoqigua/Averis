@@ -76,7 +76,10 @@ function createLaunchDeduper(options = {}) {
     const prior = entries.get(key);
     if (prior) {
       if (prior.fingerprint !== fingerprint) return { success: false, error: 'clientRunId 已用于不同的任务内容；请使用新的 clientRunId' };
-      return prior.promise;
+      if (prior.settledAt || time - prior.startedAt < 15000 || !options.isIdle?.()) return prior.promise;
+      // Invalidate the old preparation before allowing an explicit retry.
+      prior.controller.abort();
+      entries.delete(key);
     }
     while (entries.size >= maxEntries) {
       let removed = false;
@@ -85,9 +88,13 @@ function createLaunchDeduper(options = {}) {
       }
       if (!removed) return { success: false, error: '任务请求去重缓存已满，请稍后重试' };
     }
-    const entry = { fingerprint, promise: null, settledAt: 0 };
-    entry.promise = Promise.resolve().then(launch).then(
-      result => { entry.settledAt = now(); return result; },
+    const entry = { fingerprint, promise: null, startedAt: time, settledAt: 0, controller: new AbortController() };
+    entry.promise = Promise.resolve().then(() => launch(entry.controller.signal)).then(
+      result => {
+        if (result?.success === false && entries.get(key) === entry) entries.delete(key);
+        else entry.settledAt = now();
+        return result;
+      },
       error => { if (entries.get(key) === entry) entries.delete(key); throw error; }
     );
     entries.set(key, entry);
@@ -221,7 +228,12 @@ function patchTaskService(source) {
 
 function patchIpc(source) {
   const helperAnchor = "const { normalizeError } = require('../services/task/prompt');";
-  const helperBlock = `\nconst _averisLaunchOnce = (${createLaunchDeduper.toString()})();\n`;
+  const helperBlock = `\nconst _averisLaunchOnce = (${createLaunchDeduper.toString()})({
+  isIdle() {
+    const state = taskService.getState?.();
+    return state?.isRunning === false && !state.settling;
+  }
+});\n`;
   source = addAfter(source, IPC_MARKER, helperAnchor, helperBlock + IPC_MARKER, 'IPC idempotency cache declaration');
   const logAnchor = "    try { require('../core/logger').log('[Diag] launch-task 到达 | projectPath=' + (opts.projectPath || '') + ' | model=' + ((opts.apiConfig || {}).apiModel || '') + ' | login=' + (userService.getLoginStatus() || {}).loggedIn); } catch {}";
   source = addAfter(source, '/* averis-task-lifecycle-v51-ipc-mode-v1 */', logAnchor,
@@ -230,7 +242,7 @@ function patchIpc(source) {
   const launchAnchor = '      const r = await taskService.launch(opts);';
   if (!source.includes('/* averis-task-lifecycle-v51-launch-call-v1 */')) {
     source = replaceOnce(source, launchAnchor,
-      `      const r = await _averisLaunchOnce(opts, opts.projectPath || (ctx.getProjectPath && ctx.getProjectPath()) || (ctx.getWorkDir && ctx.getWorkDir()) || '', () => taskService.launch(opts)); /* averis-task-lifecycle-v51-launch-call-v1 */`,
+      `      const r = await _averisLaunchOnce(opts, opts.projectPath || (ctx.getProjectPath && ctx.getProjectPath()) || (ctx.getWorkDir && ctx.getWorkDir()) || '', signal => taskService.launch({ ...opts, preparationSignal: signal })); /* averis-task-lifecycle-v51-launch-call-v1 */`,
       'IPC launch deduplication');
   }
   return source;
@@ -265,10 +277,10 @@ function patchWorkbench(source) {
       'workbench lifecycle event persistence');
   }
 
-  const summaryAnchor = '  async function backupProject(base) {';
+  const summaryAnchor = '  async function backupProject(base,preferences) {';
   const snapshotFn = `  function runSnapshot(rootPath) {
     const base=project(rootPath);
-    const snapshot=dispatch('projectRead',{path:base});
+    const snapshot=dispatch('projectRead',{path:base,historyLimit:0});
     if(!snapshot || snapshot.success!==true) return snapshot;
     snapshot.events=[];snapshot.earliestSequence=null;snapshot.latestSequence=null;snapshot.eventsTruncated=false;
     const run=snapshot.run;
@@ -317,7 +329,7 @@ function patchWorkbench(source) {
       source=replaceOnce(source,summaryAnchor,snapshotFn+`  ${SNAPSHOT_MARKER}\n`+summaryAnchor,'runSnapshot helper');
     }
   }
-  const dispatchAnchor = "    if(action==='projectBackup')return backupProject(p.path);";
+  const dispatchAnchor = "    if(action==='projectBackup')return backupProject(p.path,p.preferences);";
   source = addAfter(source, '/* averis-task-lifecycle-v51-snapshot-dispatch-v1 */', dispatchAnchor,
     "\n    if(action==='runSnapshot')return runSnapshot(p.path); /* averis-task-lifecycle-v51-snapshot-dispatch-v1 */",
     'runSnapshot dispatch');

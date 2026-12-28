@@ -39,7 +39,19 @@ async function unpack(file,stage){
   const info=path.join(stage,'Averis-项目记录.json');
   if(!fs.existsSync(info)||fs.statSync(info).size>16*1024**2)throw Error('未找到有效的 Averis 项目记录');
   const record=JSON.parse(fs.readFileSync(info,'utf8'));
-  if(record.format!=='averis.project-backup/v1'||(record.fileCount!=null&&record.fileCount!==seen.size-1))throw Error('备份版本不支持或文件不完整');
+  if(!['averis.project-backup/v1','averis.project-backup/v2'].includes(record.format)||(record.fileCount!=null&&record.fileCount!==seen.size-1))throw Error('备份版本不支持或文件不完整');
+  if(record.format==='averis.project-backup/v2'){
+    const dir=path.join(stage,'.averis-history');
+    if(!Number.isSafeInteger(record.historyCount)||record.historyCount<1||record.historyCount!==fs.readdirSync(dir).length)throw Error('运行历史文件不完整');
+    record.history=[];
+    for(let n=0;n<record.historyCount;n++){
+      const file=path.join(dir,n+'.json');
+      if(fs.statSync(file).size>256*1024**2)throw Error('单轮历史过大');
+      record.history.push(JSON.parse(fs.readFileSync(file,'utf8')));
+      fs.unlinkSync(file);
+    }
+    fs.rmdirSync(dir);
+  }
   fs.unlinkSync(info);
   return record;
 }

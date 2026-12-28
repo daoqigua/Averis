@@ -17,7 +17,9 @@ function references(base,source,dest,managed) {
       const before=fs.readFileSync(file),text=before.toString('utf8');
       if(!Buffer.from(text).equals(before))continue;
       let next=text;
-      for(const root of new Set([dir,base])){
+      const roots=new Set([dir,base]),paper=path.join(base,'论文');
+      if(/\.tex$/i.test(file)&&file.startsWith(paper+path.sep)&&source.startsWith(paper+path.sep))roots.add(paper);
+      for(const root of roots){
         const from=slash(path.relative(root,source)),to=slash(path.relative(root,dest));
         const token=new RegExp('(^|[\\s({\\x22\\x27=])((?:\\./)?)'+escape(from)+'(?=$|[\\s)}\\x22\\x27,;])','gm');
         next=next.replace(token,(_,prefix,dot)=>prefix+dot+to);

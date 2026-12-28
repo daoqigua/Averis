@@ -96,7 +96,7 @@ def compile_and_render(content, out_png):
 def main():
     main_file = os.path.join(PAPER, '论文.tex')
     with open(main_file, encoding='utf-8') as source:
-        text = document_body(source.read(), PAPER)
+        text = document_body(source.read(), PAPER, [])
     ok = 0
     for seq, content in enumerate(extract_tikz(text), 1):
         out_png = os.path.join(IMG_DIR, f'流程图{seq}.png')

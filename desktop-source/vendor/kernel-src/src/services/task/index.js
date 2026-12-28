@@ -499,8 +499,7 @@ async function launch(opts = {}) {
 
   apiConfig.discussionMode = userCfg.discussionMode === true;
   apiConfig.clientRunId = userCfg.clientRunId;
-  const rawPrompt = opts.prompt?.trim() || '开始求解';
-  const prompt = rawPrompt.length > 2000 ? rawPrompt.slice(0, 2000) + '…' : rawPrompt;
+  const prompt = opts.prompt?.trim() || '开始求解';
   const isModify = opts.modifyMode === true;
   const isDiscussion = userCfg.discussionMode === true;
 

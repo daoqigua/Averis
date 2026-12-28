@@ -31,8 +31,28 @@ test('two completed attempts retain their own file metrics and lineage after a c
   assert.equal(snapshot.history.length,2);
   const [second,first]=snapshot.history;
   assert.equal(snapshot.files[0].runId,second.runId);
+  const compact=create().dispatch('projectRead',{path:project,historyLimit:0});
+  assert.equal(compact.files[0].runId,second.runId);
+  assert.equal(compact.history.length,0);
   assert.notEqual(first.runId,second.runId);
   const delta=compareColumns(first.artifacts[0].tables[0].columns,second.artifacts[0].tables[0].columns);
   assert.equal(delta[0].delta,1);
   assert.ok(store.dispatch('systemMetrics').usedBytes>0);
+});
+
+test('Excel numeric formats do not round stored observations or omit percentages',t=>{
+  const xlsx=require('xlsx'),base=fs.mkdtempSync(path.join(process.env.AVERIS_TEST_SCRATCH||require('node:os').tmpdir(),'xlsx-'));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  const project=path.join(base,'sheet');fs.mkdirSync(project);
+  const store=require('../vendor/kernel-src/src/services/workbench-service').createStore(path.join(base,'store'),{projectAllowed:p=>p===project});
+  const run=store.beginRun(project,'sample','solve'),book=xlsx.utils.book_new();
+  for(const format of ['General','0']){
+    const sheet=xlsx.utils.aoa_to_sheet([['质量','比例'],[1.1,0.325],[1.2,0.485]]);
+    sheet.A2.z=sheet.A3.z=format;sheet.B2.z=sheet.B3.z='0%';
+    xlsx.utils.book_append_sheet(book,sheet,format);
+  }
+  xlsx.writeFile(book,path.join(project,'检查.xlsx'));
+  store.runEvent(project,run,'done');
+  const tables=store.dispatch('projectRead',{path:project}).history[0].artifacts[0].tables;
+  assert.deepEqual(tables.map(t=>t.columns.map(c=>Number(c.mean.toFixed(4)))),[[1.15,0.405],[1.15,0.405]]);
 });
