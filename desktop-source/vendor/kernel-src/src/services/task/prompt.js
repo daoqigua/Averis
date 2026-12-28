@@ -53,7 +53,7 @@ function ensureModifyIndex(workDir) {
   return '';
 }
 
-function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlocks, preloadedRules, problemSpec }) {
+function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlocks, preloadedRules, problemSpec, networkEnabled = true }) {
   const surveyPrompt = require('./survey-prompt').buildSurveyPrompt(workDir, prompt, isModify, isResume);
   if (surveyPrompt) return surveyPrompt;
   // 任务滚动记忆指令（C：应用级上下文管理）
@@ -160,9 +160,10 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
     '', '## ProblemSpec 与结果证据契约',
     JSON.stringify(problemSpec, null, 2),
     '1. 题目、附件、Sheet、单位和关键公式必须以来源文件为准；无法提取或缺失时保持 UNKNOWN/REVIEW_REQUIRED。',
-    '2. 先完成模型组织，再写求解代码。必须在 求解/model-plan.json 声明每个问题的模型：{schemaVersion:"modeling-v3.model-plan.1",models:[{id,question,family,name,structure,assumptions,parameters,dataInputs,evidence:{status:"AVAILABLE",caseIds:[]}}]}。family 只允许 optimization、prediction、evaluation、statistics、simulation。不能归入这五类时必须写 family:"unknown" 并说明 unsupportedReason，不得强行套用已有关型或求解器。',
+    '每个 model 必须声明 solutionMode:"analytical|computational|mixed"。FIRST_PASS_ANALYTIC 仅适用于 model-plan.json 中同一问题显式声明 solutionMode:"analytical"，且该题目录内有非空推导产物；computational 或 mixed 必须提供真实执行回执。不要为了通过文件检查选择不符合实际方法的模式。',
+    '2. 先完成模型组织，再写求解代码。必须在 求解/model-plan.json 声明每个问题的模型：{schemaVersion:"modeling-v3.model-plan.1",models:[{id,question,family,name,structure,assumptions,parameters,dataInputs,inputRequirements:[{id,description,source,sourceType:"required_attachment|user_specific|public_source|derived|model_estimate",acquisitionStatus:"ATTACHMENT_MISSING|RESEARCH_REQUIRED|PUBLIC_SOURCE_UNAVAILABLE",impact,status:"MISSING",blocking:true,searchAttempt}],evidence:{status:"AVAILABLE",caseIds:[]}}]}。inputRequirements 只记录确实阻止当前问题给出有依据数值结果的输入。先判断输入是题面/附件缺失、用户私有材料、需要检索的公开数据、可由现有数据推导，还是可合理估计的模型参数。只有前两类在确实无法取得时才可能需要用户补材料；公开数据先检索，可推导量先计算，估计参数要注明依据并做敏感性分析。不得把一般方法不确定性冒充缺失输入。family 只允许 optimization、prediction、evaluation、statistics、simulation。不能归入这五类时必须写 family:"unknown" 并说明 unsupportedReason，不得强行套用已有关型或求解器。',
     '若某问适合本地优化/预测/评价/统计/仿真引擎，另写 求解/引擎输入.json：{schemaVersion:"modeling-v3.engine-inputs.1",models:[{id,question,family,spec,usedBySolver,consumedBy}]}；spec 必须含 assumptions、parameters 及该引擎所需数据。收尾会真实执行并写 求解/引擎调用记录.json 与 求解/引擎结果/<modelId>.json。没有可执行 spec 时不得声称专业引擎参与。',
-    '模型结构不能只写族标签。structure 至少记录 quantities.decisionVariableCount/objective/constraintCount/stateVariableCount、data.sampleSize/historicalObservationCount/timeOrdered、relationships.dynamic/transition/differentialEquationCount、relationships.randomness/randomnessSource、relationships.network、evaluation.objects/indicators、prediction.target/horizon、statistics.estimand/hypothesis 中与本题相关者。dynamic 可用 true，或用非空文字描述状态随时间的变化；也可把演化说明放在非空 transition 或正数 differentialEquationCount。randomness 用 true 表示随机机制，并在 relationships.randomnessSource 写明非空分布或情景来源；network 可用 true 或简短非空文字描述网络结构。空字符串、false、null 不构成结构证据。声明族必须由这些结构要素支持，结构冲突时保持 FAIL/REVIEW_REQUIRED，不能按题号、文件名或关键词派发。',
+    '模型结构不能只写族标签。structure 至少记录 quantities.decisionVariableCount/objective/constraintCount/stateVariableCount、data.sampleSize/historicalObservationCount/timeOrdered、relationships.dynamic/transition/differentialEquationCount、relationships.randomness/randomnessSource、relationships.network、evaluation.objects/indicators、prediction.target/horizon、statistics.estimand/hypothesis 中与本题相关者。dynamic 可用 true，或用非空文字描述状态随时间的变化；也可把演化说明放在非空 transition 或正数 differentialEquationCount。randomness 用 true 表示随机机制，并在 relationships.randomnessSource 写明非空分布或情景来源；network 可用 true 或简短非空文字描述网络结构。空字符串、false、null、空数组与空对象不构成结构证据。声明族必须由这些结构要素支持，结构冲突时保持 FAIL/REVIEW_REQUIRED，不能按题号、文件名或关键词派发。',
     '每条 assumption 优先使用对象：{assumptionId,assumptionDescription,assumptionSource,sourceType,justification,affectedQuestions,affectedParameters,validationMethod,sensitivityImpact}。sourceType 只允许 problem、user、external、data-estimated、literature、modeler、unknown；自行假设必须说明理由和敏感性影响。parameter 使用 {parameterId,name,value,sourceType,source,justification,sensitivityTested}。不得把自行假设写成题面条件。',
     '3. 每个 求解/问题X/结果/ 必须在写完数值后生成 validation-input.json；任务收尾会自动运行本地 validator，并生成 validation-report.json 与 求解/validation-summary.json。缺少输入时系统会记录 UNKNOWN，不得把 UNKNOWN 写成 PASS，也不得伪造 PASS。每个关键 case 写 validation:{level,method,independentImplementation,solverProgramId,validationProgramId,referenceType,protocol,officialCaseCode,officialLog}；同一程序重跑最多 V1，自建仿真不能写 official，缺少官方编码/日志时不能声明 V4。',
     '验证输入必须使用非空 cases[] 或 artifactChecks[]（不得只写 metrics/checks 的 PASS 标签）。每个案例必须有唯一非空 id（兼容旧字段 caseId；两者同时出现时必须相同，冲突判 FAIL，缺失判 UNKNOWN，重复 id 判 FAIL）。model-plan.json 的 evidence.caseIds 必须逐一出现在 validation-input.json 并实际执行；声明但未执行的案例不得记为 PASS。支持 source_comparison:{actual:{source,pointer},reference:{source,pointer},absoluteTolerance}；series_property:{source,pointer,property:nonnegative或nonincreasing}；strict_threshold:{source,pointer,threshold,errorBound,precision:raw,relation:lt|le|gt|ge|eq}。source 是工作区相对 JSON 文件，pointer 是点分字段。由真实高精度结果生成，不得自造参考答案；无法检查保持 UNKNOWN。',
@@ -172,7 +173,8 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
     '问题之间复用 NPZ/CSV/JSON 时必须在结果或产物清单中记录 sourceQuestion、sourcePath、sourceSha256，并把它标为 linked_source；复用结果不等于独立交叉验证。',
     '论文一致性输入支持 values:[{key,value,source,pointer或sheet/cell,absoluteTolerance}]、paper:论文相对PDF路径、figures:[{path,captionToken,labelToken}]、excelShapes:[{source,sheet,expected:[数据行数,总列数]}]、requiredSections:[章节词]；参数可用 codeParameters。后置检查仅验证确定性一致性，不能声称科学论证自动通过。',
     '优先在每问结果/保存 computation-evidence.json（真实计算原值，不是自报PASS）。kind=optimization: x,c,A,b,objective,lower,upper（线性A*x<=b）；prediction: actual,predicted,metrics:{rmse,mae},trainIds,testIds（时序附trainTimes/testTimes,timeSeries）；evaluation: normalizedMatrix,weights,scores,ranking（降序0起索引）；statistics: sample,nullMean,reported:{mean,variance,statistic,pValue}；simulation: state,lower,upper,initial。同时写 dimensions:{variables,constraints,stateVariables,allocatedVariables,basis}，数值必须直接取自求解器返回的规模或实际约束矩阵形状，不得按论文需要手写；model-plan.json 的 structure.quantities 必须复制该 dimensions，论文中的规模只能引用它。收尾自动读取生成cases与validation-generated-input.json；记录absoluteTolerance，不支持的模型保持UNKNOWN。',
-    '每问还必须写 求解/问题X/结果/run-manifest.json：{schemaVersion:"modeling-v3.run-manifest.1",taskId,question,solver:{id,kind,version,command,exitCode},parametersSha256,inputs:[{path,sha256}],outputs:[{path,sha256}],startedAt,finishedAt,dimensions}。parametersSha256 和每个输入/输出 sha256 都必须是真实文件内容的 64 位 SHA-256；inputs/outputs 必须覆盖真实计算输入和最终数值结果，禁止伪造回执、命令、退出码或哈希。',
+    '每个需要运行代码或求解器的问题都必须写 求解/问题X/结果/run-manifest.json：{schemaVersion:"modeling-v3.run-manifest.1",taskId,question,solver:{id,kind,version,command,exitCode},parametersSha256,inputs:[{path,sha256}],outputs:[{path,sha256}],startedAt,finishedAt,dimensions}。parametersSha256 和每个输入/输出 sha256 都必须是真实文件内容的 64 位 SHA-256；inputs/outputs 必须覆盖真实计算输入和最终数值结果，禁止伪造回执、命令、退出码或哈希。若该问可直接解析推导且不需要运行代码，不得为满足回执而强造脚本；在 question-first-pass.json 记录 FIRST_PASS_ANALYTIC、method 和 question-local analytic.artifactPath，并在该产物中写清推导、依据、假设与适用条件。解析型首轮记录只证明有可复核产物，不代表科学验证通过。',
+    '如果某个运行输出在 求解/问题X/ 目录之外的共享路径，outputs 中该条必须额外标明 question 或 questionId，值须与当前问题 ID 或问题目录名一致；不能用同一个未关联的旧文件关闭多问首轮。',
     '若 数据/ 中存在题目提供的 result1.xlsx、result2.xlsx 等工作簿，最终交付仍按软件既有约定写回 数据/resultN.xlsx（也可在 求解/问题X/结果/ 保留同名副本）；软件在任务开始前会自动把原始工作簿快照到 .parse-inputs/workbook-templates/，收尾用快照比较，不能把已被覆盖的数据文件再当成模板。模板的工作表名、表头顺序和固定列是权威契约；不得因为数值更全就扩成内部网格列，也不得省略模板要求的固定列。缺失交付文件、没有模板快照、未执行模板比较或模板比较失败分别记 FAIL/REVIEW_REQUIRED/UNKNOWN/FAIL，不能只看工作簿存在。',
     'model family 只描述数学结构，不等于专业引擎已被选择；若声明专业引擎参与，必须在 求解/引擎输入.json 写出可执行 spec，或在该模型上显式声明 engine/engines，否则按自定义 Python 求解器记录 run-manifest，不能用 model family 冒充引擎调用。',
     '语义声明是可选插件，默认关闭：只有 task.json.semanticsContractEnabled = true 时才写 求解/评价域.json、求解/目标语义.json 和 求解/benchmark-comparison.json；未启用时不要创建这些文件，相关审计保持 NOT_APPLICABLE。启用后，题面出现区域/表面/所有点/各处/集合等评价对象时写评价域；出现 ALL/ANY/SUM/COUNT/MEAN、分别累计或同时满足等目标语义时写目标语义；使用外部基准时写基准比较，没有适用基准也要写 NOT_APPLICABLE 及理由。文件存在不等于语义正确，求解器必须实际使用同一口径。',
@@ -197,21 +199,34 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
       domainBlock = ['', '## 领域包错误', '领域包解析失败；不得猜测或套用历史领域逻辑。'].join('\n');
     }
   }
+  const publicDataPolicy = isModify ? '' : networkEnabled
+    ? [
+      '## 联网检索与数据来源',
+      '联网检索已开启。题目未提供但解决问题确实需要的公开数据、材料参数或方法依据，应先使用当前 Agent 可用的网络检索工具查找官方、原始或可追溯来源。竞赛中需要自行收集的公开资料由 Agent 主动获取。',
+      '记录来源链接、访问日期、字段/单位、取值方法和适用范围；区分题面给定值、公开来源值、由数据推导值和模型估计值。公开来源可作模型输入依据，不可冒充本题真值或官方答案。对估计量说明理由并做合理的范围或敏感性分析。',
+      '先做针对性检索并判断来源是否适用。WebSearch/WebFetch 是否可调用以本次会话实际工具和返回结果为准。专用检索工具缺失或调用失败时，若当前 Bash/命令执行工具可用，可使用 Python 标准库或现有 HTTP 工具访问已知官方/原始公开站点、数据接口和公开检索页面，遵守联网开关及站点访问要求。记录真实请求和取得的内容，只有实际取得并核对的来源才可写成已检索依据。',
+      '可选渠道仍无法取得适用数据时，评估可复算推导、参数估计/标定、合理假设或情景分析，并说明适用条件与敏感性；仅对确实依赖不可替代的私有材料或用户决定的部分请求补充。检索工具故障单独记录，继续其他可独立部分。',
+    ].join('\n')
+    : [
+      '## 联网检索与数据来源',
+      '联网检索已关闭。不要尝试外网请求。竞赛附件不完整不代表没有其他可解部分，继续使用题面、现有附件、可复算推导和明确标注的模型估计完成可独立部分，并记录尚无法获得的公开数据。不得将公开数据缺失默认写成需要用户补材料。',
+    ].join('\n');
   return [
     '【求解模式】工作目录：' + workDir,
     '', '## 铁律',
     '1. 工作区边界：工作目录是 ' + workDir + '，所有读写/命令限定在此目录内，禁止cd ..或访问工作目录外',
-    '2. 无数据处理：数据/ 目录为空时不得静默生成模拟数据；只有用户或求解计划明确声明情景模拟时才可生成，并在 ProblemSpec、结果和论文中标注 synthetic=true。',
+    '2. 数据处理：数据/ 目录为空时，先检查题面内含数据、可推导量和所需公开资料。可按建模目标采用有依据的参数估计/标定、合理假设和情景或敏感性试验；逐项说明依据、范围及结论的适用条件。生成的合成样本或情景数据在 ProblemSpec、结果和论文中标注 synthetic=true，并与真实观测分别记录。',
     '3. 与用户交流使用中文',
     '4. 规则分阶段使用：① 读数据并解题——用下方「求解规则」区（已预注入，直接使用，不要另寻）；② 写论文——进入阶段② 再 Read 论文/写作规范.md 与各章 .tex 顶部 % 注释（每章写法=注释自述）。只按当前阶段的规则干活；未到阶段② 不要提前管论文排版，勿去翻找不存在的规则.md文件',
-    '5. 找不到即没有：搜索不到的文件/数据即不存在，直接跳过，禁止反复搜索',
+    '5. 本地文件与公开资料分开处理：工作区内找不到附件时，不得声称附件存在；需要公开数据时按联网检索策略处理，有限检索无可靠来源后记录限制并继续可独立部分，不得无限搜索或把估计值伪装成原始数据',
     '6. 先读后写：已存在的文件必须先 Read 才能 Write/Edit（工具强制）。新建文件可直接 Write。判断方法：求解/问题X/问题X.py 如果已存在就先 Read 再覆写；如果不存在直接 Write 创建。不要对新文件多此一举先 Read',
     '7. Bash路径：路径含中文/空格时用单引号包裹（如 ls \'求解/\'），优先cd到工作目录后用相对路径',
     '8. 先规划再动手：开工先在 求解/ 下创建求解计划.md（参考预注入的求解计划模板），写详细再逐题求解',
     '9. LaTeX特殊字符转义（写.tex和bibitem时必须执行）：&必须写成\\&，%必须写成\\%，#必须写成\\#，_必须写成\\_，^必须写成\\textasciicircum，~必须写成\\textasciitilde，$必须写成\\$，{必须写成\\{，}必须写成\\}。每条bibitem写完逐字检查，未转义直接编译报错',
     '10. 所有问题求解完毕、论文所有章节写全、PDF编译成功后再报告完成',
     '11. 保存图片：fig.savefig必须带.png后缀（如 fig.savefig(FIG_DIR + "/图01_xxx.png")），否则matplotlib会把中文当格式名报错。可复用求解/_common.py 里的 save_fig，也可自己实现同一效果',
-    '12. 真假问题区分：题目有几个小问就建几个"问题X"目录。读题分析/制定求解计划/撰写论文/编译排版是流程步骤不是数学问题，严禁为其建"问题X"目录。每个"问题X"目录必须对应题目一个真实小问且有 .py 求解脚本',
+    '12. 真假问题区分：题目有几个小问就建几个"问题X"目录。读题分析/制定求解计划/撰写论文/编译排版是流程步骤不是数学问题，严禁为其建"问题X"目录。每个"问题X"目录必须对应真实小问。需要数值计算时，保留所用语言的可执行求解文件与回执；纯解析推导不强制生成 .py，须保留题目目录内的推导产物和首轮状态。',
+    publicDataPolicy,
     existingFilesBlock,
     '', isResume ? '## 继续模式\n从上次中断位置继续，不要重新读题。' : '',
     memoryBlock,
@@ -220,8 +235,9 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
     domainBlock,
     evidenceBlock,
     '', isModify ? '' : '## 多问题首轮与修复顺序（硬约束）\n'
-      + '首轮求解队列按题目题号顺序覆盖所有问题，并把每问状态写入 求解/求解计划.md，状态使用 PENDING、FIRST_PASS_PASS、FIRST_PASS_FAIL 或 FIRST_PASS_UNKNOWN。\n'
-      + '第一轮中每问至少尝试一次实际求解。脚本报错、输出缺失、验证未通过或资料不足时，记录错误、已保留产物和 FAIL/UNKNOWN 后继续下一题；不要在全部问题首轮尝试前重复修当前题，也不要让单题科学验证失败阻断其余问题。\n'
+      + '首轮求解队列按题目题号顺序覆盖所有问题，并把每问状态写入 求解/求解计划.md，状态使用 PENDING、FIRST_PASS_PASS、FIRST_PASS_FAIL、FIRST_PASS_ANALYTIC 或 FIRST_PASS_UNKNOWN。\n'
+      + '另维护机器可读文件 求解/question-first-pass.json，格式为 {schemaVersion:"modeling-v3.question-first-pass.1",questions:[{question,firstPassStatus,reason,missingInputs:[],analytic:{method,artifactPath}}]}。只有求解运行回执证明退出码为0且输出文件存在时才能记 FIRST_PASS_PASS；FIRST_PASS_FAIL 必须有真实非零退出码回执，不得仅写一句失败原因。纯解析推导可以记 FIRST_PASS_ANALYTIC，但必须有方法说明和题目目录内非空推导产物；它只证明做过首轮推导，不代表科学验证通过。没有关键输入、无法做出有依据的数值解时可记 FIRST_PASS_UNKNOWN，并在 missingInputs 每项写明 description、source、sourceType、acquisitionStatus 和 impact。公开数据应按联网检索策略先行研究，未尝试公开检索不能标成等待用户材料。首轮覆盖状态只表示该问题已尝试或明确记录了材料缺口，不代表科学验证通过。\n'
+      + '第一轮按题号遍历所有问题。脚本报错、输出缺失、验证未通过或资料不足时，记录错误、已保留产物和 FAIL/UNKNOWN 后继续下一题；不要在全部问题首轮尝试前重复修当前题，也不要让单题科学验证失败阻断其余问题。\n'
       + '全部问题的首轮都已尝试后，再按失败清单进入修复轮，逐题修复和复核。缺少关键输入或证据时保留 UNKNOWN/REVIEW_REQUIRED，不得填造数据或把验证状态改成 PASS。',
     '## 用户指令', prompt,
   ].filter(Boolean).join('\n');

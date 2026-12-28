@@ -14,6 +14,7 @@ const { assessBenchmarkReconciliation } = require('./benchmark-reconciliation');
 const { assessMetricContract } = require('./metric-definitions');
 const { assessInterpretations } = require('./interpretation-audit');
 const { resolveWorkbookTemplate, findDeliverablePath } = require('./workbook-contract');
+const { assessQuestionFirstPass, expectedQuestionEntries, solverExitCode } = require('./question-progress');
 
 const SCHEMA_VERSION = 'modeling-v3.general-capability.1';
 const CAPABILITY_STATUSES = new Set(['PASS', 'FAIL', 'UNKNOWN', 'REVIEW_REQUIRED', 'NOT_APPLICABLE']);
@@ -46,6 +47,107 @@ function text(value) {
 
 function nonEmpty(value) {
   return text(value).length > 0;
+}
+
+function isSafeWorkspaceFile(workDir, file) {
+  try {
+    const root = path.resolve(workDir);
+    const resolved = path.resolve(file);
+    if (resolved === root || !resolved.startsWith(root + path.sep)) return false;
+    const realRoot = fs.realpathSync(root);
+    let current = resolved;
+    while (current !== root) {
+      if (fs.lstatSync(current).isSymbolicLink()) return false;
+      current = path.dirname(current);
+    }
+    const realFile = fs.realpathSync(resolved);
+    return realFile.startsWith(realRoot + path.sep);
+  } catch {
+    return false;
+  }
+}
+
+function unresolvedModelInputs(models) {
+  const items = [];
+  for (const model of Array.isArray(models) ? models : []) {
+    const question = text(model?.question);
+    const modelId = text(model?.id);
+    for (const item of Array.isArray(model?.inputRequirements) ? model.inputRequirements : []) {
+      if (!item || typeof item !== 'object') continue;
+      const status = text(item.status).toUpperCase();
+      if (item.blocking === false || ['AVAILABLE', 'RESOLVED', 'PASS'].includes(status)) continue;
+      const explicitlyUnresolved = item.blocking === true
+        || ['MISSING', 'UNKNOWN', 'UNRESOLVED', 'BLOCKED', 'REVIEW_REQUIRED'].includes(status);
+      if (!explicitlyUnresolved) continue;
+      items.push({
+        question,
+        modelId,
+        id: text(item.id || item.name) || null,
+        description: text(item.description || item.name) || 'Unresolved model input',
+        source: text(item.source || item.neededSource) || null,
+        sourceType: text(item.sourceType).toLowerCase() || 'unspecified',
+        acquisitionStatus: text(item.acquisitionStatus).toUpperCase() || null,
+        impact: text(item.impact) || null,
+        searchAttempt: item.searchAttempt && typeof item.searchAttempt === 'object' ? item.searchAttempt : null,
+        status: status || 'UNKNOWN',
+      });
+    }
+  }
+  const seen = new Set();
+  return items.filter(item => {
+    const key = [item.modelId, item.id, item.description].join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function isExistingWorkspaceInput(workDir, item) {
+  const source = text(item?.source);
+  if (!source || path.isAbsolute(source) || /^https?:\/\//i.test(source)) return false;
+  if (!/^(?:题目|数据|求解)\//.test(source.replace(/\\/g, '/'))) return false;
+  const root = path.resolve(workDir);
+  const file = path.resolve(root, source);
+  return file.startsWith(root + path.sep) && fs.existsSync(file) && isSafeWorkspaceFile(root, file);
+}
+
+function requiredUserInputs(workDir, requirements) {
+  return (Array.isArray(requirements) ? requirements : []).filter(item => (
+    ['required_attachment', 'user_specific'].includes(item.sourceType)
+    && ['ATTACHMENT_MISSING', 'USER_INPUT_REQUIRED'].includes(item.acquisitionStatus)
+    && nonEmpty(item.description)
+    && nonEmpty(item.source)
+    && nonEmpty(item.impact)
+    && !isExistingWorkspaceInput(workDir, item)
+  ));
+}
+
+function publicSearchIsRecorded(item) {
+  const status = item.acquisitionStatus;
+  if (status === 'NETWORK_DISABLED') return true;
+  const attempt = item.searchAttempt;
+  if (!attempt || typeof attempt !== 'object') return false;
+  if (status === 'SEARCH_TOOL_UNAVAILABLE') return nonEmpty(attempt.unavailableReason);
+  const hasQuery = (Array.isArray(attempt.queries) && attempt.queries.some(nonEmpty)) || nonEmpty(attempt.query);
+  return ['PUBLIC_SOURCE_FOUND', 'PUBLIC_SOURCE_UNAVAILABLE'].includes(status)
+    && hasQuery
+    && nonEmpty(attempt.checkedAt)
+    && Array.isArray(attempt.results);
+}
+
+function publicResearchInputs(requirements) {
+  return (Array.isArray(requirements) ? requirements : []).filter(item => (
+    item.sourceType === 'public_source'
+    && !publicSearchIsRecorded(item)
+  ));
+}
+
+function unavailablePublicInputs(requirements) {
+  return (Array.isArray(requirements) ? requirements : []).filter(item => (
+    item.sourceType === 'public_source'
+    && ['PUBLIC_SOURCE_UNAVAILABLE', 'SEARCH_TOOL_UNAVAILABLE', 'NETWORK_DISABLED'].includes(item.acquisitionStatus)
+    && publicSearchIsRecorded(item)
+  ));
 }
 
 function relativePath(workDir, file) {
@@ -242,8 +344,13 @@ function assessMethodContract(workDir) {
       question: item.question,
       status: item.status,
       dispatch: item.dispatch,
-      reasons: Array.isArray(item.reviewReasons) ? item.reviewReasons : [],
+      reason: item.reason || null,
+      reasons: [...new Set([
+        ...(Array.isArray(item.reviewReasons) ? item.reviewReasons : []),
+        ...(Array.isArray(item.structure?.reasons) ? item.structure.reasons : []),
+      ])],
     })),
+    inputRequirements: unresolvedModelInputs(plan.models),
     errors: plan.errors || [],
   };
   if (plan.status === 'FAIL') {
@@ -252,6 +359,15 @@ function assessMethodContract(workDir) {
       'Model, assumption and parameter contract',
       'FAIL',
       'MODEL_PLAN_INVALID',
+      evidence,
+    );
+  }
+  if (evidence.inputRequirements.length) {
+    return capability(
+      'method_contract',
+      'Model, assumption and parameter contract',
+      'UNKNOWN',
+      'REQUIRED_MODEL_INPUTS_MISSING',
       evidence,
     );
   }
@@ -504,6 +620,13 @@ function validateHashEntry(workDir, entry, label) {
       entry: { ...entry, resolvedPath: relativePath(workDir, file) },
     };
   }
+  if (!isSafeWorkspaceFile(workDir, file)) {
+    return {
+      status: 'FAIL',
+      reason: label + '_PATH_UNSAFE_OR_LINKED',
+      entry: { ...entry, resolvedPath: relativePath(workDir, file) },
+    };
+  }
   if (!/^[a-f0-9]{64}$/.test(declared)) {
     return {
       status: 'REVIEW_REQUIRED',
@@ -524,6 +647,17 @@ function validateHashEntry(workDir, entry, label) {
     reason: null,
     entry: { ...entry, resolvedPath: relativePath(workDir, file), observedSha256: observed },
   };
+}
+
+function outputIsAssociatedWithQuestion(workDir, questionDir, manifest, output) {
+  const relative = String(typeof output === 'string' ? output : output?.path || output?.file || output?.source || '')
+    .replace(/\\/g, '/').replace(/^\.\//, '');
+  const file = resolveWorkspaceFile(workDir, relative);
+  if (!file) return false;
+  const questionRoot = path.resolve(questionDir) + path.sep;
+  if (path.resolve(file).startsWith(questionRoot)) return true;
+  const declaredQuestion = text(output?.question || output?.questionId);
+  return Boolean(declaredQuestion && [text(manifest?.question), path.basename(questionDir)].includes(declaredQuestion));
 }
 
 function assessRunManifest(workDir, questionDir) {
@@ -557,9 +691,10 @@ function assessRunManifest(workDir, questionDir) {
   }
   const command = Array.isArray(solver.command) ? solver.command.join(' ') : text(solver.command || manifest.command);
   if (!command) problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_COMMAND_MISSING' });
-  if (!Number.isInteger(Number(solver.exitCode ?? manifest.exitCode))) {
+  const exitCode = solverExitCode(manifest);
+  if (exitCode === null) {
     problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_EXIT_CODE_MISSING' });
-  } else if (Number(solver.exitCode ?? manifest.exitCode) !== 0) {
+  } else if (exitCode !== 0) {
     problems.push({ status: 'FAIL', reason: 'RUN_MANIFEST_EXIT_CODE_NONZERO' });
   }
   const parametersSha256 = text(manifest.parametersSha256 || manifest.parameterHash).toLowerCase();
@@ -575,6 +710,11 @@ function assessRunManifest(workDir, questionDir) {
   for (const item of [...inputChecks, ...outputChecks]) {
     if (item.status !== 'PASS') problems.push({ status: item.status, reason: item.reason, entry: item.entry });
   }
+  for (const output of outputs) {
+    if (!outputIsAssociatedWithQuestion(workDir, questionDir, manifest, output)) {
+      problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_SHARED_OUTPUT_QUESTION_LINK_MISSING', entry: output });
+    }
+  }
   const status = problems.length ? aggregateStatus(problems.map(item => item.status)) : 'PASS';
   return {
     question,
@@ -586,9 +726,7 @@ function assessRunManifest(workDir, questionDir) {
       kind: solver.kind || null,
       version: solver.version || null,
       command: command || null,
-      exitCode: Number.isFinite(Number(solver.exitCode ?? manifest.exitCode))
-        ? Number(solver.exitCode ?? manifest.exitCode)
-        : null,
+      exitCode,
     },
     inputCount: inputs.length,
     outputCount: outputs.length,
@@ -597,7 +735,31 @@ function assessRunManifest(workDir, questionDir) {
 }
 
 function assessSolverReceipts(workDir) {
-  const questions = questionDirs(workDir).map(dir => assessRunManifest(workDir, dir));
+  const planModels = readModelPlan(workDir).models;
+  const analyticalPlanQuestions = new Set(planModels
+    .filter(item => text(item?.solutionMode).toLowerCase() === 'analytical')
+    .map(item => text(item.question))
+    .filter(Boolean));
+  const firstPassByDirectory = new Map(assessQuestionFirstPass(workDir).questions
+    .map(item => [item.questionDirectory, item]));
+  const dirs = [...new Set([
+    ...questionDirs(workDir),
+    ...expectedQuestionEntries(workDir).map(item => resolveWorkspaceFile(workDir, '求解/' + item.questionDirectory)).filter(Boolean),
+  ])];
+  const questions = dirs.map(dir => {
+    const questionDirectory = path.basename(dir);
+    const firstPass = firstPassByDirectory.get(questionDirectory);
+    if (firstPass?.firstPassStatus === 'FIRST_PASS_ANALYTIC'
+      && analyticalPlanQuestions.has(firstPass.question)) {
+      return {
+        question: questionDirectory,
+        status: 'NOT_APPLICABLE',
+        reason: 'ANALYTIC_METHOD_NO_EXECUTABLE_SOLVER_REQUIRED',
+        analytic: firstPass.analytic,
+      };
+    }
+    return assessRunManifest(workDir, dir);
+  });
   if (!questions.length) {
     return capability(
       'solver_receipt',
@@ -611,9 +773,9 @@ function assessSolverReceipts(workDir) {
   return capability(
     'solver_receipt',
     'Solver execution receipt',
-    status === 'NOT_APPLICABLE' ? 'UNKNOWN' : status,
-    questions.every(item => item.status === 'PASS')
-      ? 'ALL_SOLVER_RECEIPTS_COMPLETE'
+    status,
+    questions.every(item => ['PASS', 'NOT_APPLICABLE'].includes(item.status))
+      ? 'ALL_APPLICABLE_SOLVER_RECEIPTS_COMPLETE'
       : 'SOLVER_RECEIPT_INCOMPLETE',
     { questions },
   );
@@ -730,6 +892,10 @@ function assessValidationIntegrity(workDir) {
     const independent = cases.filter(entry => independentOf(entry));
     const independentPassed = independent.filter(entry => caseState(entry) === 'PASS');
     const auditedLevel = audit?.highestLevel || report?.highestLevel || item.validationLevel || 'UNKNOWN';
+    const input = reportPath ? readJson(path.join(path.dirname(reportPath), 'validation-input.json')) : null;
+    const declaredIndependentValidation = input?.independentValidation && typeof input.independentValidation === 'object'
+      ? input.independentValidation
+      : null;
     // The question-level audit verdict is authoritative: one independently
     // executed and passed case closes the question, while a V1 self-check under
     // review never does.
@@ -745,7 +911,9 @@ function assessValidationIntegrity(workDir) {
       reason = 'MATHEMATICAL_VALIDATION_FAILED';
     } else if (!cases.length) {
       status = 'UNKNOWN';
-      reason = 'MATHEMATICAL_CASES_MISSING';
+      reason = Number(report?.declaredCaseCount || 0) > 0
+        ? 'STRUCTURAL_CHECKS_PASSED_SCIENTIFIC_CASES_MISSING'
+        : 'MATHEMATICAL_CASES_MISSING';
     } else if (auditedQuestionStatus === 'PASS'
       && (independentPassed.length || auditedIndependentPassed.length)) {
       status = 'PASS';
@@ -757,7 +925,11 @@ function assessValidationIntegrity(workDir) {
         reason = 'VALIDATION_STATUS_UNKNOWN';
       } else {
         status = 'REVIEW_REQUIRED';
-        reason = 'INDEPENDENT_VALIDATION_MISSING';
+        reason = declaredIndependentValidation?.status === 'REVIEW_REQUIRED'
+          ? 'INDEPENDENT_VALIDATION_EVIDENCE_UNRESOLVED'
+          : declaredIndependentValidation?.status === 'PASS'
+            ? 'INDEPENDENT_VALIDATION_CLAIM_UNVERIFIED'
+            : 'INDEPENDENT_VALIDATION_MISSING';
       }
     } else if (review.length) {
       status = 'REVIEW_REQUIRED';
@@ -779,6 +951,16 @@ function assessValidationIntegrity(workDir) {
       independentPassedCaseCount: independentPassed.length,
       failedCaseCount: failed.length,
       reviewCaseCount: review.length,
+      caseExecutionStatus: report?.caseExecutionStatus || report?.executionStatus || 'UNKNOWN',
+      passedCaseCount: Number(report?.summary?.pass || 0),
+      failedCaseExecutionCount: Number(report?.summary?.fail || 0),
+      declaredIndependentValidation: declaredIndependentValidation
+        ? {
+          status: text(declaredIndependentValidation.status) || 'UNKNOWN',
+          method: text(declaredIndependentValidation.method) || null,
+          missing: text(declaredIndependentValidation.missing) || null,
+        }
+        : null,
       highestLevel: auditedLevel,
       reportPath: reportPath && fs.existsSync(reportPath) ? relativePath(workDir, reportPath) : null,
     });
@@ -958,6 +1140,18 @@ function capabilityIsClosed(item) {
   return item && ['PASS', 'NOT_APPLICABLE'].includes(item.status);
 }
 
+function documentedValidationLimitation(question) {
+  const declared = question?.declaredIndependentValidation;
+  return question?.status !== 'FAIL'
+    && question?.caseExecutionStatus !== 'FAIL'
+    && declared?.status === 'REVIEW_REQUIRED'
+    && ['required_attachment', 'user_specific'].includes(text(declared.sourceType).toLowerCase())
+    && ['ATTACHMENT_MISSING', 'USER_INPUT_REQUIRED'].includes(text(declared.acquisitionStatus).toUpperCase())
+    && nonEmpty(declared.method)
+    && nonEmpty(declared.missing)
+    && nonEmpty(declared.source);
+}
+
 // A validation report can be rewritten by solver-side or post-run tooling that
 // does not know about validationAudit.  Such a report has no `independent` flag
 // on its raw case records, so treating "missing flag" as "not independent"
@@ -974,30 +1168,105 @@ function caseIndependence(entry, audit) {
   return false;
 }
 
-function completionEligibility(capabilities) {
-  const repairableGaps = capabilities
-    .filter(item => REPAIRABLE_CAPABILITY_IDS.has(item.id) && !capabilityIsClosed(item))
-    .map(item => ({
-      capabilityId: item.id,
-      status: item.status,
-      reason: item.reason,
-    }));
-  const humanReviewGaps = capabilities
-    .filter(item => !REPAIRABLE_CAPABILITY_IDS.has(item.id) && !capabilityIsClosed(item))
-    .map(item => ({
-      capabilityId: item.id,
-      status: item.status,
-      reason: item.reason,
-    }));
+function completionEligibility(capabilities, workDir = '') {
+  const method = capabilities.find(item => item.id === 'method_contract');
+  const directoryById = new Map(workDir
+    ? expectedQuestionEntries(workDir).map(item => [item.question, item.questionDirectory])
+    : []);
+  const questionDirectory = question => directoryById.get(text(question)) || text(question);
+  const firstPassInputs = workDir ? assessQuestionFirstPass(workDir).questions
+    .filter(item => item.firstPassStatus === 'FIRST_PASS_UNKNOWN')
+    .flatMap(item => item.missingInputs.map(input => ({ ...input, question: item.question, status: 'MISSING' }))) : [];
+  const inputRequirements = [
+    ...(Array.isArray(method?.evidence?.inputRequirements) ? method.evidence.inputRequirements : []),
+    ...firstPassInputs,
+  ].map(item => ({ ...item, question: questionDirectory(item.question) }));
+  const userInputRequirements = requiredUserInputs(workDir, inputRequirements);
+  const userInputQuestions = new Set(userInputRequirements.map(item => text(item.question)).filter(Boolean));
+  const publicRequirements = publicResearchInputs(inputRequirements);
+  const unavailablePublicRequirements = unavailablePublicInputs(inputRequirements);
+  const unavailableQuestions = new Set(unavailablePublicRequirements.map(item => item.question));
+  const methodDispatch = Array.isArray(method?.evidence?.dispatch) ? method.evidence.dispatch : [];
+  const inputDependentValidationReasons = new Set([
+    'MATHEMATICAL_CASES_MISSING',
+    'STRUCTURAL_CHECKS_PASSED_SCIENTIFIC_CASES_MISSING',
+    'VALIDATION_STATUS_UNKNOWN',
+    'INDEPENDENT_VALIDATION_MISSING',
+    'INDEPENDENT_VALIDATION_EVIDENCE_UNRESOLVED',
+    'INDEPENDENT_VALIDATION_CLAIM_UNVERIFIED',
+    'VALIDATION_REQUIRES_REVIEW',
+  ]);
+  const inputBlockedGaps = [];
+  const repairableGaps = [];
+  const humanReviewGaps = [];
+  const addGap = (target, item, actionability, details = {}) => target.push({
+    capabilityId: item.id, actionability, status: item.status, reason: item.reason, ...details,
+  });
+  const inputDetails = requirements => ({
+    questions: [...new Set(requirements.map(input => input.question).filter(Boolean))], requirements,
+  });
+  for (const item of capabilities) {
+    if (capabilityIsClosed(item)) continue;
+    if (item.id === 'method_contract') {
+      if (userInputRequirements.length) {
+        addGap(inputBlockedGaps, item, 'USER_INPUT_REQUIRED', inputDetails(userInputRequirements));
+      }
+      if (publicRequirements.length) {
+        addGap(repairableGaps, item, 'PUBLIC_RESEARCH', {
+          reason: 'PUBLIC_RESEARCH_REQUIRED', ...inputDetails(publicRequirements),
+        });
+      }
+      if (unavailablePublicRequirements.length) {
+        addGap(humanReviewGaps, item, 'PUBLIC_SOURCE_UNAVAILABLE', {
+          reason: 'PUBLIC_SOURCE_UNAVAILABLE', ...inputDetails(unavailablePublicRequirements),
+        });
+      }
+      const classifiedInputs = new Set([...userInputRequirements, ...publicRequirements, ...unavailablePublicRequirements]);
+      const hasLocalIssues = item.status === 'FAIL'
+        || (item.evidence?.errors || []).length > 0
+        || (item.evidence?.missingQuestions || []).length > 0
+        || methodDispatch.some(entry => entry.status !== 'READY' || entry.reasons?.length)
+        || inputRequirements.some(input => !classifiedInputs.has(input))
+        || inputRequirements.length === 0;
+      if (hasLocalIssues) addGap(repairableGaps, item, 'LOCAL_REWORK');
+      continue;
+    }
+    const questions = Array.isArray(item.evidence?.questions) ? item.evidence.questions : [];
+    if (['solver_receipt', 'validation_integrity'].includes(item.id) && questions.length) {
+      const groups = { local: [], input: [], review: [] };
+      for (const question of questions) {
+        if (capabilityIsClosed(question)) continue;
+        const name = questionDirectory(question.question);
+        const missingInputDependent = question.status !== 'FAIL'
+          && question.caseExecutionStatus !== 'FAIL'
+          && (item.id === 'solver_receipt'
+            ? question.reason === 'RUN_MANIFEST_MISSING'
+            : inputDependentValidationReasons.has(question.reason));
+        if (missingInputDependent && userInputQuestions.has(name)) groups.input.push(name);
+        else if (missingInputDependent && unavailableQuestions.has(name)) groups.review.push(name);
+        else if (item.id === 'validation_integrity' && documentedValidationLimitation(question)) groups.review.push(name);
+        else groups.local.push(name);
+      }
+      if (groups.input.length) addGap(inputBlockedGaps, item, 'USER_INPUT_REQUIRED', { questions: groups.input });
+      if (groups.review.length) addGap(humanReviewGaps, item, 'HUMAN_REVIEW', { questions: groups.review });
+      if (groups.local.length) addGap(repairableGaps, item, 'LOCAL_REWORK', { questions: groups.local });
+      continue;
+    }
+    if (REPAIRABLE_CAPABILITY_IDS.has(item.id)) addGap(repairableGaps, item, 'LOCAL_REWORK');
+    else addGap(humanReviewGaps, item, 'HUMAN_REVIEW');
+  }
   return {
     eligible: repairableGaps.length === 0
+      && inputBlockedGaps.length === 0
       && !humanReviewGaps.some(item => item.status === 'FAIL'),
     completionStatus: repairableGaps.length === 0
+      && inputBlockedGaps.length === 0
       && !humanReviewGaps.some(item => item.status === 'FAIL')
-      ? 'COMPLETE'
+      ? humanReviewGaps.length ? 'PARTIAL' : 'COMPLETE'
       : 'INCOMPLETE',
     repairableGaps,
     humanReviewGaps,
+    inputBlockedGaps,
     repairableCapabilityIds: [...REPAIRABLE_CAPABILITY_IDS],
   };
 }
@@ -1028,7 +1297,7 @@ function assessGeneralCapabilities(workDir, options = {}) {
       status: item.status,
       reason: item.reason,
     }));
-  const eligibility = completionEligibility(capabilities);
+  const eligibility = completionEligibility(capabilities, workDir);
   return {
     schemaVersion: SCHEMA_VERSION,
     generatedAt: new Date().toISOString(),
@@ -1042,6 +1311,7 @@ function assessGeneralCapabilities(workDir, options = {}) {
     completionStatus: eligibility.completionStatus,
     repairableGaps: eligibility.repairableGaps,
     humanReviewGaps: eligibility.humanReviewGaps,
+    inputBlockedGaps: eligibility.inputBlockedGaps,
     scope: 'Cross-family capability gate. It validates evidence contracts, not the truth of a domain model or an official answer.',
   };
 }
@@ -1070,4 +1340,6 @@ module.exports = {
   writeGeneralCapabilityReport,
   taskContractVersion,
   completionEligibility,
+  unresolvedModelInputs,
+  requiredUserInputs,
 };

@@ -28,11 +28,20 @@ test('every solve scheme records a failed first pass and continues through the f
 test('the runtime prompt preserves the two-pass order when task history is resumed', () => {
   const promptSource = read('src/services/task/prompt.js');
   const taskSource = read('src/services/task/index.js');
+  const runnerSource = read('src/services/task/runner.js');
+  const selfCheck = read('rules-library/solve/parse内置/0-执行自检.md');
+  const mainGuide = read('rules-library/common/主引导.md');
   assert.match(promptSource, /多问题首轮与修复顺序/);
   assert.match(promptSource, /relationships\.randomnessSource/);
   assert.match(taskSource, /逐问首轮状态/);
   assert.match(taskSource, /修复轮/);
   assert.doesNotMatch(taskSource, /只修当前缺口，且每轮最多改一处缺口/);
+  assert.match(runnerSource, /assessQuestionFirstPass\(workDir\)/);
+  assert.match(runnerSource, /buildQuestionFirstPassContinuationPrompt\(questionFirstPass\)/);
+  assert.match(runnerSource, /closeOpenBlocks\(waitingForMaterial \? 'waiting_material' : 'error', blockedReason\)/);
+  assert.match(runnerSource, /if \(waitingForMaterial\) send\('text', \{ content: terminalMessage \}\)/);
+  assert.match(selfCheck, /公开数据.*联网开关/);
+  assert.match(mainGuide, /公开资料.*检索/);
 
   const { buildPrompt } = require(path.join(kernel, 'src/services/task/prompt.js'));
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-multi-question-prompt-'));
@@ -52,4 +61,29 @@ test('the runtime prompt preserves the two-pass order when task history is resum
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+
+  const onlinePrompt = buildPrompt({
+    isModify: false,
+    workDir: 'fixture',
+    prompt: 'solve',
+    isResume: false,
+    preloadedRules: '',
+    preBlocks: '',
+    problemSpec: null,
+    networkEnabled: true,
+  });
+  const offlinePrompt = buildPrompt({
+    isModify: false,
+    workDir: 'fixture',
+    prompt: 'solve',
+    isResume: false,
+    preloadedRules: '',
+    preBlocks: '',
+    problemSpec: null,
+    networkEnabled: false,
+  });
+  assert.match(onlinePrompt, /联网检索已开启/);
+  assert.match(onlinePrompt, /官方、原始或可追溯来源/);
+  assert.match(offlinePrompt, /联网检索已关闭/);
+  assert.doesNotMatch(offlinePrompt, /联网检索已开启/);
 });

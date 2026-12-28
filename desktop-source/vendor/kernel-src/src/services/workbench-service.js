@@ -98,7 +98,9 @@ function createStore(root, options = {}) {
     sequences.set(run.runId,current.sequence);
     if(type==='done'&&current.status!=='failed')current.status=payload.completionStatus==='INCOMPLETE'?'failed':'finished';
     if(type==='error'||(type==='state'&&payload.status==='error'))current.status='failed';
+    if(type==='state'&&payload.status==='waiting_material'&&current.status!=='failed')current.status='waiting_material';
     if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';
+    if(type==='state'&&payload.status==='waiting_material'){current.missingItems=Array.isArray(payload.missingItems)?payload.missingItems.slice(0,20).filter(x=>typeof x==='string').map(x=>x.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').replace(/\s+/g,' ').trim().slice(0,240)).filter(Boolean):[];current.completionStatus='NEEDS_MATERIAL';}
     current.updatedAt=new Date().toISOString();
     for(const key of ['completionStatus','qualityStatus','scientificValidationStatus','phase'])if(payload[key]!=null)current[key]=payload[key];
     if(type==='state'||type==='done'||type==='error'||type==='phase') {
@@ -227,7 +229,7 @@ function createStore(root, options = {}) {
     try{meta=JSON.parse(fs.readFileSync(projectFile(base,'.averis-project.json'),'utf8'));}catch{}
     let run=read('run-'+identity(base)+'.json',null);
     if(run?.status==='running'&&!activeRuns.has(run.runId))run={...run,status:'interrupted'};
-    const labels={running:'运行中',waiting_user:'待队员确认',failed:'失败',stopped:'已停止',interrupted:'已中断',finished:'执行结束·待核查'};
+    const labels={running:'运行中',waiting_user:'待队员确认',waiting_material:'待补充材料',failed:'失败',stopped:'已停止',interrupted:'已中断',finished:'执行结束·待核查'};
     return {title:meta.title,template:meta.template,created:meta.format==='averis.project/v1',status:run?labels[run.status]:null};
   }
   async function backupProject(base) {

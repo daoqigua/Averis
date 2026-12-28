@@ -31,8 +31,8 @@ test('worker validates and synchronizes cache using verified manifest without a 
   const resource = patch.patchResourceResolution(read(kernel + 'services/resource-resolution.js'));
   const rules = patch.patchRulesLibrary(read(kernel + 'services/rules-library.js'));
   assert.match(resource, /verifiedManifest=null/);
-  assert.match(resource, /if \(verifiedManifest\) return fullSync\(\)/);
   assert.match(resource, /if \(!verifiedManifest\) assertManifest\(officialRoot\)/);
+  assert.match(resource, /for\(const \[rel,info\] of Object\.entries\(manifest\.files\)\)/);
   assert.match(rules, /workerData\.manifestSource/);
   assert.match(rules, /workerData\.resourceSource/);
   assert.match(rules, /_verifiedManifest = value\.manifest/);

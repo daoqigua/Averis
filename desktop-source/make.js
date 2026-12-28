@@ -778,10 +778,10 @@ async function _exportWordInner(projectPath, outputPath, log) {`)]);
   edits.push([sys, safety.patchSafetySystem]);
   edits.push([bs, safety.patchSafetyBootstrap]);
   edits.push([path.join(KERNEL, 'src/services/task/runner.js'), s => {
-    if (s.includes('averis-data-source-network-v1')) return s;
-    const anchor = "      networkEnabled = (netVal === '1' || netVal === true || netVal === undefined || netVal === '');";
+    if (s.includes('averis-data-source-network-v2')) return s;
+    const anchor = '    let networkEnabled = providedNetworkEnabled;';
     if (!s.includes(anchor)) throw new Error('本地数据联网限制补丁锚点缺失');
-    return s.replace(anchor, anchor + "\n      // averis-data-source-network-v1: preserve global policy; supplied-data runs cannot invoke web access.\n      if (apiConfig?.dataSource === 'local') networkEnabled = false;");
+    return s.replace(anchor, anchor + "\n    // averis-data-source-network-v2: local-data requests also pin the prompt and agent offline.\n    if (apiConfig?.dataSource === 'local') networkEnabled = false;");
   }]);
   edits.push([path.join(KERNEL, 'src/services/task/index.js'), s => {
     if (s.includes('averis-data-source-forward-v1')) return s;

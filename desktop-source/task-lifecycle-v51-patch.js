@@ -249,9 +249,14 @@ function patchWorkbench(source) {
 
   const runEventAnchor = "    if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';";
   if (!source.includes(WORKBENCH_MARKER)) {
-    source = replaceOnce(source, runEventAnchor,
-      `    if(type==='state'&&payload.status==='waiting_material'&&current.status!=='failed')current.status='waiting_material';\n    if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';\n    if(type==='state'&&payload.status==='waiting_material'){const items=Array.isArray(payload.missingItems)?payload.missingItems.slice(0,20).filter(x=>typeof x==='string').map(x=>x.replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g,' ').replace(/\\s+/g,' ').trim().slice(0,240)).filter(Boolean):[];current.missingItems=items;current.completionStatus='NEEDS_MATERIAL';}\n    /* ${WORKBENCH_MARKER.slice(3, -3).trim()} */`,
-      'workbench waiting-material status');
+    if (source.includes(runEventAnchor)) {
+      source = replaceOnce(source, runEventAnchor,
+        `    if(type==='state'&&payload.status==='waiting_material'&&current.status!=='failed')current.status='waiting_material';\n    if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';\n    if(type==='state'&&payload.status==='waiting_material'){const items=Array.isArray(payload.missingItems)?payload.missingItems.slice(0,20).filter(x=>typeof x==='string').map(x=>x.replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g,' ').replace(/\\s+/g,' ').trim().slice(0,240)).filter(Boolean):[];current.missingItems=items;current.completionStatus='NEEDS_MATERIAL';}\n    /* ${WORKBENCH_MARKER.slice(3, -3).trim()} */`,
+        'workbench waiting-material status');
+    } else if (!source.includes("payload.status==='waiting_material'")) {
+      throw new Error('task-lifecycle-v51: anchor missing (workbench waiting-material status)');
+    }
+    if (!source.includes(WORKBENCH_MARKER)) source = source.replace("payload.status==='waiting_material'", `payload.status==='waiting_material' /* ${WORKBENCH_MARKER.slice(3, -3).trim()} */`);
   }
   const eventAnchor = "      fs.appendFileSync(target('events-'+identity(base)+'.jsonl'),JSON.stringify({runId:run.runId,projectId:current.projectId,attemptId:current.attemptId,sequence:current.sequence,type,status:current.status,phase:payload.phase||null,at:current.updatedAt})+'\\n');";
   const eventMarker = '/* averis-task-lifecycle-v51-event-summary-v1 */';
@@ -319,9 +324,14 @@ function patchWorkbench(source) {
     'runSnapshot dispatch');
   if (!source.includes(WORKBENCH_STATUS_LABEL_MARKER)) {
     const summaryLabelsAnchor = "    const labels={running:'运行中',waiting_user:'待队员确认',failed:'失败',stopped:'已停止',interrupted:'已中断',finished:'执行结束·待核查'};";
-    source = replaceOnce(source, summaryLabelsAnchor,
-      "    const labels={running:'运行中',waiting_user:'待队员确认',waiting_material:'待补充材料',failed:'失败',stopped:'已停止',interrupted:'已中断',finished:'执行结束·待核查'}; " + WORKBENCH_STATUS_LABEL_MARKER,
-      'workbench project summary status label');
+    if (source.includes(summaryLabelsAnchor)) {
+      source = replaceOnce(source, summaryLabelsAnchor,
+        "    const labels={running:'运行中',waiting_user:'待队员确认',waiting_material:'待补充材料',failed:'失败',stopped:'已停止',interrupted:'已中断',finished:'执行结束·待核查'}; " + WORKBENCH_STATUS_LABEL_MARKER,
+        'workbench project summary status label');
+    } else if (!source.includes("waiting_material:'待补充材料'")) {
+      throw new Error('task-lifecycle-v51: anchor missing (workbench project summary status label)');
+    }
+    if (!source.includes(WORKBENCH_STATUS_LABEL_MARKER)) source = source.replace("waiting_material:'待补充材料'", `waiting_material:'待补充材料' /* ${WORKBENCH_STATUS_LABEL_MARKER.slice(3, -3).trim()} */`);
   }
   return source;
 }
@@ -413,6 +423,39 @@ function patchRunner(source) {
     '/* averis-task-lifecycle-v51-waiting-material-v7 */',
   ];
   if (!source.includes(RUNNER_WAITING_MARKER)) {
+    const integratedWaitMarker = '/* averis-task-lifecycle-v51-waiting-material-integrated-v1 */';
+    const waitingDeclaration = '        const waitingForMaterial = contractBlocked';
+    if (source.includes(waitingDeclaration)) {
+      source = replaceOnce(source, waitingDeclaration,
+        `        const needsDataItems = Array.isArray(needsMaterialItems) ? needsMaterialItems.slice(0, 20) : [];
+        const waitingForMaterial = (contractBlocked && missingUserInputs.length > 0 && capabilityGaps.length === 0 && qualityStatus !== 'FAIL' && !preFinishBaseIncomplete)
+          || (!contractBlocked && !isModify && !isDiscussion && needsDataItems.length > 0); ${integratedWaitMarker}`,
+        'runner completion contract waiting material');
+      const missingItemsAnchor = '        const missingMaterialItems = missingUserInputs.flatMap(';
+      source = replaceOnce(source, missingItemsAnchor,
+        '        const missingMaterialItems = needsDataItems.concat(missingUserInputs.flatMap(',
+        'runner requested material collection');
+      const missingItemsEnd = "filter(Boolean).join(' · ')));";
+      source = replaceOnce(source, missingItemsEnd,
+        "filter(Boolean).join(' · ')));",
+        'runner missing material report');
+      const blockedReasonAnchor = "          reviewSummary.length ? '仍需人工复核：' + reviewSummary.join('、') : '',";
+      source = replaceOnce(source, blockedReasonAnchor,
+        blockedReasonAnchor + "\n          needsDataItems.length ? 'Agent 请求补充材料：' + needsDataItems.join('、') : '',",
+        'runner requested material reason');
+      source = replaceOnce(source, '        if (contractBlocked) {\n          if (ctx.workspace) {\n            if (waitingForMaterial)',
+        '        if (contractBlocked || waitingForMaterial) {\n          if (ctx.workspace) {\n            if (waitingForMaterial)',
+        'runner material terminal condition');
+      source = source.replace(
+        '  return source;\n}\n\nfunction patchNetworkPolicyIpc(source) {',
+        `  if (source.includes(integratedWaitMarker)) source = source.replace(integratedWaitMarker, RUNNER_WAITING_MARKER);
+  return source;
+}
+
+function patchNetworkPolicyIpc(source) {`,
+      );
+      return source;
+    }
     const oldMarker = oldWaitingMarkers.find(marker => source.includes(marker));
     if (oldMarker) {
       const markerIndex = source.indexOf(oldMarker);
