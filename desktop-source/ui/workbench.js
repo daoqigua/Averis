@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-License-Identifier: MIT */
 (function() {
   'use strict';
   const $=s=>document.querySelector(s), state=window.AverisState;

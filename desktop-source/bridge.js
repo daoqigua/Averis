@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-License-Identifier: MIT */
 // Copyright (C) 2026 Averis authors — 核心代码采用 MIT License，第三方声明见 NOTICE / LICENSING.md
 
 /* ============================================================

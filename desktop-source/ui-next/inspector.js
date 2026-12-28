@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-License-Identifier: MIT */
 (function (root) {
   'use strict';
   const MAX_TEXT = 512 * 1024, MAX_IMAGE = 8 * 1024 * 1024;

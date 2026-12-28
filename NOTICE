@@ -1,13 +1,8 @@
 Averis source licensing
 
-Copyright (c) 2026 Averis core contributors
-The first-party source in desktop-source/ is licensed under the MIT License.
-See desktop-source/LICENSE for the complete text.
-
-The remaining first-party source files without a different SPDX license
-identifier are licensed under the root MIT License.
-Desktop source files carrying SPDX-License-Identifier: AGPL-3.0-only keep that
-license as well.
+Copyright (c) 2026 Averis authors
+All first-party source is licensed under the MIT License.
+See LICENSE for the complete text.
 
 Third-party software and assets
 

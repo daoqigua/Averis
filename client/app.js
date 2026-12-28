@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-only */
-// Copyright (C) 2026 Averis authors — AGPL-3.0-only，见 client/LICENSE-AGPL-3.0
+/* SPDX-License-Identifier: MIT */
+// Copyright (C) 2026 Averis authors — MIT License，完整文本见仓库根目录 LICENSE
 
 /* Averis 前端交互 —— 零依赖，直接运行。桥接逻辑全部在 bridge.js。
    v2.0：SVG 图标体系 · 实时会话搜索 · 删除可撤销 · 主题持久化 ·

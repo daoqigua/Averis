@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-License-Identifier: MIT */
 (() => {
   const engine = window.AverisAnime?.waapi;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');

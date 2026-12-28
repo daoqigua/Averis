@@ -1,5 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-only */
-// Copyright (C) 2026 Averis authors — AGPL-3.0-only，见 client/LICENSE-AGPL-3.0
+/* SPDX-License-Identifier: MIT */
+// Copyright (C) 2026 Averis authors — MIT License，完整文本见仓库根目录 LICENSE
 
 /* ============================================================
    Averis ↔ 内置求解内核桥接层
