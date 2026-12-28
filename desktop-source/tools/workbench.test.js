@@ -334,3 +334,47 @@ test('a failed oversized save leaves existing project preferences readable',t=>{
   assert.throws(()=>save('题'.repeat(6*1024*1024)),/过大/);
   assert.deepEqual(h.dispatch('projectRead',{path:h.project}).preferences,preferences);
 });
+
+test('renaming a selected chapter and undo update the full includeonly list and body together',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'first.tex'),'FIRST');
+  const before='\\includeonly{front, first,second}\n\\include{first}\\include{second}';
+  fs.writeFileSync(main,before);
+  h.dispatch('fileRename',{path:h.project,relative:'论文/first.tex',name:'changed.tex'});
+  assert.equal(fs.readFileSync(main,'utf8'),'\\includeonly{front, changed,second}\n\\include{changed}\\include{second}');
+  h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(main,'utf8'),before);
+});
+
+test('chapter rename resolves bare inputs from the paper root and preserves comments and verbatim examples',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),sub=path.join(dir,'chapters'),part=path.join(sub,'part.tex');
+  fs.mkdirSync(sub,{recursive:true});
+  for(const root of [dir,sub])fs.writeFileSync(path.join(root,'first.tex'),'Text');
+  const code='\\verb|\\input{first}| % \\include{first}\n\\begin{verbatim}\n\\input{first}\n\\end{verbatim}';
+  const before='\\input first\n\\input{first.tex}\n'+code;
+  fs.writeFileSync(part,before);
+  const rename=(relative,name)=>h.dispatch('fileRename',{path:h.project,relative,name});
+  assert.equal(rename('论文/chapters/first.tex','child.tex').updated,0);
+  assert.equal(fs.readFileSync(part,'utf8'),before);
+  rename('论文/first.tex','new name.tex');
+  assert.equal(fs.readFileSync(part,'utf8'),'\\input {new name}\n\\input{new name.tex}\n'+code);
+  h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(part,'utf8'),before);
+});
+
+test('a late stop or cleanup from the previous attempt cannot finalize a retry with the same id',t=>{
+  const h=harness(t),id='retry-run-0001',start=()=>h.store.beginRun(h.project,'m','solve',id);
+  const first=start();h.store.runEvent(h.project,first,'error');
+  const second=start();
+  assert.equal(h.store.runEvent(h.project,first,'state',{status:'stopped'}),null);
+  h.store.endRun(h.project,first,false,true);
+  assert.equal(h.dispatch('projectRead',{path:h.project}).run.status,'running');
+  fs.writeFileSync(path.join(h.project,'result.csv'),'a,b\n1,2');
+  h.store.runEvent(h.project,second,'done');
+  const third=start();h.store.runEvent(h.project,third,'done');
+  const fresh=createStore(path.join(h.base,'store'),h.options);
+  const row=fresh.dispatch('projectRead',{path:h.project}).history.find(r=>r.attemptId===second.attemptId);
+  assert.equal(row.status,'finished');
+  assert.deepEqual(row.artifacts.map(a=>a.relative),['result.csv']);
+});

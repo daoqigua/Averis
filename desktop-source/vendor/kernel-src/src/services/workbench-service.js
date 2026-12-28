@@ -8,10 +8,7 @@ let activeStore;
 
 function createStore(root, options = {}) {
   const storage = options.safeStorage;
-  const activeRuns = new Set();
-  const sequences = new Map();
   const runRecords = new Map();
-  const projectRuns = new Map();
   const inputs = new Map();
   const rounds = require('./run-history');
   // Commit an index only after its per-attempt records are durable. Legacy files
@@ -40,7 +37,7 @@ function createStore(root, options = {}) {
     if(!/^[a-f0-9]{64}$/.test(key))throw Error('运行索引无效');
     const row=read('attempt-'+id+'-'+key+'.json',null);
     if(!row)throw Error('缺少运行历史文件');
-    if(row.status==='running'&&!activeRuns.has(row.runId))row.status='interrupted';
+    if(row.status==='running'&&!inputs.has(row.attemptId))row.status='interrupted';
     return row;
   }
   function recordRun(base,run){
@@ -188,17 +185,22 @@ function createStore(root, options = {}) {
   }
   function connectionPublic() {const c=read('connection.json',null);if(!c)return null;const {secret,...pub}=c;return {...pub,hasKey:true,useStoredConnection:true};}
   function beginRun(base,model,action,requestedId) {
-    base=project(base);const id=typeof requestedId==='string'&&/^[a-zA-Z0-9-]{10,100}$/.test(requestedId)?requestedId:crypto.randomUUID();activeRuns.add(id);
+    base=project(base);const id=typeof requestedId==='string'&&/^[a-zA-Z0-9-]{10,100}$/.test(requestedId)?requestedId:crypto.randomUUID();
     const record={runId:id,projectId:identity(base),attemptId:crypto.randomUUID(),projectPath:base,model,action,status:'running',sequence:0,startedAt:new Date().toISOString()};
-    try{inputs.set(id,rounds.inventory(base));}catch{record.missingInventory=true;}
+    let inventory;
+    try{inventory=rounds.inventory(base);}catch{record.missingInventory=true;}
     recordRun(base,record);
-    sequences.set(id,0);runRecords.set(id,record);projectRuns.set(identity(base),id);write('run-'+identity(base)+'.json',record);return record;
+    write('run-'+record.projectId+'.json',record);
+    const previous=runRecords.get(record.projectId);
+    if(previous)inputs.delete(previous.attemptId);
+    inputs.set(record.attemptId,inventory);
+    runRecords.set(record.projectId,record);
+    return record;
   }
   function runEvent(base,run,type,payload={}) {
-    const file='run-'+identity(base)+'.json',current=runRecords.get(run.runId)||read(file,null);
-    if(!current||current.runId!==run.runId||(projectRuns.has(identity(base))&&projectRuns.get(identity(base))!==run.runId))return null;
-    current.sequence=(sequences.get(run.runId)||current.sequence)+1;
-    sequences.set(run.runId,current.sequence);
+    const id=identity(base),file='run-'+id+'.json',current=runRecords.get(id);
+    if(!current||current.runId!==run.runId||current.attemptId!==run.attemptId)return null;
+    current.sequence++;
     if(type==='done'&&current.status!=='failed')current.status=payload.completionStatus==='INCOMPLETE'?'failed':'finished';
     if(type==='error'||(type==='state'&&payload.status==='error'))current.status='failed';
     if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';
@@ -208,9 +210,9 @@ function createStore(root, options = {}) {
       write(file,current);
       fs.appendFileSync(target('events-'+identity(base)+'.jsonl'),JSON.stringify({runId:run.runId,projectId:current.projectId,attemptId:current.attemptId,sequence:current.sequence,type,status:current.status,phase:payload.phase||null,at:current.updatedAt})+'\n');
     }
-    if(current.status!=='running'&&activeRuns.delete(current.runId)){
-      const before=inputs.get(current.runId);
-      inputs.delete(current.runId);
+    if(current.status!=='running'&&inputs.has(current.attemptId)){
+      const before=inputs.get(current.attemptId);
+      inputs.delete(current.attemptId);
       let artifacts=[];
       try{if(before)artifacts=rounds.artifacts(base,before);}catch{current.missingInventory=true;}
       recordRun(base,{...current,endedAt:current.updatedAt,artifacts});
@@ -218,7 +220,7 @@ function createStore(root, options = {}) {
     return {runId:current.runId,projectId:current.projectId,attemptId:current.attemptId,projectPath:base,sequence:current.sequence};
   }
   function endRun(base,run,ok,aborted) {
-    const current=runRecords.get(run.runId);
+    const current=runRecords.get(identity(base));
     // On success cleanup runs before the manifest is written and the done event is sent.
     if(current?.status==='running'&&(!ok||aborted))runEvent(base,run,'state',{status:aborted?'stopped':'error',completionStatus:'INCOMPLETE'});
   }
@@ -327,7 +329,7 @@ function createStore(root, options = {}) {
         write('project-'+identity(base)+'.json',record);
       }
       let run=read('run-'+identity(base)+'.json',null);
-      if(run?.status==='running'&&!activeRuns.has(run.runId))run={...run,status:'interrupted'};
+      if(run?.status==='running'&&!inputs.has(run.attemptId))run={...run,status:'interrupted'};
       let provenance={};try {provenance=JSON.parse(fs.readFileSync(projectFile(base,'.parse-resource-provenance.json'),'utf8'));}catch{}
       let projectMeta={};try {projectMeta=JSON.parse(fs.readFileSync(projectFile(base,'.averis-project.json'),'utf8'));}catch{}
       run=reviewedRun(discussionState(run,projectMeta,provenance),record.approvals);
@@ -408,7 +410,7 @@ function createStore(root, options = {}) {
     base=project(base);let meta={};
     try{meta=JSON.parse(fs.readFileSync(projectFile(base,'.averis-project.json'),'utf8'));}catch{}
     let run=read('run-'+identity(base)+'.json',null);
-    if(run?.status==='running'&&!activeRuns.has(run.runId))run={...run,status:'interrupted'};
+    if(run?.status==='running'&&!inputs.has(run.attemptId))run={...run,status:'interrupted'};
     if(run?.action==='discussion'&&run.status==='waiting_user'){
       let provenance={};
       try{provenance=JSON.parse(fs.readFileSync(projectFile(base,'.parse-resource-provenance.json'),'utf8'));}catch{}

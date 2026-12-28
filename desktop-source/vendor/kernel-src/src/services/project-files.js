@@ -2,6 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
+const mapChapters=require('./paper-references');
 const hash=data=>crypto.createHash('sha256').update(data).digest('hex');
 const slash=name=>name.replace(/\\/g,'/');
 const escape=value=>value.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
@@ -19,11 +20,17 @@ function references(base,source,dest,managed) {
       let next=text;
       const roots=new Set([dir,base]),paper=path.join(base,'论文');
       if(/\.tex$/i.test(file)&&file.startsWith(paper+path.sep)&&source.startsWith(paper+path.sep))roots.add(paper);
-      for(const root of roots){
+      if(/\.tex$/i.test(file)&&source.endsWith('.tex')){
+        const root=file.startsWith(paper+path.sep)?paper:dir;
+        next=mapChapters(text,name=>{
+          const suffix=name.endsWith('.tex')?'':'.tex';
+          if(path.relative(source,path.resolve(root,name+suffix)))return name;
+          return name.slice(0,name.lastIndexOf('/')+1)+path.basename(dest,suffix);
+        });
+      }else for(const root of roots){
         const from=slash(path.relative(root,source)),to=slash(path.relative(root,dest));
         const token=new RegExp('(^|[\\s({\\x22\\x27=])((?:\\./)?)'+escape(from)+'(?=$|[\\s)}\\x22\\x27,;])','gm');
         next=next.replace(token,(_,prefix,dot)=>prefix+dot+to);
-        if(from.endsWith('.tex'))next=next.replace(new RegExp('(\\\\(?:input|include)\\s*\\{(?:\\./)?)'+escape(from.slice(0,-4))+'\\}','g'),(_,prefix)=>prefix+to.slice(0,-4)+'}');
       }
       if(next!==text)changes.push({file,before,after:Buffer.from(next)});
     }

@@ -140,6 +140,7 @@ function createRunner(ctx) {
       //   否则表现为"任务莫名其妙中断"。这里吞掉并记日志。
       try {
         const identity=wbRun&&wb.runEvent(workDir,wbRun,type,payload);
+        if(wbRun&&!identity)return;
         if(identity)payload={...payload,...identity};
         const w = ctx.getMainWindow();
         if (w && !w.isDestroyed()) w.webContents.send('agent-event', { type, payload });

@@ -273,14 +273,7 @@ async function readFileContent(filePath, options = {}) {
         if (fileSize > excelLimit) {
           return { success: true, binary: true, excel: true, ext, path: filePath, sheets: {}, _tooLarge: true };
         }
-        const XLSX = require('xlsx');
-        const workbook = XLSX.readFile(filePath,{cellDates:true});
-        const sheets = {};
-        workbook.SheetNames.forEach(name => {
-          const sheet = workbook.Sheets[name];
-          const csv = XLSX.utils.sheet_to_csv(sheet,{rawNumbers:true});
-          sheets[name] = csv;
-        });
+        const sheets = Object.fromEntries(require('./excel-sheets')(filePath));
         return { success: true, binary: true, excel: true, ext, path: filePath, sheets };
       } catch (e) {
         return { success: true, binary: true, ext, path: filePath };

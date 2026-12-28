@@ -752,3 +752,76 @@ test('attempts with one client run id remain independently comparable',async()=>
   assert.equal(history[0].artifacts[0].relative,'second.csv');
   assert.equal(history[1].attemptId,'first');
 });
+
+test('a late launch on an existing project keeps stop available and accepts the new run',async()=>{
+  const reply=deferred();let runId,run;
+  const h=fixture({
+    launchTask:(_,config)=>{runId=config.clientRunId;return reply.promise;},
+    getTaskState:async()=>({isRunning:true})
+  });
+  await h.flush();
+  const t=h.window.__test,call=h.api.averisWorkbench;
+  h.api.averisWorkbench=(action,p)=>run&&['projectRead','runSnapshot'].includes(action)
+    ?Promise.resolve({success:true,run,files:[],approvals:[]}):call(action,p);
+  const submit=t.submitTask('继续检查','solve','local');await h.flush();
+  h.fireTimers(15000);await h.flush();
+  assert.equal(t.state.busy,true);
+  assert.match(h.doc.main.innerHTML,/data-action="stop"/);
+  run={runId,attemptId:'second',sequence:1,status:'running',projectPath:'C:/A'};
+  reply.resolve({success:true});await h.flush();
+  h.event({type:'state',payload:run});
+  h.event({type:'state',payload:{...run,runId:'run-A',sequence:2,status:'finished'}});
+  assert.equal(await submit,true);
+  await t.loadRunState();
+  assert.equal(t.state.run.runId,runId);
+  assert.equal(t.state.run.status,'running');
+  assert.equal(t.state.pendingTaskDurable,null);
+});
+
+test('returning from a different project to a paused check allows explicit recheck exactly once',async()=>{
+  const wait=deferred(),paths=[];
+  const h=fixture({launchTask:async path=>{paths.push(path);return {success:true};}});
+  await h.flush();
+  const t=h.window.__test,pre=h.window.AverisPreflight.run;
+  let checks=0;
+  h.window.AverisPreflight.run=async args=>{if(++checks===1)await wait.promise;return pre(args);};
+  const submit=t.submitTask('返回后再检查','solve','local');await h.flush();
+  h.triggerClick({project:'C:/B'});await h.flush();
+  wait.resolve();await submit;await h.flush();
+  h.triggerClick({action:'view-check'});await h.flush();
+  assert.equal(t.state.active.path,'C:/A');
+  assert.equal(paths.length,0);
+  h.triggerClick({action:'retry-preflight'});await h.flush();
+  assert.equal(checks,2);
+  assert.deepEqual(paths,['C:/A']);
+});
+
+test('a stale attempt cannot stop the active retry in the workbench',async()=>{
+  const h=fixture();await h.flush();
+  const event={runId:'run-A',projectPath:'C:/A'};
+  h.event({type:'state',payload:{...event,attemptId:'current',sequence:2,status:'running'}});
+  h.event({type:'state',payload:{...event,attemptId:'previous',sequence:3,status:'stopped'}});
+  assert.equal(h.window.__test.state.run.status,'running');
+  assert.equal(h.window.__test.state.busy,true);
+});
+
+test('a saved long task remains retryable after reopening and an oversized draft never launches',async()=>{
+  const sent=[],drafts=new Map();
+  const h=fixture({launchTask:async(_,config,prompt)=>{sent.push(prompt);return {success:false};}});
+  await h.flush();
+  const t=h.window.__test,call=h.api.averisWorkbench;
+  h.api.averisWorkbench=async(action,p)=>{
+    if(action==='draftSave'){drafts.set(p.key,p);return {success:true};}
+    if(action==='draftLoad')return {success:true,draft:drafts.get(p.key)};
+    return call(action,p);
+  };
+  const prompt='文'.repeat(160001)+'END';
+  await t.submitTask(prompt,'solve','local');await h.flush();
+  t.activateProject('C:/B');await h.flush();t.activateProject('C:/A');await h.flush();
+  h.triggerClick({action:'resume-pending-task'});await h.flush();
+  assert.equal(sent.length,2);
+  assert.ok(sent[1]===prompt);
+  await t.submitTask('字'.repeat(200000),'solve','local');await h.flush();
+  assert.equal(sent.length,2);
+  assert.match(h.doc.main.innerHTML,/200000/);
+});

@@ -51,8 +51,16 @@ test('Excel numeric formats do not round stored observations or omit percentages
     sheet.A2.z=sheet.A3.z=format;sheet.B2.z=sheet.B3.z='0%';
     xlsx.utils.book_append_sheet(book,sheet,format);
   }
+  const durations=xlsx.utils.aoa_to_sheet([['时长','累计分钟','日期'],[0.25,1.25,45012],[0.5,1.5,45013]]);
+  for(const row of [2,3]){
+    durations['A'+row].z='[h]:mm';
+    durations['B'+row].z='[mm]:ss';
+    durations['C'+row].z='yyyy-mm-dd';
+  }
+  xlsx.utils.book_append_sheet(book,durations,'时间');
   xlsx.writeFile(book,path.join(project,'检查.xlsx'));
   store.runEvent(project,run,'done');
   const tables=store.dispatch('projectRead',{path:project}).history[0].artifacts[0].tables;
-  assert.deepEqual(tables.map(t=>t.columns.map(c=>Number(c.mean.toFixed(4)))),[[1.15,0.405],[1.15,0.405]]);
+  assert.deepEqual(tables.map(t=>t.columns.map(c=>Number(c.mean.toFixed(4)))),[[1.15,0.405],[1.15,0.405],[0.375,1.375]]);
+  assert.deepEqual(tables[2].columns.map(c=>c.label),['时长','累计分钟']);
 });

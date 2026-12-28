@@ -7,7 +7,8 @@ import re
 # and chapter commands. Keep escaped characters together, including \\ and \%.
 _TOKENS = re.compile(
     r'\\begin\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted)\}.*?\\end\{(?P=env)\}'
-    r'|\\verb\*?(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)|\\.|%[^\n]*', re.S)
+    r'|\\verb\*?(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)'
+    r'|\\(?:iftrue|iffalse|else|fi|endinput)(?![a-zA-Z@])|\\.|%[^\n]*(?:\n[ \t]*)?', re.S)
 _LITERAL = re.compile(r'\x00(\d+)\x00')
 
 
@@ -19,16 +20,40 @@ def document_body(main_tex, paper, literals=None):
     root = os.path.realpath(paper)
     codes = [] if literals is None else literals
 
-    def token(m):
-        if m.group('env') or m.group('sep'):
-            codes.append(m[0])
-            return '\x00%d\x00' % (len(codes) - 1)
-        return '' if m[0].startswith('%') else m[0]
-
     def prepare(text):
         if '\x00' in text:
             raise ValueError('论文中含有无效空字符')
-        return _TOKENS.sub(token, text)
+        parts, branches = [], []
+        start, end = 0, len(text)
+        for m in _TOKENS.finditer(text):
+            if m.start() >= end:
+                break
+            active = all(branches)
+            if active:
+                parts.append(text[start:m.start()])
+            start = m.end()
+            token = m[0]
+            if token in (r'\iftrue', r'\iffalse'):
+                branches.append(token == r'\iftrue')
+            elif branches and token == r'\else':
+                branches[-1] = not branches[-1]
+            elif branches and token == r'\fi':
+                branches.pop()
+            elif not active or token.startswith('%'):
+                continue
+            elif token == r'\endinput':
+                # Finish this line, then return to the including file.
+                newline = text.find('\n', start)
+                if newline >= 0:
+                    end = newline + 1
+            elif m.group('env') or m.group('sep'):
+                parts.append('\x00%d\x00' % len(codes))
+                codes.append(token)
+            else:
+                parts.append(token)
+        if branches:
+            raise ValueError('请检查论文中的条件分支是否完整')
+        return ''.join(parts) + text[start:end]
 
     main = prepare(main_tex)
     body = re.search(r'\\begin\{document\}(.*?)\\end\{document\}', main, re.S)

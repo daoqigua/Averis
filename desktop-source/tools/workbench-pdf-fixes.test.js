@@ -262,8 +262,8 @@ test('pending task records preserve attachment expectations and legacy records r
     JSON,
     Promise,
   };
-  const savePendingTask = loadFunction(sliceBetween('  async function savePendingTask(', '  function saveChat('), 'savePendingTask', context);
-  const loadPendingTask = loadFunction(sliceBetween('  async function loadPendingTask(', '  async function savePendingTask('), 'loadPendingTask', context);
+  const {savePendingTask,loadPendingTask} = loadFunction(
+    sliceBetween('  const taskDraftLimit=', '  function saveChat('), '{savePendingTask,loadPendingTask}', context);
 
   await savePendingTask('C:/A', record);
   const saved = JSON.parse(calls[0][1].text);
@@ -334,7 +334,7 @@ test('a starting snapshot restores the project submission lock', async () => {
     updateProjectStatus() {}, updateMeta() {}, phaseName: () => '', renderDashboard() {}, notice() {},
     window: { AverisInspector: { files: () => [] } },
   };
-  const loadRunState = loadFunction(sliceBetween('  async function loadRunState(', '  async function loadChat('), 'loadRunState', context);
+  const loadRunState = loadFunction(sliceBetween('  function projectBusy(', '  async function loadChat('), 'loadRunState', context);
 
   await loadRunState();
 

@@ -2,6 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {resolveTaskResources}=require('./resource-resolution');
+const mapChapters=require('./paper-references');
 
 // Stage the replacement separately. Retain solver inputs, data and the previous manuscript.
 module.exports=function changeTemplate(base,format,rules,file,{preview=false,upgrade=false}={}) {
@@ -23,7 +24,14 @@ module.exports=function changeTemplate(base,format,rules,file,{preview=false,upg
     if(same){
       const previousVersion=previous.paperManifestVersion||previous.manifestVersion;
       const currentVersion=next.manifestVersion;
-      const chapters=dir=>(fs.readFileSync(file(dir,'论文/论文.tex'),'utf8').match(/^\s*\\(?:input|include)\s*\{/gm)||[]).length;
+      const chapters=dir=>{
+        let count=0;
+        mapChapters(fs.readFileSync(file(dir,'论文/论文.tex'),'utf8'),(name,command)=>{
+          if(command!=='includeonly')count++;
+          return name;
+        });
+        return count;
+      };
       if(preview)return {success:true,previousVersion,currentVersion,oldChapters:chapters(base),newChapters:chapters(stage)};
       if(currentVersion===previousVersion)return {success:true,current:true};
     }

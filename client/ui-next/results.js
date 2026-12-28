@@ -91,6 +91,10 @@
     return {head,rows};
   }
 
+  function tsvRow(row){
+    return row.map(value=>/["\t\r\n]/.test(value)?'"'+value.replaceAll('"','""')+'"':value).join('\t');
+  }
+
   function show(host,name,source,path,say) {
     let data;
     try{data=parse(name,source);}catch(_){return false;}
@@ -448,7 +452,7 @@
       if(action==='pin'){baseline={summary,path,name,at:new Date().toLocaleTimeString()};compare();say('已保留此表，打开另一份数据即可比较同名列。');}
       if(action==='clear'){baseline=null;get('[data-compare]').replaceChildren();}
       if(action==='copy'||e.target.matches('td')) {
-        try {await navigator.clipboard.writeText(action==='copy'?[head,...data.rows].map(r=>r.join('\t')).join('\n'):e.target.textContent);say('已复制。','success');}
+        try {await navigator.clipboard.writeText(action==='copy'?[head,...data.rows].map(tsvRow).join('\n'):e.target.textContent);say('已复制。','success');}
         catch(_){say('剪贴板不可用，请选择内容后手动复制。','warning');}
       }
       if(action==='export'){

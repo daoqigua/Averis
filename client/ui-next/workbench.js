@@ -791,6 +791,12 @@
     render(); loadRunState(generation); loadChat(generation);
   }
 
+  function projectBusy(path) {
+    const key=projectPathKey(path);
+    return ['checking','ready','starting'].includes(state.preflight?.status) ||
+      state.pendingStarts.has(key) || state.stopRequests.has(key) || ['starting','running'].includes(state.run?.status);
+  }
+
   async function loadRunState(generation = state.generation) {
     const project = state.active;
     if (!project?.path || typeof api.averisWorkbench !== 'function') return null;
@@ -831,8 +837,7 @@
       if (!eventAdvanced) {
         state.snapshot = { ...r, sequence: snapshotSequence }; state.run = run;
         if (runId) { state.currentRunId = runId; state.knownRunByPath.set(path, runId); state.eventSequence = Math.max(state.eventSequence, snapshotSequence); state.events = state.events.filter(e => !e.runId || e.runId === runId); }
-        const key=projectPathKey(path);
-        state.busy = !!state.preflight || state.pendingStarts.has(key) || state.stopRequests.has(key) || ['starting','running'].includes(state.run?.status);
+        state.busy=projectBusy(path);
         if (run) state.taskMode = defaultTaskMode(run);
       } else state.snapshot = { ...(state.snapshot || {}), ...r, sequence: Math.max(snapshotSequence, seq(state.snapshot?.sequence)) };
       const targetRun = state.currentRunId || runId;
@@ -854,7 +859,7 @@
             state.eventSequence=Math.max(state.eventSequence,replaySequence);
             if (replayRun && replayVersion === state.eventVersion && replaySequence >= state.eventSequence) {
               state.run=replayRun; state.snapshot={...state.snapshot,...replay,run:replayRun,sequence:replaySequence};
-              state.taskMode=defaultTaskMode(replayRun);const key=projectPathKey(path);state.busy=!!state.preflight||state.pendingStarts.has(key)||state.stopRequests.has(key)||['starting','running'].includes(replayRun.status);
+              state.taskMode=defaultTaskMode(replayRun);state.busy=projectBusy(path);
             }
             state.knownRunByPath.set(path,targetRun);
           }
@@ -964,6 +969,7 @@
       return;
     }
     if(runId&&state.currentRunId&&runId!==state.currentRunId)return;
+    if(payload.attemptId&&state.run?.attemptId&&payload.attemptId!==state.run.attemptId)return;
     if(runId&&!eventPath&&!state.currentRunId){const known=state.knownRunByPath.get(activePath);if((known&&known!==runId)||(!known&&state.awaitingRunSnapshot))return;}
     const rawSequence=payload.sequence??event?.sequence,sequence=Number(rawSequence);
     if(runId&&Number.isSafeInteger(sequence)){if(state.currentRunId===runId&&sequence<=state.eventSequence)return;if(state.currentRunId===runId&&state.eventSequence>0&&sequence>state.eventSequence+1){loadRunState();return;}state.eventSequence=sequence;}
@@ -1001,12 +1007,13 @@
     if (type==='done'||['finished','completed','failed','stopped','cancelled','waiting_material','waiting_user'].includes(status)) loadRunState();
   }
 
+  const taskDraftLimit=200000;
   async function loadPendingTask(projectPath){
     try{
       const result=await api.averisWorkbench('draftLoad',{key:'v51-task-intent:'+projectPath});
-      if(!result?.success||!result.draft?.text)return null;
+      if(!result?.success||!result.draft?.text||result.draft.text.length>taskDraftLimit)return null;
       const record=JSON.parse(result.draft.text);
-      if(!record||![1,2].includes(record.version)||!['solve','resume','modify','discussion'].includes(record.mode)||!['agent','local'].includes(record.source)||typeof record.prompt!=='string'||record.prompt.length>160000||typeof record.clientRunId!=='string')return null;
+      if(!record||![1,2].includes(record.version)||!['solve','resume','modify','discussion'].includes(record.mode)||!['agent','local'].includes(record.source)||typeof record.prompt!=='string'||typeof record.clientRunId!=='string')return null;
       const expectedFiles=record.version===2&&Array.isArray(record.expectedFiles)
         ?record.expectedFiles.filter(file=>file&&typeof file.name==='string'&&file.name&&['problem','data'].includes(file.kind)&&typeof file.relative==='string'&&/^(题目|数据)\//.test(file.relative)).slice(0,200)
         :[];
@@ -1015,7 +1022,9 @@
   }
   async function savePendingTask(projectPath,task){
     const record={version:2,mode:task.mode,source:task.source,prompt:task.prompt,fileCount:task.fileCount||0,expectedFiles:Array.isArray(task.expectedFiles)?task.expectedFiles:[],requireProblem:task.requireProblem===true,clientRunId:task.clientRunId,savedAt:new Date().toISOString()};
-    const result=await withDeadline(api.averisWorkbench('draftSave',{key:'v51-task-intent:'+projectPath,text:JSON.stringify(record),uploads:{problem:[],data:[]}}),10000);
+    const text=JSON.stringify(record);
+    if(text.length>taskDraftLimit)throw Error('任务草稿含附件清单和格式信息，合计不能超过 '+taskDraftLimit+' 个字符。请缩短说明或将长文保存为附件。');
+    const result=await withDeadline(api.averisWorkbench('draftSave',{key:'v51-task-intent:'+projectPath,text,uploads:{problem:[],data:[]}}),10000);
     if(!result?.success)throw Error(result?.error||'无法在本机安全保存本轮任务草稿');
   }
   async function clearPendingTask(projectPath){
@@ -1053,15 +1062,24 @@
   }
 
   async function launchWithCheck(path,config,task) {
-    try {return await withDeadline(api.launchTask(path,config,task.prompt,task.mode==='modify'),15000);}
-    catch(error){
-      if(!error.timeout)throw error;
-      const key=projectPathKey(path);
+    const launch=api.launchTask(path,config,task.prompt,task.mode==='modify');
+    const key=projectPathKey(path);
+    let delay=15000;
+    for(;;){
+      try {
+        const result=await withDeadline(launch,delay);
+        state.uncertainStarts.delete(key);
+        return result;
+      }catch(error){
+        if(!error.timeout)throw error;
+      }
       state.uncertainStarts.add(key);
       const [kernel,snapshot]=await withDeadline(Promise.all([api.getTaskState?.(),api.averisWorkbench('projectRead',{path,historyLimit:0})]),5000);
       const run=snapshot?.run;
       if(run?.runId===config.clientRunId&&run.status!=='failed'){state.uncertainStarts.delete(key);return {success:true,run};}
-      if(!snapshot?.success||kernel?.isRunning!==false||kernel?.settling)throw Error('暂时无法确认启动结果，请刷新运行状态再继续。');
+      // The SDK and input reader start before the new run has a snapshot.
+      if(kernel?.isRunning||kernel?.settling){delay=2000;continue;}
+      if(!snapshot?.success||kernel?.isRunning!==false)throw Error('暂时无法确认启动结果，请刷新运行状态再继续。');
       state.uncertainStarts.delete(key);
       throw Error('启动超时，未发现本轮运行，请重试。');
     }
@@ -1478,6 +1496,9 @@
     }finally{
       if(state.pendingStarts.get(lockKey)===task)state.pendingStarts.delete(lockKey);
       if(pathsEqual(state.active?.path,projectPath)&&generation!==state.generation)loadRunState();
+      else if(current()&&state.currentRunId===runId&&state.busy&&!state.stopRequests.has(lockKey)&&!['starting','running'].includes(state.run?.status)){
+        state.busy=false;if(state.view==='home')renderHome();
+      }
     }
   }
 

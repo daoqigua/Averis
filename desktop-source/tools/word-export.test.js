@@ -66,6 +66,16 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   assert.match(selected,/Current[\s\S]+Current/);
   const sample='\\begin{verbatim}\n\\input{missing} % code\n\\end{document}\n\\end{verbatim}\n\\verb|50%| tail';
   assert.ok(expand(sample).includes(sample));
+  fs.writeFileSync(path.join(base,'part.tex'),'First\n\\endinput Last\nHidden');
+  const body=expand('\\input{part}\nConclusion');
+  assert.match(body,/First\s+Last\s+Conclusion\s+End/);
+  assert.doesNotMatch(body,/endinput|Hidden/);
+  assert.match(expand('\\input{con% line break\n  tent}'),/Current\s+Next/);
+  assert.match(expand('\\include{content}','\\includeonly{con% line break\ntent}\n'),/Current/);
+  const conditional=expand('\\iffalse\\input{missing}\\iftrue X\\fi\\else\\input{content}\\fi\\iftrue Yes\\else No\\fi');
+  assert.match(conditional,/Current\s+Next\s*Yes/);
+  assert.doesNotMatch(conditional,/No|missing/);
+  assert.match(expand('\\iffalse\\endinput\\fi\\verb|\\endinput| visible'),/\\verb\|\\endinput\| visible\s+End/);
   fs.writeFileSync(path.join(base,'loop.tex'),'\\input{loop}');
   assert.throws(()=>expand('\\input{loop}'),/loop.tex/);
 });
