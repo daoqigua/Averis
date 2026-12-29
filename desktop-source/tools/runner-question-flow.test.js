@@ -13,6 +13,7 @@ const { assessQuestionFirstPass } = require(path.join(kernel, 'src/services/mode
 const { completionEligibility } = require(path.join(kernel, 'src/services/modeling-v3/general-capability.js'));
 const {
   blockingGaps,
+  canHandOffScientificReview,
   summarizeGaps,
   buildCapabilityContinuationPrompt,
   buildQuestionFirstPassContinuationPrompt,
@@ -32,6 +33,8 @@ function writeOutputAndReceipt(workDir, questionDirectory, exitCode) {
     schemaVersion: 'modeling-v3.run-manifest.1',
     solver: { id: 'test-fixture', kind: 'python', exitCode },
     outputs: [{ path: path.relative(workDir, outputPath).replace(/\\/g, '/') }],
+    startedAt: '2026-12-28T14:26:14.935Z',
+    finishedAt: '2026-12-28T14:26:15.035Z',
   });
 }
 
@@ -83,19 +86,21 @@ function prepareWorkspace(workDir, statuses = {}) {
   }
 }
 
-function makeEvidence({ repairGap = false, waitingForMaterial = false, scientificReview = false } = {}) {
-  const validationEligibility = scientificReview
+function makeEvidence({ repairGap = false, waitingForMaterial = false, scientificReview = false, scientificFailure = false } = {}) {
+  const scientificStatus = scientificFailure ? 'FAIL' : scientificReview ? 'REVIEW_REQUIRED' : 'UNKNOWN';
+  const validationEligibility = scientificReview || scientificFailure
     ? completionEligibility([{
       id: 'validation_integrity',
-      status: 'REVIEW_REQUIRED',
+      status: scientificStatus,
       reason: 'VALIDATION_INTEGRITY_NOT_CLOSED',
       evidence: {
         questions: [{
           question: '问题一',
-          status: 'REVIEW_REQUIRED',
-          reason: 'INDEPENDENT_VALIDATION_MISSING',
+          status: scientificStatus,
+          reason: scientificFailure ? 'MATHEMATICAL_VALIDATION_FAILED' : 'INDEPENDENT_VALIDATION_MISSING',
           highestLevel: 'V1',
           caseExecutionStatus: 'PASS',
+          failedCaseCount: scientificFailure ? 1 : 0,
         }],
       },
     }])
@@ -116,30 +121,30 @@ function makeEvidence({ repairGap = false, waitingForMaterial = false, scientifi
     ? [{ capabilityId: 'method_contract', status: 'FAIL', reason: 'LOCAL_VALIDATION_CASE_FAILED', questions: ['问题一'] }]
     : validationEligibility?.repairableGaps || [];
   return {
-    validation: { status: scientificReview ? 'REVIEW_REQUIRED' : 'UNKNOWN' },
+    validation: { status: scientificStatus },
     lifecycle: {
-      scientificValidationStatus: scientificReview ? 'REVIEW_REQUIRED' : 'UNKNOWN',
-      completionStatus: waitingForMaterial ? 'INCOMPLETE' : 'PARTIAL',
-      finalStatus: 'REVIEW_REQUIRED',
+      scientificValidationStatus: scientificStatus,
+      completionStatus: waitingForMaterial ? 'INCOMPLETE' : scientificFailure ? 'FAIL' : 'PARTIAL',
+      finalStatus: scientificFailure ? 'FAIL' : 'REVIEW_REQUIRED',
       executionStatus: 'COMPLETED',
     },
-    quality: { status: 'PASS' },
+    quality: { status: scientificFailure ? 'FAIL' : 'PASS' },
     generalCapabilities: {
       enforced: true,
       completionEligible: validationEligibility ? validationEligibility.eligible : !repairGap && !waitingForMaterial,
       completionStatus: repairGap ? 'INCOMPLETE' : waitingForMaterial ? 'INCOMPLETE' : validationEligibility?.completionStatus || 'PARTIAL',
-      status: repairGap ? 'FAIL' : waitingForMaterial ? 'INCOMPLETE' : 'REVIEW_REQUIRED',
-      capabilities: scientificReview ? [{
+      status: repairGap || scientificFailure ? 'FAIL' : waitingForMaterial ? 'INCOMPLETE' : 'REVIEW_REQUIRED',
+      capabilities: scientificReview || scientificFailure ? [{
         id: 'validation_integrity',
-        status: 'REVIEW_REQUIRED',
+        status: scientificStatus,
         evidence: {
           questions: [{
             question: '问题一',
-            status: 'REVIEW_REQUIRED',
-            reason: 'INDEPENDENT_VALIDATION_MISSING',
+            status: scientificStatus,
+            reason: scientificFailure ? 'MATHEMATICAL_VALIDATION_FAILED' : 'INDEPENDENT_VALIDATION_MISSING',
             highestLevel: 'V1',
             caseExecutionStatus: 'PASS',
-            failedCaseCount: 0,
+            failedCaseCount: scientificFailure ? 1 : 0,
           }],
         },
       }] : [],
@@ -205,9 +210,9 @@ function createRunnerFixture(workDir, queryPlan, evidenceForRun) {
     },
     '../modeling-v3/question-progress': { assessQuestionFirstPass },
     '../modeling-v3/general-capability': { taskContractVersion: () => 1 },
-    '../modeling-v3/completion-gate': { blockingGaps, summarizeGaps, buildCapabilityContinuationPrompt, buildQuestionFirstPassContinuationPrompt },
+    '../modeling-v3/completion-gate': { blockingGaps, canHandOffScientificReview, summarizeGaps, buildCapabilityContinuationPrompt, buildQuestionFirstPassContinuationPrompt },
     '../modeling-v3/provenance': {
-      startAttempt: () => ({}), finishAttempt() {}, listFiles: () => [], readProvenance: () => ({}), isImmutableInput: () => false,
+      startAttempt: () => ({}), finishAttempt() {}, listFiles: require(path.join(kernel, 'src/services/modeling-v3/provenance')).listFiles, readProvenance: () => ({}), isImmutableInput: () => false,
     },
     '../modeling-v3/retry-policy': { classifyApiError: () => ({ status: null, kind: 'unknown', retryable: false }) },
     './index-scanner': { generateModifyIndex() {} },
@@ -346,6 +351,34 @@ test('createRunner continues all question first passes, then repairs, while keep
   }
 });
 
+test('createRunner retries when a later diagnostic changes outside the common summary fields', async () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-runner-deep-result-progress-'));
+  try {
+    prepareWorkspace(workDir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+    let lastDiagnostic = 0;
+    writeJson(path.join(workDir, '求解', '问题一', '结果', 'summary.json'), {
+      metrics: { stableValue: 1 }, diagnostics: { stage: lastDiagnostic },
+    });
+    const fixture = createRunnerFixture(workDir, runNumber => {
+      assert.ok(runNumber <= 4, 'the runner should stop after a repeated complete result state');
+      if (runNumber >= 2) lastDiagnostic = Math.min(runNumber - 1, 2);
+      writeJson(path.join(workDir, '求解', '问题一', '结果', 'summary.json'), {
+        metrics: { stableValue: 1 }, diagnostics: { stage: lastDiagnostic },
+      });
+      return resultMessages('session-result-progress-' + runNumber);
+    }, options => {
+      return makeEvidence({ repairGap: options.finalize !== true });
+    });
+
+    await fixture.run();
+
+    assert.equal(fixture.queryCalls.length, 3);
+    assert.equal(fixture.wsState.status, 'completed');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
 test('createRunner accepts a recorded analytical derivation without forcing a Python script', async () => {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-runner-analytic-'));
   try {
@@ -393,12 +426,12 @@ test('createRunner accepts a recorded analytical derivation without forcing a Py
   }
 });
 
-test('createRunner tries V1 evidence repair once, then delivers partial review if it makes no progress', async () => {
+test('createRunner attempts an evidence repair before handing off a complete draft with V1 scientific review', async () => {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-runner-science-review-'));
   try {
     prepareWorkspace(workDir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
     const fixture = createRunnerFixture(workDir, runNumber => {
-      assert.ok(runNumber <= 2, 'a repeated scientific review gap must not cause an open retry loop');
+      assert.ok(runNumber <= 2, 'scientific review receives a bounded evidence-repair attempt');
       if (runNumber === 2) assert.match(fixture.queryCalls[1].prompt, /validation_integrity/);
       return resultMessages(`session-science-review-${runNumber}`);
     }, () => makeEvidence({ scientificReview: true }));
@@ -412,6 +445,32 @@ test('createRunner tries V1 evidence repair once, then delivers partial review i
     assert.equal(done.payload.completionStatus, 'PARTIAL');
     assert.equal(done.payload.scientificValidationStatus, 'REVIEW_REQUIRED');
     assert.equal(done.payload.finalStatus, 'REVIEW_REQUIRED');
+    assert.deepEqual(JSON.parse(JSON.stringify(done.payload.blockingGaps)), []);
+    assert.equal(done.payload.reviewGaps[0].capabilityId, 'validation_integrity');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('createRunner repairs a scientific failure before handing off the complete draft if validation stays unresolved', async () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-runner-science-failure-'));
+  try {
+    prepareWorkspace(workDir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+    const fixture = createRunnerFixture(workDir, runNumber => {
+      assert.ok(runNumber <= 2, 'a mathematical validation failure should receive a bounded repair attempt');
+      if (runNumber === 2) assert.match(fixture.queryCalls[1].prompt, /validation_integrity/);
+      return resultMessages('session-science-failure');
+    }, () => makeEvidence({ scientificFailure: true }));
+
+    await fixture.run();
+
+    assert.equal(fixture.queryCalls.length, 2);
+    assert.equal(fixture.wsState.status, 'completed');
+    const done = fixture.emitted.find(event => event.type === 'done');
+    assert.ok(done);
+    assert.equal(done.payload.completionStatus, 'PARTIAL');
+    assert.equal(done.payload.scientificValidationStatus, 'FAIL');
+    assert.equal(done.payload.finalStatus, 'FAIL');
     assert.deepEqual(JSON.parse(JSON.stringify(done.payload.blockingGaps)), []);
     assert.equal(done.payload.reviewGaps[0].capabilityId, 'validation_integrity');
   } finally {
@@ -459,4 +518,51 @@ test('createRunner finishes as waiting_material and persists that database state
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+});
+
+test('runner sees real result changes, ignores receipt churn and saves usage before final checks', async t => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-runner-progress-'));
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+  prepareWorkspace(workDir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const solve = path.join(workDir, '求解');
+  const results = path.join(solve, '问题二', '结果');
+  let ledgerAtValidation = false;
+  const fixture = createRunnerFixture(workDir, index => {
+    fs.writeFileSync(path.join(results, 'summary.json'), JSON.stringify({ value: Math.min(index, 2) }));
+    fs.writeFileSync(path.join(results, 'validation-input.json'), JSON.stringify({ generatedAt: index }));
+    return resultMessages('session-change-' + index);
+  }, options => {
+    if (options.finalize) ledgerAtValidation = fs.existsSync(path.join(solve, 'model-usage-ledger.json'));
+    return makeEvidence({ scientificReview: true });
+  });
+  await fixture.run();
+  assert.equal(fixture.queryCalls.length, 3);
+  assert.ok(ledgerAtValidation);
+  assert.equal(fixture.emitted.find(event => event.type === 'done').payload.completionStatus, 'PARTIAL');
+});
+
+test('rewording the paper and solver comments cannot fund another identical repair', async t => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-text-churn-'));
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+  prepareWorkspace(workDir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const fixture = createRunnerFixture(workDir, round => {
+    fs.appendFileSync(path.join(workDir, '论文', '论文.tex'), '% different wording ' + round);
+    fs.appendFileSync(path.join(workDir, '求解', '问题一', '求解.py'), '# note ' + round);
+    return resultMessages('churn-' + round);
+  }, () => makeEvidence({ scientificReview: true }));
+  await fixture.run();
+  assert.equal(fixture.queryCalls.length, 2);
+  assert.equal(fixture.emitted.find(event => event.type === 'done').payload.completionStatus, 'PARTIAL');
+});
+
+test('ongoing numerical jitter with identical unresolved checks allows only one extra comparison', async t => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-jitter-'));
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+  prepareWorkspace(workDir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const fixture = createRunnerFixture(workDir, round => {
+    writeJson(path.join(workDir, '求解', '问题一', '结果', 'summary.json'), { metrics: { probability: round / 100 } });
+    return resultMessages('random-' + round);
+  }, () => makeEvidence({ scientificReview: true }));
+  await fixture.run();
+  assert.equal(fixture.queryCalls.length, 3);
 });

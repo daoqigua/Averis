@@ -402,6 +402,9 @@ function create(rootDir, projectsDirName, rulesLib, options = {}) {
       const segDur = Number(result.durationMs || 0) || 0;
       this.writeWsState(projectPath, {
         status: 'completed',
+        completionStatus: result.completionStatus || 'COMPLETE',
+        scientificValidationStatus: result.scientificValidationStatus || 'UNKNOWN',
+        qualityStatus: result.qualityStatus || 'UNKNOWN',
         runCompletedAt: new Date().toISOString(),
         durationMs: prevDur + segDur, // 累加：总耗时 = 之前累计 + 本次段时长
         inputTokens: result.inputTokens || 0,
@@ -423,6 +426,9 @@ function create(rootDir, projectsDirName, rulesLib, options = {}) {
       }
       this.writeWsState(projectPath, {
         status: 'error',
+        completionStatus: error.completionStatus || 'INCOMPLETE',
+        qualityStatus: error.qualityStatus || 'UNKNOWN',
+        scientificValidationStatus: error.scientificValidationStatus || 'UNKNOWN',
         runCompletedAt: new Date().toISOString(),
         durationMs: prevDur + segDur, // 累加中断段耗时
         runStartedAt: '',             // 清空，避免重复累加
@@ -436,6 +442,7 @@ function create(rootDir, projectsDirName, rulesLib, options = {}) {
       //   避免退出重进后界面读到残留 running 而误判"任务还在跑"。
       this.stopCheckpoint();
       const prevState = this.readWsState(projectPath, _currentMode) || {};
+      if (statusLabel === 'stopped' && prevState.status !== 'running') return;
       const prevDur = Number(prevState.durationMs || 0) || 0;
       let segDur = 0;
       if (prevState.runStartedAt) {

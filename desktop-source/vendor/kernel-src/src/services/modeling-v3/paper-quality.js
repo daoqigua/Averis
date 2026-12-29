@@ -158,6 +158,8 @@ function auditReferences(payload) {
 }
 
 function nearbyQualifier(text, index, length) {
+  const clause = text.slice(Math.max(0, index - 40), index).split(/[。！？；，,;！]/).pop().replace(/\s/g, '');
+  if (/(?:不(?:能|可|足以)?|无法|未能|尚未)(?:证明|断言|称为|认为|说明|表明|将其解释为|推出)?(?:满足约束的|连续\/整数|全域|全局|真实|[一-龥]{1,6}或|真实[一-龥]{1,6}){0,2}$/.test(clause)) return true;
   const windowStart = Math.max(0, index - 48);
   const windowEnd = Math.min(text.length, index + length + 48);
   const window = text.slice(windowStart, windowEnd).toLowerCase();
@@ -258,7 +260,7 @@ function assessPaperQuality(workDir, context = {}) {
   // Without the paper body the claim scan silently returned NOT_APPLICABLE, so
   // "paper quality" looked green while nothing had been checked.  Fall back to
   // the extracted body the consistency step already produced.
-  let paperText = input?.paperText || paperReport?.paperText || paperReport?.text || '';
+  let paperText = paperReport?.paperText || input?.paperText || paperReport?.text || '';
   // The consistency validator extracts the compiled PDF body; reuse it instead
   // of re-running extraction and instead of scanning an empty string.
   if (!String(paperText || '').trim()) {

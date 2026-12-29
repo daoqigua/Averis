@@ -164,10 +164,21 @@ def validate_cases(payload):
             alias_only += 1
         try:
             if not isinstance(case, dict): raise ValueError("case_not_object")
+            nested = [key for key in ('source_comparison', 'strict_threshold', 'series_property')
+                      if isinstance(case.get(key), dict)]
+            if nested:
+                fields = case[nested[0]]
+                if len(nested) != 1 or case.get('type') not in (None, nested[0]) or set(fields) & (set(case) | {'id', 'caseId', 'type', 'validation'}):
+                    raise ValueError('AMBIGUOUS_CASE_FORMAT')
+                case = {**case, **fields, 'type': nested[0]}
+            if not isinstance(case.get('type'), str) or not case['type'].strip():
+                raise ValueError('MISSING_CASE_TYPE')
             fn = VALIDATORS.get(case.get("type"))
             result = fn(case) if fn else dispatch(case, payload)
         except Exception as exc:
             result = report(case if isinstance(case, dict) else {}, "UNKNOWN", [], [type(exc).__name__ + ": " + str(exc)])
+        if not isinstance(result.get('type'), str):
+            result['type'] = ''
         result["id"] = identifier
         result["caseId"] = identifier
         if id_error == "CASE_ID_CONFLICT":
@@ -188,7 +199,11 @@ def validate_cases(payload):
                 result["status"] = "FAIL"
                 result["errors"] = list(dict.fromkeys(list(result.get("errors") or []) + ["DUPLICATE_CASE_ID"]))
     out = aggregate(results, ["no_cases"] if not results else [])
-    math_results=[r for r in results if r.get('type')!='workbook_structure']
+    structural_types = {'file_exists', 'workbook_structure', 'workbook_contract'}
+    math_results = [r for r in results if r.get('type') and r['type'] not in structural_types
+                    and 'unsupported_type' not in r.get('errors', [])]
+    out['structuralCaseCount'] = sum(r.get('type') in structural_types for r in results)
+    out['executedMathematicalCaseCount'] = sum(bool(r.get('checks')) for r in math_results)
     out['mathematicalCaseCount']=len(math_results)
     out['verifiedCaseCount']=sum(r['status']=='PASS' for r in math_results)
     if not math_results and out['status']=='PASS': out['status']='UNKNOWN';out['errors'].append('no_mathematical_cases')
@@ -234,7 +249,8 @@ def main():
             payload['evidenceFiles'] = list(dict.fromkeys(normalize_relative(item) for item in existing + [rel]))
         from modeling_checks import artifact_cases
         if isinstance(payload, dict) and isinstance(payload.get('cases', []), list):
-            generated = dict(workspace=payload['workspace'], cases=payload.get('cases', []) + artifact_cases(payload),
+            generated = dict(workspace=payload['workspace'], domainPack=payload.get('domainPack'),
+                             cases=payload.get('cases', []) + artifact_cases(payload),
                              _evidenceDiagnostics=payload.get('_evidenceDiagnostics', []))
             Path(args.input).with_name('validation-generated-input.json').write_text(json.dumps(generated, ensure_ascii=False, indent=2), encoding='utf8')
             report_data = validate_cases(generated)

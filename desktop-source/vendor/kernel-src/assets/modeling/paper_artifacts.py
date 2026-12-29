@@ -12,11 +12,12 @@ def logical_range(ws, header_rows=1):
     return {'dataRows':data_rows,'columns':columns,'lastRow':last,'headerRows':header_rows,'physicalRows':ws.max_row}
 
 def active_tex(root,main):
-    root=Path(root).resolve();visited=set();texts=[];figures=set();missing=[]
+    root=Path(root).resolve();visited=set();files_in_order=[];texts=[];figures=set();missing=[]
     def walk(file):
         file=file.resolve();file.relative_to(root)
         if file in visited:return
         visited.add(file)
+        files_in_order.append(str(file))
         if not file.exists():missing.append(str(file));return
         text=re.sub(r'(?<!\\)%[^\n]*','',file.read_text(encoding='utf-8-sig'));texts.append(text)
         for name in re.findall(r'\\(?:input|include)\{([^}]+)\}',text):
@@ -30,7 +31,15 @@ def active_tex(root,main):
             except ValueError: missing.append(str(p))
     walk(root/main)
     text='\n'.join(texts);labels=set(re.findall(r'\\label\{([^}]+)\}',text));refs=set(re.findall(r'\\(?:ref|eqref|autoref)\{([^}]+)\}',text))
-    return {'text':text,'figures':sorted(figures),'missingIncludes':missing,'missingLabels':sorted(refs-labels),'labels':sorted(labels),'files':sorted(map(str,visited))}
+    return {
+        'text':text,
+        'figures':sorted(figures),
+        'missingIncludes':missing,
+        'missingLabels':sorted(refs-labels),
+        'labels':sorted(labels),
+        'files':sorted(map(str,visited)),
+        'filesInOrder':files_in_order,
+    }
 
 def review(root,payload):
     from modeling_checks import source_path,resolve_source

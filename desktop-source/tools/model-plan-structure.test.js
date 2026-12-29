@@ -72,3 +72,19 @@ test('empty transition fields do not count as dynamic model evidence', () => {
   assert.equal(result.features.dynamicTransition, false);
   assert.deepEqual(result.reasons, ['NO_SUPPORTED_STRUCTURE_IDENTIFIED']);
 });
+
+test('static network and sampled scenarios are eligible without fictional time states', () => {
+  const recognize = (relationships, sampleSize = 32, objective = 'estimate reachability') =>
+    recognizeModelStructure({
+      family: 'simulation',
+      structure: { quantities: { stateVariableCount: 0, objective }, relationships, data: { sampleSize } },
+    });
+  const graph = { dynamic: false, network: 'service links', transition: 'construct adjacency' };
+  assert.equal(recognize(graph).features.dynamicTransition, false);
+  assert.equal(recognize(graph).status, 'PASS');
+  assert.equal(recognize({ randomness: true, randomnessSource: 'bootstrap' }).status, 'PASS');
+  assert.notEqual(recognize({ randomness: true }).status, 'PASS');
+  assert.equal(recognize({ transition: 'unspecified' }).status, 'UNKNOWN');
+  assert.equal(recognize(graph, 32, {}).status, 'UNKNOWN');
+  assert.equal(recognize({ randomness: true, randomnessSource: 'bootstrap' }, 0).status, 'UNKNOWN');
+});

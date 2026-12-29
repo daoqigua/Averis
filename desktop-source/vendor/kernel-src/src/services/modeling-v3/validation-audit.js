@@ -209,13 +209,13 @@ function classifyValidation(item) {
     observedLevel = 'V2';
     reason = 'INDEPENDENT_IMPLEMENTATION';
   }
-  if (external.verified && levelRank(observedLevel) < levelRank('V3')) {
+  if (hasChecks && external.verified && levelRank(observedLevel) < levelRank('V3')) {
     observedLevel = 'V3';
     reason = 'EXTERNAL_REFERENCE';
   } else if (external.external && !external.verified && !independenceReason) {
     reason = external.reason;
   }
-  if (official.verified) {
+  if (hasChecks && official.verified) {
     observedLevel = 'V4';
     reason = 'OFFICIAL_PROTOCOL_EVIDENCE';
   } else if (official.official && !official.verified && !independenceReason) {

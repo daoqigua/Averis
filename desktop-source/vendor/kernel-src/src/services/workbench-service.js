@@ -180,7 +180,21 @@ function createStore(root, options = {}) {
       let projectMeta={};try {projectMeta=JSON.parse(fs.readFileSync(projectFile(base,'.averis-project.json'),'utf8'));}catch{}
       let lifecycle=null;try{lifecycle=JSON.parse(fs.readFileSync(projectFile(base,'求解/task-lifecycle.json'),'utf8'));}catch{}
       const files=scan(base);
-      const paperTemplate=provenance.paperFormat||projectMeta.paperTemplate||projectMeta.template||'';
+      let paperTemplate=projectMeta.paperTemplate||provenance.paperFormat||projectMeta.template||'';
+      if (paperTemplate === '自动识别') {
+        const specFile = projectFile(base, '题目/problem-spec.json');
+        if (fs.existsSync(specFile)) {
+          try {
+            const competition = JSON.parse(fs.readFileSync(specFile, 'utf8')).task?.competition;
+            if (competition) {
+              const format = provenance.paperFormat;
+              paperTemplate = format && format !== competition ? competition + '（基础模板 ' + format + '）' : competition;
+            }
+          } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+          }
+        }
+      }
       return {success:true,files,truncated:files.length>=800,approvals:record.approvals,preferences:record.preferences||null,run,lifecycle,template:paperTemplate,projectType:projectMeta.template==='正大杯'?'survey':'math',paperTemplate};
     }
     if(action==='libraryLoad') {

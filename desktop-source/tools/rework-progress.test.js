@@ -36,6 +36,14 @@ test('timestamps and key order cannot make unchanged evidence look like progress
   assert.equal(buildReworkSignature({ b: 2, a: 1 }), buildReworkSignature({ a: 1, b: 2 }));
 });
 
+test('execution identifiers cannot fund another repair attempt', () => {
+  const before = evidence();
+  before.result = { diagnostics: { boundaryChecks: 2 }, runId: 'old' };
+  const after = structuredClone(before);
+  after.result.runId = 'new';
+  assert.equal(buildReworkSignature(after), buildReworkSignature(before));
+});
+
 test('updated material or new user instructions permit a fresh repair attempt', () => {
   const before = evidence();
   const signature = buildReworkSignature(before);

@@ -19,9 +19,10 @@ test('every solve scheme records a failed first pass and continues through the f
     const selfCheck = read(`rules-library/solve/${scheme}/0-执行自检.md`);
     const solveSpec = read(`rules-library/solve/${scheme}/求解规范.md`);
     assert.match(selfCheck, /首轮.*失败.*下一问/s, `${scheme} must continue after a failed first pass`);
-    assert.match(selfCheck, /每一问都已有首轮尝试记录后.*修复清单/s, `${scheme} must postpone repair until all first passes`);
+    assert.match(selfCheck, /每一问.*首轮尝试记录后.*建立修复清单/s, `${scheme} must repair failed first passes before paper delivery`);
     assert.doesNotMatch(selfCheck, /不通过不进入下一问/);
-    assert.match(solveSpec, /问题的首轮/);
+    assert.match(solveSpec, /修复/);
+    assert.match(solveSpec, /首轮/);
   }
 });
 
@@ -34,7 +35,7 @@ test('the runtime prompt preserves the two-pass order when task history is resum
   assert.match(promptSource, /多问题首轮与修复顺序/);
   assert.match(promptSource, /relationships\.randomnessSource/);
   assert.match(taskSource, /逐问首轮状态/);
-  assert.match(taskSource, /修复轮/);
+  assert.match(taskSource, /按失败清单集中修复/);
   assert.doesNotMatch(taskSource, /只修当前缺口，且每轮最多改一处缺口/);
   assert.match(runnerSource, /assessQuestionFirstPass\(workDir\)/);
   assert.match(runnerSource, /buildQuestionFirstPassContinuationPrompt\(questionFirstPass\)/);
@@ -58,6 +59,8 @@ test('the runtime prompt preserves the two-pass order when task history is resum
     assert.match(built, /首轮求解队列/);
     assert.match(built, /全部问题的首轮都已尝试后/);
     assert.match(built, /单题科学验证失败阻断其余问题/);
+    assert.match(built, /先按失败清单进行有限、针对性的修复/);
+    assert.match(built, /仍只有科学验证缺口无法闭合/);
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

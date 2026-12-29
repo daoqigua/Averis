@@ -157,7 +157,22 @@ test('installer patches a synthetic fixture from the actual cached kernel source
     bootstrap = bootstrap.replace(/\n    tray = require\('\.\/averis-tray'\)[^\r\n]*\r?\n    tray\.attach\(mainWindow\); \/\* averis-tray-bootstrap-v1 \*\//, '');
     bootstrap = bootstrap.replace(/\n\s*mainWindow\.show\(\); \/\* averis-tray-second-instance-v1 \*\//, '');
     const closeStart = bootstrap.indexOf('      if (ctx.isRunning()) {', bootstrap.indexOf("mainWindow.on('close'"));
-    const dirtyHandshake = bootstrap.indexOf('      if (ctx.hasPaperDirty()) {', closeStart);
+    let dirtyHandshake = bootstrap.indexOf('      if (ctx.hasPaperDirty()) {', closeStart);
+    if (dirtyHandshake < 0) {
+      const chatGuardStart = bootstrap.indexOf('      /* averis-close-chat-v2 */', closeStart);
+      const closeListenerEnd = bootstrap.indexOf('\n    });', chatGuardStart);
+      assert.ok(chatGuardStart > closeStart && closeListenerEnd > chatGuardStart, 'current cached close handshake can be reconstructed');
+      const paperGuard = `      if (ctx.hasPaperDirty()) {
+        event.preventDefault();
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('app-close-request', {});
+        }
+        return;
+      }
+`;
+      bootstrap = bootstrap.slice(0, chatGuardStart) + paperGuard + bootstrap.slice(closeListenerEnd + 1);
+      dirtyHandshake = bootstrap.indexOf('      if (ctx.hasPaperDirty()) {', closeStart);
+    }
     assert.ok(closeStart >= 0 && dirtyHandshake > closeStart, 'actual close guard and dirty handshake exist');
     const originalGuard = `      if (ctx.isRunning()) {
         event.preventDefault();

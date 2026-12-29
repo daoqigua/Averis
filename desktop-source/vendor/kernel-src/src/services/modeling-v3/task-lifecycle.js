@@ -36,6 +36,7 @@ const QUALITY_STATUSES = Object.freeze([
 const COMPLETION_STATUSES = Object.freeze([
   'NONE',
   'PARTIAL',
+  'INCOMPLETE',
   'COMPLETE',
 ]);
 

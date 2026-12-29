@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const VOLATILE_FIELDS = new Set([
   'generatedAt', 'updatedAt', 'createdAt', 'checkedAt', 'startedAt', 'finishedAt',
   'timestamp', 'at', 'durationMs', 'durationSeconds', 'elapsedMs', 'process',
+  'runId', 'attemptId', 'executionId', 'requestId', 'sessionId', 'solverRunId',
 ]);
 
 function stableEvidence(value) {

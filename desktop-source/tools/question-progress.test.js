@@ -79,6 +79,119 @@ test('a null solver exit code cannot be inferred as a successful first pass', ()
   }
 });
 
+test('a versioned run receipt with placeholder timing cannot close first-pass coverage', () => {
+  const workDir = makeWorkspace(['问题一']);
+  try {
+    const output = path.join(workDir, '求解', '问题一', '结果', 'solution.json');
+    fs.mkdirSync(path.dirname(output), { recursive: true });
+    fs.writeFileSync(output, '{"value":1}\n', 'utf8');
+    writeJson(path.join(path.dirname(output), 'run-manifest.json'), {
+      schemaVersion: 'modeling-v3.run-manifest.1',
+      question: '问题一',
+      solver: { exitCode: 0 },
+      startedAt: 'see actual per-run timing in run-log.txt',
+      finishedAt: 'see actual per-run timing in run-log.txt',
+      outputs: [{ path: path.relative(workDir, output).replace(/\\/g, '/'), question: '问题一' }],
+    });
+
+    const progress = assessQuestionFirstPass(workDir);
+
+    assert.equal(progress.complete, false);
+    assert.equal(progress.questions[0].firstPassStatus, 'PENDING');
+    assert.equal(progress.questions[0].reason, 'RUN_MANIFEST_TIME_INVALID');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('a versioned run receipt accepts real ordered ISO timestamps', () => {
+  const workDir = makeWorkspace(['问题一']);
+  try {
+    const output = path.join(workDir, '求解', '问题一', '结果', 'solution.json');
+    fs.mkdirSync(path.dirname(output), { recursive: true });
+    fs.writeFileSync(output, '{"value":1}\n', 'utf8');
+    writeJson(path.join(path.dirname(output), 'run-manifest.json'), {
+      schemaVersion: 'modeling-v3.run-manifest.1',
+      question: '问题一',
+      solver: { exitCode: 0 },
+      startedAt: '2026-12-28T14:26:14.935Z',
+      finishedAt: '2026-12-28T14:26:15.035Z',
+      outputs: [{ path: path.relative(workDir, output).replace(/\\/g, '/'), question: '问题一' }],
+    });
+
+    const progress = assessQuestionFirstPass(workDir);
+
+    assert.equal(progress.complete, true);
+    assert.equal(progress.questions[0].firstPassStatus, 'FIRST_PASS_PASS');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('a rerun cannot close first-pass coverage with a receipt from an earlier attempt', () => {
+  const workDir = makeWorkspace(['问题一', '问题二']);
+  try {
+    writeJson(path.join(workDir, '求解', 'task-provenance.json'), {
+      schemaVersion: 'modeling-v3.task-provenance.2',
+      taskId: 'task-rerun',
+      attemptId: 'task-rerun',
+      mode: 'rerun',
+      startedAt: '2026-12-28T14:26:15.000Z',
+    });
+    for (const [question, time] of [['问题一', '2026-12-28T14:26:14.000Z'], ['问题二', '2026-12-28T14:26:15.100Z']]) {
+      const output = path.join(workDir, '求解', question, '结果', 'solution.json');
+      writeJson(output, { question });
+      writeJson(path.join(path.dirname(output), 'run-manifest.json'), {
+        schemaVersion: 'modeling-v3.run-manifest.1',
+        taskId: 'task-rerun',
+        question,
+        solver: { exitCode: 0 },
+        startedAt: time,
+        finishedAt: time.replace(/\.\d{3}Z$/, '.200Z'),
+        outputs: [{ path: path.relative(workDir, output).replace(/\\/g, '/'), question }],
+      });
+    }
+
+    const progress = assessQuestionFirstPass(workDir);
+
+    assert.equal(progress.complete, false);
+    assert.equal(progress.questions[0].firstPassStatus, 'PENDING');
+    assert.equal(progress.questions[0].reason, 'STALE_RUN_MANIFEST');
+    assert.equal(progress.questions[1].firstPassStatus, 'FIRST_PASS_PASS');
+    assert.equal(progress.nextQuestion, '问题一');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('a resumed session may keep an earlier receipt from the same task', () => {
+  const workDir = makeWorkspace(['问题一']);
+  try {
+    const output = path.join(workDir, '求解', '问题一', '结果', 'solution.json');
+    writeJson(output, { value: 1 });
+    writeJson(path.join(workDir, '求解', 'task-provenance.json'), {
+      schemaVersion: 'modeling-v3.task-provenance.2',
+      taskId: 'task-resume',
+      attemptId: 'task-resume',
+      mode: 'resume',
+      startedAt: '2026-12-28T14:26:15.000Z',
+    });
+    writeJson(path.join(path.dirname(output), 'run-manifest.json'), {
+      schemaVersion: 'modeling-v3.run-manifest.1',
+      taskId: 'task-resume',
+      question: '问题一',
+      solver: { exitCode: 0 },
+      startedAt: '2026-12-28T14:26:14.000Z',
+      finishedAt: '2026-12-28T14:26:14.100Z',
+      outputs: [{ path: path.relative(workDir, output).replace(/\\/g, '/'), question: '问题一' }],
+    });
+
+    assert.equal(assessQuestionFirstPass(workDir).complete, true);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
 test('custom problem IDs map to the actual numbered solve directories', () => {
   const workDir = makeWorkspace(['q1', 'q2']);
   try {

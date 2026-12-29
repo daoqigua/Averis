@@ -1,15 +1,17 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "522ee7ce29586b10",
+  "version": "63894626f5272136",
   "files": {
     "common/主引导.md": {
-      "size": 7463,
-      "hash": "165b39e10a5b5e4b34147a960a9b4aaeeab1d43c412c4670804f31308d92d2c0",
+      "size": 8718,
+      "hash": "19732aa379902e70f3d6bbcc0adb7933d4b9dbde4acfdc90d5086c1cd82d8748",
       "previousHashes": [
+        "165b39e10a5b5e4b34147a960a9b4aaeeab1d43c412c4670804f31308d92d2c0",
         "229e1c2bc7b2b4ab19e6701b4a58e0c16c44ff08afc5e8ed0504cf74d7232983",
         "4f37bc2628051d53bef07577c63fc5d5ecf4a452a441d65d3b07b0d7109d0306",
         "54e2243a00e8215ed8ae45bd3c3955f7cc8dea53de4b199dbc75554342e4b523",
         "a726f9a5c4c406410b2a1ce53880b3c7ecb00a4c15f5fa389d5e172c609e5f97",
+        "b9343fbd8e0e6d2773ebe287b8ce3c1265a8c63f1ab9ddfa7462d6b7390b112f",
         "c01f2880db4f269ede1b6e8b4c6c0282291771c9b424bfe54812ff7c8a3dc861",
         "d452b6d982a788e72a5bddbee4645d0bbb854f955acd6039e2b7b49bf275c4e2"
       ]
@@ -56,9 +58,10 @@
       "hash": "91c67d833f71b248c5c0f9f117dc82f96ba6daf2b391b6a4bf8192ac0ec47c77"
     },
     "external/01-solving/数学建模AI协作规范.md": {
-      "size": 8829,
-      "hash": "0d0becde95e5b92faaa1c1573a7fb19e13da0d9679722e605bf854f101e4ca2e",
+      "size": 9073,
+      "hash": "fb722021f3aef0f85a520fe3e96861f0885a904b25343737cdefa60d8577dfc1",
       "previousHashes": [
+        "0d0becde95e5b92faaa1c1573a7fb19e13da0d9679722e605bf854f101e4ca2e",
         "abb1282f5383d0038354d53e9aaa5c509f0e71ee7018f9708b3d6ead204e9258"
       ]
     },
@@ -71,11 +74,13 @@
       "hash": "571d12563e485ab32b7d42aab47aa051afb5966fa6dd210bbd7f5f57c20a316f"
     },
     "paper/rules.md": {
-      "size": 10474,
-      "hash": "e434dd150ffb18a39c994dcc8a141c60c49b65df4b031fc1b08ba914d77f5d7d",
+      "size": 11186,
+      "hash": "22a7425d52fbe7fafac61b4ecfcb7b39c1609c22dcfe76b7f7ab1af6966ab8cc",
       "previousHashes": [
         "0fe45e3025a6b51635a60eb0aa7009b826407dca5ccef8f27fad262842b51095",
         "3fe5d2c3ceaab4cbac5fcd17fc6b6c22691fb9ac40947d46acc25cd6d8457386",
+        "7ed733b141477fdd7d715f36c2db5087513f8bf223f173a37d53f9898c6c18bb",
+        "e434dd150ffb18a39c994dcc8a141c60c49b65df4b031fc1b08ba914d77f5d7d",
         "ebd83d85aa70fc078b3fe0f0b947ec3f7efdd463514c4f6fbe98e6f5ff52b0b1"
       ]
     },
@@ -331,9 +336,10 @@
       ]
     },
     "paper/system/sections/00.摘要/摘要(默认)/摘要.tex": {
-      "size": 6992,
-      "hash": "559175fe744c8213c62eabffba539c86741a2e94c9e78c3fbde3e301045f756a",
+      "size": 7165,
+      "hash": "e68f1101d5970e2efc582999bda6d38f0c54bea4028cd70adeaac9bba5f1b2c5",
       "previousHashes": [
+        "559175fe744c8213c62eabffba539c86741a2e94c9e78c3fbde3e301045f756a",
         "abdfa3384075cef6d2c6dbd044adcef0c341c6bc92f8752308527321bc479963"
       ]
     },
@@ -390,12 +396,13 @@
       ]
     },
     "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/subs/问题#（默认）/subs/结果分析（默认）/结果分析.tex": {
-      "size": 4395,
-      "hash": "eda20f1e10bff0f04911274b85971893e91101694356dd7a9cf39091f4d88c5a",
+      "size": 4584,
+      "hash": "4892c8feeecce2f8e4b509601537e05ee0f3df8ba6c5a3003adf9028e3fb9c4a",
       "previousHashes": [
         "3ee132ff7a9bed944a7df9a5e54af5da7ff8c4cc539cb9dc133dc30449cdd35c",
         "924cd9ff986cae18123d2ecc5962ab479df823d73d3493caa8f08defc166161d",
-        "bf2a7f00208bb745cabd6c00419aa7c9c752ea6577598e4ab9ff45097f4b9af0"
+        "bf2a7f00208bb745cabd6c00419aa7c9c752ea6577598e4ab9ff45097f4b9af0",
+        "eda20f1e10bff0f04911274b85971893e91101694356dd7a9cf39091f4d88c5a"
       ]
     },
     "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/subs/问题#（默认）/问题一.tex": {
@@ -406,10 +413,11 @@
       ]
     },
     "paper/system/sections/05.模型建立与求解/模型建立求解（默认）/模型建立求解.tex": {
-      "size": 2031,
-      "hash": "c9abb55faa90f4f407529b6e6601bf9361d32ded01f3581e696fb05404b219f0",
+      "size": 2059,
+      "hash": "51641ef57f4f25c2275b4ba033eb8adf8811a6f216047f8fb3a4f23236548042",
       "previousHashes": [
-        "a09bb34778c8572cbacbdc7374be93f5a910d222a8bc09df6ef656e6a67416b6"
+        "a09bb34778c8572cbacbdc7374be93f5a910d222a8bc09df6ef656e6a67416b6",
+        "c9abb55faa90f4f407529b6e6601bf9361d32ded01f3581e696fb05404b219f0"
       ]
     },
     "paper/system/sections/06.模型检验/模型检验（默认）/模型检验.tex": {
@@ -445,9 +453,10 @@
       "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     "solve/parse内置/0-执行自检.md": {
-      "size": 5329,
-      "hash": "1fad130efa8ead7fe897d1b3851918b1f930feabb0a2e29cfccd16da5e544d7f",
+      "size": 5358,
+      "hash": "5ec8d36f9a0f19b37669c65e9803b4e201c8fa5124f8489c882925f6dbe3360c",
       "previousHashes": [
+        "1fad130efa8ead7fe897d1b3851918b1f930feabb0a2e29cfccd16da5e544d7f",
         "551c87a0462245a31f79a44d10f058ee11b89fe4b9b096890cc9e6004e60e5e3",
         "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e",
         "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca",
@@ -494,10 +503,11 @@
       ]
     },
     "solve/parse内置/求解规范.md": {
-      "size": 1598,
-      "hash": "84570049451210f9f97705e64c38ce574a2327f2c797bf81ea732d56943cc280",
+      "size": 1688,
+      "hash": "8fb47e9e14e267e9b172a65a52d855387ce07a9f9d1d8e156d220d4f989cd7b5",
       "previousHashes": [
         "2bc4069eff0634cb2878eff235f9f1d848ac676f5f23a2f7d7ee0a94720ad713",
+        "84570049451210f9f97705e64c38ce574a2327f2c797bf81ea732d56943cc280",
         "8d7202952bf73d17744b4b3e2a05dffe8a161ef31063110208c9e2041fc4648c",
         "a36ace6547c0cc80d47ce84a9fe1ad43d5abace8e51cb9e883c53294401d20d4",
         "d4b51ef54cb114c0c8beaca9f87bde5daf5f36da7d468126fcc2fe36a460c4f6"
@@ -511,9 +521,10 @@
       ]
     },
     "solve/parse绘图专精/0-执行自检.md": {
-      "size": 5329,
-      "hash": "1fad130efa8ead7fe897d1b3851918b1f930feabb0a2e29cfccd16da5e544d7f",
+      "size": 5358,
+      "hash": "d7a09c5b1db46269eaf38d7c14864c4b154c2e228ba356fdec6090d5b14fb9a3",
       "previousHashes": [
+        "1fad130efa8ead7fe897d1b3851918b1f930feabb0a2e29cfccd16da5e544d7f",
         "551c87a0462245a31f79a44d10f058ee11b89fe4b9b096890cc9e6004e60e5e3",
         "647661bba3633a2ffe2234db1e083be9489237bb43e45e1f182227158f1cb89e",
         "be807fec43437e3baac08c05e74ca44c40e3732d861d4c0e0a72905b5d4089ca",
@@ -553,10 +564,11 @@
       ]
     },
     "solve/parse绘图专精/求解规范.md": {
-      "size": 1049,
-      "hash": "7d4257b1a893683e7335095b27bc094f357e8c66ed4fcff9d7de00a4a49b8e4a",
+      "size": 1176,
+      "hash": "c3165a3b23e74d3dd3e945decb91ddc2787e7e36bdab145cb4fba55202a935db",
       "previousHashes": [
         "4e590c9741361b595ce921a942031f394d75c4e03129834a62e399122fac6577",
+        "7d4257b1a893683e7335095b27bc094f357e8c66ed4fcff9d7de00a4a49b8e4a",
         "b10f90fed6991f615aa5235d6b0263252f5cd298d9af6dc05d398f22b43ccfb9"
       ]
     },
@@ -1306,12 +1318,12 @@
       "hash": "9fa5f7e20794a415cf511dfdd744681542d55a15fe3d9eb7e05e3ef33b96204a"
     },
     "assets/modeling/paper_artifacts.py": {
-      "size": 5402,
-      "hash": "110052f410d298cbee3816e10b93107a378540bcb7189ed6969a796fe2210295"
+      "size": 5560,
+      "hash": "ae37340606a419f2bc8ed397a35eea67931cf7fcde4739908d4aac033dda6e98"
     },
     "assets/modeling/modeling_checks.py": {
-      "size": 13297,
-      "hash": "442cf0edf3baebf5413c513f4910fc7c765d5360aa56e7424159f527fbeec2cb"
+      "size": 17389,
+      "hash": "4b96d1dad01f79607306be41a4e47d8f9258a27ee83925f29db9f2574cbf9212"
     },
     "assets/modeling/evidence_cases.py": {
       "size": 6120,
@@ -1322,12 +1334,12 @@
       "hash": "7e0f0143b4b77e0ec7d75575eebb98a4f4ff5de76e37eda842351cca2ed7f774"
     },
     "assets/modeling/validate_results.py": {
-      "size": 11947,
-      "hash": "2b7970cbbb4b4c99c474c10f4736c4f9d4e40dc4caebd9e8e295bea5ca446f97"
+      "size": 13096,
+      "hash": "e286c02b4d1c939a58244290ed52a3083f03e5ce0b7f8058a9fefc8b19967423"
     },
     "assets/modeling/paper_consistency.py": {
-      "size": 7792,
-      "hash": "665242db8f69db6cceba8c20231cce7f107515bf4cd793c100f4dc7fb56ebcb1"
+      "size": 22600,
+      "hash": "53008d64046923386e245111acfbca09965f389e1f893719f6d2ac892a7fba58"
     },
     "assets/modeling/domain_packs/__init__.py": {
       "size": 95,

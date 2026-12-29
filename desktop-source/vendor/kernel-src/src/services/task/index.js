@@ -137,6 +137,7 @@ function collectRuleMarkdown(dir) {
 }
 
 function abort() {
+  if (!isRunning && !abortController) return { success: true };
   abortController?.abort();
   isRunning = false;
   stopFileWatcher();
@@ -607,9 +608,9 @@ async function launch(opts = {}) {
       priorWork,
       '',
       '硬性规则（违反即视为本轮失败）：',
-      '- 不要重新读题、不要重写求解计划、不要重跑已完成的问题。',
+      '- 不要重新读题、不要重写求解计划、仅重跑定位到错误或受上游错误影响的问题。',
       '- 先检查 求解/求解计划.md 的逐问首轮状态。若仍有问题为 PENDING 或没有首轮记录，先按题号对每个未尝试问题各执行一次首轮求解并记录结果，不在此期间修复已完成问题。',
-      '- 只有全部问题都有首轮状态后才进入修复轮；按失败清单逐题修复，改后复跑受影响验证并更新状态。无法闭合的缺口保留 UNKNOWN/REVIEW_REQUIRED。',
+      '- 只有全部问题都有首轮状态后才按失败清单集中修复。合理修复尝试后仍无法闭合的科学验证项保留 UNKNOWN/REVIEW_REQUIRED 和具体原因，但继续交付完整论文初稿和 PDF。',
       '- 缺口报告在 求解/general-capability-report.json、求解/quality-report.json、求解/validation-summary.json。',
       '- 若某缺口无法在本地证据内闭合，保留 REVIEW_REQUIRED 并说明缺什么，不要伪造 PASS。',
       '',

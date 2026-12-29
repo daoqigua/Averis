@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readModelPlan } = require('./model-plan');
+const { assessModelDimensions } = require('./model-dimensions');
+const { paperPolicy, paperIssues, modelIssues } = require('./delivery-review');
 const { inspectEngineUsage } = require('./engine-usage');
 const {
   assessEvaluationDomains,
@@ -14,12 +16,15 @@ const { assessBenchmarkReconciliation } = require('./benchmark-reconciliation');
 const { assessMetricContract } = require('./metric-definitions');
 const { assessInterpretations } = require('./interpretation-audit');
 const { resolveWorkbookTemplate, findDeliverablePath } = require('./workbook-contract');
-const { assessQuestionFirstPass, expectedQuestionEntries, solverExitCode } = require('./question-progress');
+const { assessQuestionFirstPass, expectedQuestionEntries, runManifestTimingIssue, solverExitCode } = require('./question-progress');
 
 const SCHEMA_VERSION = 'modeling-v3.general-capability.1';
 const CAPABILITY_STATUSES = new Set(['PASS', 'FAIL', 'UNKNOWN', 'REVIEW_REQUIRED', 'NOT_APPLICABLE']);
 const REPAIRABLE_CAPABILITY_IDS = new Set([
   'problem_contract',
+  'model_dimensions',
+  'model_diagnostics',
+  'paper_delivery',
   'method_contract',
   'deliverable_contract',
   'semantic_contract',
@@ -697,6 +702,8 @@ function assessRunManifest(workDir, questionDir) {
   } else if (exitCode !== 0) {
     problems.push({ status: 'FAIL', reason: 'RUN_MANIFEST_EXIT_CODE_NONZERO' });
   }
+  const timingIssue = runManifestTimingIssue(manifest);
+  if (timingIssue) problems.push({ status: 'REVIEW_REQUIRED', reason: timingIssue });
   const parametersSha256 = text(manifest.parametersSha256 || manifest.parameterHash).toLowerCase();
   if (!parametersSha256) {
     problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_PARAMETER_HASH_MISSING' });
@@ -881,6 +888,13 @@ function assessValidationIntegrity(workDir) {
     const cases = Array.isArray(audit?.cases)
       ? audit.cases
       : (Array.isArray(report?.results) ? report.results : []);
+    const caseIssues = (Array.isArray(report?.results) ? report.results : [])
+      .filter(entry => entry?.status !== 'PASS' || !entry.checks?.length)
+      .map(entry => ({
+        id: entry?.id || entry?.caseId || '(缺少 id)',
+        errors: entry?.errors?.length ? entry.errors : [entry?.status || 'NOT_EXECUTED'],
+        executed: Boolean(entry?.checks?.length),
+      }));
     const caseState = entry => entry?.caseStatus || entry?.status || 'UNKNOWN';
     const failed = cases.filter(entry => caseState(entry) === 'FAIL');
     const unknown = cases.filter(entry => caseState(entry) === 'UNKNOWN');
@@ -909,6 +923,12 @@ function assessValidationIntegrity(workDir) {
     if (failed.length) {
       status = 'FAIL';
       reason = 'MATHEMATICAL_VALIDATION_FAILED';
+    } else if (report?.caseExecutionStatus === 'FAIL') {
+      status = 'FAIL';
+      reason = 'VALIDATION_EXECUTION_FAILED';
+    } else if (caseIssues.some(entry => !entry.executed)) {
+      status = 'UNKNOWN';
+      reason = 'VALIDATION_CASE_NOT_EXECUTED';
     } else if (!cases.length) {
       status = 'UNKNOWN';
       reason = Number(report?.declaredCaseCount || 0) > 0
@@ -946,7 +966,8 @@ function assessValidationIntegrity(workDir) {
       status,
       reason,
       mathCaseCount: cases.length,
-      structuralCaseCount: Math.max(0, Number(report?.declaredCaseCount || 0) - cases.length),
+      caseIssues,
+      structuralCaseCount: report?.structuralCaseCount ?? Math.max(0, Number(report?.declaredCaseCount || 0) - cases.length),
       independentCaseCount: independent.length,
       independentPassedCaseCount: independentPassed.length,
       failedCaseCount: failed.length,
@@ -959,6 +980,9 @@ function assessValidationIntegrity(workDir) {
           status: text(declaredIndependentValidation.status) || 'UNKNOWN',
           method: text(declaredIndependentValidation.method) || null,
           missing: text(declaredIndependentValidation.missing) || null,
+          source: text(declaredIndependentValidation.source) || null,
+          sourceType: text(declaredIndependentValidation.sourceType) || null,
+          acquisitionStatus: text(declaredIndependentValidation.acquisitionStatus) || null,
         }
         : null,
       highestLevel: auditedLevel,
@@ -983,6 +1007,22 @@ function numericBindingCount(input) {
     if (Array.isArray(input?.[key])) count += input[key].length;
   }
   return count;
+}
+
+function onlyReferenceIdentityPending(report, quality, bindings) {
+  const layout = report.layout;
+  if (!layout?.references || layout.uncitedReferences?.length !== 0) return false;
+  if (!['PASS', 'NOT_APPLICABLE'].includes(quality?.claimAudit?.status)) return false;
+  const findings = quality.findings || [];
+  if (findings.some(item => item.reason !== 'REFERENCE_NOT_INDEPENDENTLY_VERIFIED')) return false;
+  if (quality.status === 'REVIEW_REQUIRED' && !findings.length) return false;
+
+  const results = report.results || [];
+  const verified = results.filter(item => /^(value|binding|parameter):/.test(item.id)
+    && item.status === 'PASS' && item.checks?.length);
+  if (verified.length !== bindings) return false;
+  const open = results.filter(item => item.status !== 'PASS');
+  return open.length > 0 && open.every(item => item.status === 'REVIEW_REQUIRED' && item.id.startsWith('reference:'));
 }
 
 function assessPaperTraceability(workDir) {
@@ -1038,6 +1078,11 @@ function assessPaperTraceability(workDir) {
   } else if (executed < 1 || verified < 1) {
     status = 'UNKNOWN';
     reason = 'PAPER_CHECKS_NOT_EXECUTED';
+  } else if (report.status === 'REVIEW_REQUIRED'
+      && ['PASS', 'NOT_APPLICABLE', 'REVIEW_REQUIRED'].includes(qualityStatus)
+      && onlyReferenceIdentityPending(report, paperQuality, bindings)) {
+    status = 'REVIEW_REQUIRED';
+    reason = 'REFERENCE_NOT_INDEPENDENTLY_VERIFIED';
   } else if (report.status !== 'PASS' || !['PASS', 'NOT_APPLICABLE'].includes(qualityStatus)) {
     status = 'REVIEW_REQUIRED';
     reason = 'PAPER_TRACE_OR_QUALITY_REQUIRES_REVIEW';
@@ -1053,6 +1098,10 @@ function assessPaperTraceability(workDir) {
       verifiedCaseCount: verified,
       consistencyStatus: report.status || 'UNKNOWN',
       paperQualityStatus: qualityStatus,
+      findings: paperQuality?.findings?.map(item => item.reason) || [],
+      failedChecks: (report.results || []).filter(item => ['FAIL', 'UNKNOWN'].includes(item.status)
+        || (item.status === 'REVIEW_REQUIRED' && /^(figure|pdf|table):/.test(item.id)))
+        .map(item => [item.id, ...(item.errors || [])].join(' ')),
     },
   );
 }
@@ -1252,6 +1301,10 @@ function completionEligibility(capabilities, workDir = '') {
       if (groups.local.length) addGap(repairableGaps, item, 'LOCAL_REWORK', { questions: groups.local });
       continue;
     }
+    if (item.id === 'paper_traceability' && item.reason === 'REFERENCE_NOT_INDEPENDENTLY_VERIFIED') {
+      addGap(humanReviewGaps, item, 'HUMAN_REVIEW');
+      continue;
+    }
     if (REPAIRABLE_CAPABILITY_IDS.has(item.id)) addGap(repairableGaps, item, 'LOCAL_REWORK');
     else addGap(humanReviewGaps, item, 'HUMAN_REVIEW');
   }
@@ -1289,6 +1342,25 @@ function assessGeneralCapabilities(workDir, options = {}) {
     assessPaperTraceability(workDir),
     assessUsageDisclosure(workDir),
   ];
+  const dimensions = options.modelingCore?.dimensions || assessModelDimensions(workDir, readModelPlan(workDir));
+  if (dimensions?.status === 'FAIL') {
+    capabilities.unshift(capability('model_dimensions', 'Model dimensions', 'FAIL',
+      'MODEL_DIMENSION_MISMATCH', { problems: dimensions.problems }));
+  }
+  if (enforced && options.reviewDelivery) {
+    const questions = (options.firstPass || assessQuestionFirstPass(workDir)).questions;
+    const modelFailures = [];
+    const diagnosticIssues = modelIssues(workDir, questions, modelFailures);
+    const policy = paperPolicy(workDir, options.problemSpec);
+    const issues = paperIssues(policy, options.paperLayout, questions);
+    if (diagnosticIssues.length) {
+      capabilities.push(capability('model_diagnostics', 'Model plausibility', modelFailures.length ? 'FAIL' : 'REVIEW_REQUIRED',
+        modelFailures.length ? 'MODEL_CONTRADICTION' : 'MODEL_RESULTS_REQUIRE_CROSSCHECK', { issues: diagnosticIssues }));
+    }
+    capabilities.push(capability('paper_delivery', 'Compiled competition draft',
+      issues.length ? 'FAIL' : 'PASS', issues.length ? 'PAPER_DELIVERY_INCOMPLETE' : 'PAPER_LAYOUT_CHECKED',
+      { policy, layout: options.paperLayout, issues }));
+  }
   const status = aggregateStatus(capabilities.map(item => item.status));
   const findings = capabilities
     .filter(item => !['PASS', 'NOT_APPLICABLE'].includes(item.status))

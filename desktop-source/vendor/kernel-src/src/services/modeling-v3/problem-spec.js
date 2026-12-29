@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { listModelFamilies } = require('./model-families');
 const { resolveDomainPack } = require('./domain-packs');
+const { competitionFromTitle } = require('./delivery-review');
 
 const GENERATED = new Set(['题目内容.txt', '数据摘要.txt', 'problem-spec.json', '_pre_read_pdf.py', '_pre_read_docx.py', '_pre_read_excel.py']);
 const TOPIC_EXT = new Set(['.pdf', '.docx', '.txt', '.md', '.png', '.jpg', '.jpeg', '.tif', '.tiff']);
@@ -183,7 +184,7 @@ function buildProblemSpec(workDir, options = {}) {
     task: {
       taskId: options.taskId || manifest.taskId || null,
       mode: options.taskType || 'solve',
-      competition: manifest.competition || options.competition || null,
+      competition: manifest.competition || options.competition || competitionFromTitle(topicSummary),
       year: manifest.year == null ? null : manifest.year,
       problemCode: manifest.problemCode || manifest.problem || options.problemCode || null,
       language: manifest.language || options.language || 'zh',

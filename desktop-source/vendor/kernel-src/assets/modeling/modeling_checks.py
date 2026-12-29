@@ -25,42 +25,103 @@ def source_path(root, rel):
     p=(Path(root)/rel).resolve();p.relative_to(Path(root).resolve());return p
 
 def resolve_source(root, item):
+    value, _ = resolve_observation(root, item)
+    return value
+
+
+def resolve_observation(root, item):
+    """Return the value and the resolved location, including row aliases."""
     p=source_path(root,item['source'])
     if item.get('sha256') and hashlib.sha256(p.read_bytes()).hexdigest()!=item['sha256']: raise ValueError('source_hash_mismatch')
-    if p.suffix=='.json':
-        obj=json.loads(p.read_text(encoding='utf-8-sig'))
-        for key in item['pointer'].split('.'):
-            obj=(obj[int(key)] if key.isdigit() else next(x for x in obj if isinstance(x,dict) and x.get('id')==key)) if isinstance(obj,list) else obj[key]
-        return obj
-    if p.suffix=='.csv':
+    if p.suffix.lower() == '.json':
+        obj = json.loads(p.read_text(encoding='utf-8-sig'))
+        pointer = item['pointer']
+        slash = pointer.startswith('/')
+        keys = pointer[1:].split('/') if slash else pointer.split('.')
+        location = [p]
+        for key in keys:
+            if slash:
+                if re.search(r'~(?![01])', key):
+                    raise ValueError('invalid_json_pointer_escape')
+                key = key.replace('~1', '/').replace('~0', '~')
+            if isinstance(obj, list):
+                if key.isdecimal():
+                    key = int(key)
+                elif not slash:
+                    indices = [i for i, row in enumerate(obj) if isinstance(row, dict) and row.get('id') == key]
+                    if len(indices) != 1:
+                        raise ValueError('JSON locator must select exactly one id')
+                    key = indices[0]
+                else:
+                    raise ValueError('invalid_json_array_index')
+            elif not isinstance(obj, dict):
+                raise ValueError('invalid_json_locator')
+            location.append(key)
+            obj = obj[key]
+        return obj, tuple(location)
+    if p.suffix.lower() == '.csv':
         import csv
-        with p.open(encoding='utf-8-sig',newline='') as f:rows=list(csv.DictReader(f))
-        selected=[r for r in rows if all(str(r[k])==str(v) or _numeric_match(r[k],v) for k,v in item.get('filter',{}).items())]
-        if len(selected)!=1:raise ValueError('CSV locator must select exactly one row')
-        return float(selected[0][item['column']])
-    if p.suffix=='.xlsx':
+        with p.open(encoding='utf-8-sig', newline='') as f:
+            reader = csv.DictReader(f)
+            columns = reader.fieldnames or []
+            if len(set(columns)) != len(columns):
+                raise ValueError('duplicate_csv_column')
+            rows = list(reader)
+        if 'pointer' in item:
+            match = re.fullmatch(r'([0-9]+)\.(.+)', item['pointer'])
+            if not match or 'filter' in item or 'column' in item:
+                raise ValueError('CSV pointer must be zero-based row.column without filter or column')
+            index, column = int(match[1]), match[2]
+        else:
+            selected = [i for i, row in enumerate(rows)
+                        if all(str(row[k]) == str(v) or _numeric_match(row[k], v)
+                               for k, v in item.get('filter', {}).items())]
+            if len(selected) != 1:
+                raise ValueError('CSV locator must select exactly one row')
+            index, column = selected[0], item['column']
+        return float(rows[index][column]), (p, index, column)
+    if p.suffix.lower() == '.xlsx':
         from openpyxl import load_workbook
-        wb=load_workbook(p,read_only=True,data_only=True)
+        from openpyxl.utils.cell import coordinate_to_tuple
+        wb = load_workbook(p, read_only=True, data_only=True)
         try:
-            ws=wb[item['sheet']]
-            if 'cell' in item:return ws[item['cell']].value
-            from paper_artifacts import logical_range
-            info=logical_range(ws,item.get('headerRows',1))
-            if item.get('row')=='last':return ws.cell(info['lastRow'],item['column']).value
-            return [info['dataRows'],info['columns']]
-        finally: wb.close()
+            ws = wb[item['sheet']]
+            if 'cell' in item:
+                row, column = coordinate_to_tuple(item['cell'].replace('$', '').upper())
+            else:
+                from paper_artifacts import logical_range
+                info = logical_range(ws, item.get('headerRows', 1))
+                if item.get('row') != 'last':
+                    return [info['dataRows'], info['columns']], (p, ws.title, 'shape')
+                row, column = info['lastRow'], item['column']
+            return ws.cell(row, column).value, (p, ws.title, row, column)
+        finally:
+            wb.close()
     raise ValueError('unsupported_source_locator')
 
 def _numeric_match(a,b):
     try:return math.isclose(float(a),float(b),rel_tol=0,abs_tol=1e-12)
     except (ValueError,TypeError):return False
 
+def threshold_relation(relation):
+    if not relation:
+        raise ValueError('MISSING_THRESHOLD_RELATION: specify lt, le, gt, ge or eq')
+    aliases = {
+        'less_than': 'lt', 'less': 'lt', 'below': 'lt', 'at_most': 'le', 'not_greater_than': 'le',
+        'greater_than': 'gt', 'greater': 'gt', 'above': 'gt', 'at_least': 'ge', 'not_less_than': 'ge',
+        'equal': 'eq', 'equals': 'eq',
+    }
+    key = str(relation).strip().lower()
+    key = aliases.get(key, key)
+    if key not in ('lt', 'le', 'gt', 'ge', 'eq'):
+        raise ValueError('unsupported_threshold_relation')
+    return key
+
+
 def strict_threshold(value, threshold, error_bound=0, precision='raw', relation='lt'):
     if precision!='raw': return 'UNKNOWN'
     if isinstance(value,(str,bool)) or not all(math.isfinite(float(v)) for v in (value,threshold,error_bound)) or error_bound<0: raise ValueError('invalid_threshold_input')
-    aliases={'less_than':'lt','less':'lt','below':'lt','at_most':'le','not_greater_than':'le','greater_than':'gt','greater':'gt','above':'gt','at_least':'ge','not_less_than':'ge','equal':'eq','equals':'eq'}
-    relation=aliases.get(str(relation).strip().lower(),str(relation).strip().lower())
-    if relation not in ('lt','le','gt','ge','eq'): raise ValueError('unsupported_threshold_relation')
+    relation = threshold_relation(relation)
     if relation == 'gt':
         if value + error_bound <= threshold:return 'FAIL'
         if value - error_bound > threshold:return 'PASS'
@@ -109,8 +170,17 @@ def dispatch(c,payload):
         from domain_packs.legacy_drying import dispatch as legacy_dispatch
         return legacy_dispatch(c,payload)
     if kind=='strict_threshold':
-        v=resolve_source(payload['workspace'],c) if 'source' in c else c.get('value')
-        status=strict_threshold(v,c['threshold'],c.get('errorBound',0),c.get('precision','raw'),c.get('relation','lt'));checks=['strict_threshold'];details={'rawValue':v,'threshold':c['threshold'],'relation':c.get('relation','lt'),'margin':c['threshold']-v,'errorBound':c.get('errorBound',0)}
+        relation = threshold_relation(c.get('relation'))
+        value = resolve_source(payload['workspace'], c) if 'source' in c else c.get('value')
+        threshold = c['threshold']
+        bound = c.get('errorBound', 0)
+        status = strict_threshold(value, threshold, bound, c.get('precision', 'raw'), relation)
+        margin = value - threshold if relation in ('gt', 'ge') else threshold - value
+        if relation == 'eq':
+            margin = bound - abs(value - threshold)
+        checks = ['strict_threshold']
+        details = {'rawValue': value, 'threshold': threshold, 'relation': relation,
+                   'margin': margin, 'errorBound': bound}
     elif kind=='file_exists':
         rel=c.get('path') or c.get('source')
         try:
@@ -193,8 +263,36 @@ def dispatch(c,payload):
         elif prop=='nonincreasing':ok=bool(np.all(np.diff(values,axis=0)<=c.get('absoluteTolerance',0)))
         else:raise ValueError('unsupported_property')
         status='PASS' if ok else 'FAIL';details={'source':c['source'],'property':prop,'scope':'property_only'}
-    elif kind=='source_comparison':
-        a=resolve_source(payload['workspace'],c['actual']);b=resolve_source(payload['workspace'],c['reference']);tol=c.get('absoluteTolerance',0)
-        status='PASS' if math.isclose(float(a),float(b),rel_tol=0,abs_tol=tol) else 'FAIL';checks=['independent_source_comparison'];details={'actual':a,'reference':b}
+    elif kind == 'decision_examples':
+        rows = resolve_source(payload['workspace'], c)
+        if not isinstance(rows, list) or not rows:
+            raise ValueError('decision_examples_empty')
+        if any(not isinstance(r, dict) or not isinstance(r.get('actual'), bool)
+               or not isinstance(r.get('expected'), bool) for r in rows):
+            raise ValueError('decision_examples_require_boolean_actual_expected')
+        mismatches = [i for i, row in enumerate(rows) if row['actual'] != row['expected']]
+        details = {'count': len(rows), 'mismatches': mismatches[:20]}
+        if mismatches:
+            status = 'FAIL'
+            errors = ['decision_counterexample:' + ','.join(map(str, mismatches[:20]))]
+            checks = ['decision_examples']
+        elif len({r['expected'] for r in rows}) < 2:
+            errors = ['decision_examples_require_both_outcomes']
+        else:
+            status = 'PASS'
+            checks = ['decision_examples']
+    elif kind == 'source_comparison':
+        root = payload['workspace']
+        actual, reference = c['actual'], c['reference']
+        a, actual_location = resolve_observation(root, actual)
+        b, reference_location = resolve_observation(root, reference)
+        if actual_location == reference_location:
+            raise ValueError('identical_source_locator')
+        tol = float(c.get('absoluteTolerance', 0))
+        if not all(math.isfinite(float(v)) for v in (a, b, tol)) or tol < 0:
+            raise ValueError('invalid_comparison_input')
+        status = 'PASS' if math.isclose(float(a), float(b), rel_tol=0, abs_tol=tol) else 'FAIL'
+        checks = ['source_comparison']
+        details = {'actual': a, 'reference': b}
     else:errors=['unsupported_type']
     return dict(id=case_id(c),type=kind,status=status,checks=checks,errors=errors,details=details)

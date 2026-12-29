@@ -31,12 +31,14 @@ function readFeatures(model) {
   const evaluation = structure.evaluation || {};
   const prediction = structure.prediction || {};
   const statistics = structure.statistics || {};
-  const simulation = structure.simulation || {};
+  const objective = quantities.objective;
+  const stateVariables = positiveCount(quantities.stateVariableCount || list(quantities.stateVariables).length);
   return {
     decisionVariables: positiveCount(quantities.decisionVariableCount || list(quantities.decisionVariables).length),
-    objective: hasText(quantities.objective) || (quantities.objective && typeof quantities.objective === 'object'),
+    objective: hasText(objective) || Boolean(objective && typeof objective === 'object'
+      && !Array.isArray(objective) && Object.values(objective).some(hasText)),
     constraints: positiveCount(quantities.constraintCount || list(quantities.constraints).length),
-    stateVariables: positiveCount(quantities.stateVariableCount || list(quantities.stateVariables).length),
+    stateVariables,
     evaluationObjects: positiveCount(list(evaluation.objects).length || evaluation.objectCount),
     evaluationIndicators: positiveCount(list(evaluation.indicators).length || evaluation.indicatorCount),
     predictionTarget: hasText(prediction.target) || positiveCount(prediction.targetCount) > 0,
@@ -49,7 +51,7 @@ function readFeatures(model) {
     randomMechanism: relationships.randomness === true,
     dynamicTransition: relationships.dynamic === true
       || hasText(relationships.dynamic)
-      || hasText(relationships.transition)
+      || (relationships.dynamic !== false && stateVariables > 0 && hasText(relationships.transition))
       || positiveCount(relationships.differentialEquationCount) > 0,
     transition: relationships.transition,
     differentialEquations: positiveCount(relationships.differentialEquationCount),
@@ -118,7 +120,12 @@ function scoreCandidates(features) {
       },
     });
   }
-  if (features.stateVariables > 0 && (features.dynamicTransition || features.differentialEquations > 0 || features.randomMechanism)) {
+  const stateModel = features.stateVariables > 0 && (features.dynamicTransition || features.randomMechanism);
+  const staticModel = !features.stateVariables && !features.dynamicTransition && !features.decisionVariables
+    && features.objective && features.sampleSize > 0;
+  const staticNetwork = staticModel && features.network && hasText(features.transition);
+  const sampledScenario = staticModel && features.randomMechanism && Boolean(features.declaredRandomnessSource);
+  if (stateModel || staticNetwork || sampledScenario) {
     candidates.push({
       family: 'simulation',
       score: 0.6
@@ -130,6 +137,8 @@ function scoreCandidates(features) {
         dynamicTransition: features.dynamicTransition,
         differentialEquations: features.differentialEquations,
         randomMechanism: features.randomMechanism,
+        staticNetwork,
+        sampledScenario,
       },
     });
   }

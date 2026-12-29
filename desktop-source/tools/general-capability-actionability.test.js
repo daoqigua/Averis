@@ -150,6 +150,8 @@ test('shared output receipts must associate the output with the declared questio
       parametersSha256: hashFile(inputPath),
       inputs: [{ path: relativeInput, sha256: hashFile(inputPath) }],
       outputs: [{ path: relativeOutput, sha256: hashFile(outputPath) }],
+      startedAt: '2026-12-28T14:26:14.935Z',
+      finishedAt: '2026-12-28T14:26:15.035Z',
     };
     writeJson(manifestPath, manifest);
 
@@ -161,6 +163,42 @@ test('shared output receipts must associate the output with the declared questio
     writeJson(manifestPath, manifest);
     const associated = assessSolverReceipts(workDir);
     assert.equal(associated.status, 'PASS');
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('versioned run receipts with placeholder timing require review', () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-run-manifest-time-'));
+  try {
+    const inputPath = path.join(workDir, '数据', 'input.json');
+    const outputPath = path.join(workDir, '求解', '问题一', '结果', 'result.json');
+    fs.mkdirSync(path.dirname(inputPath), { recursive: true });
+    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    fs.writeFileSync(inputPath, '{"input":1}\n', 'utf8');
+    fs.writeFileSync(outputPath, '{"result":1}\n', 'utf8');
+    const hashFile = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    writeJson(path.join(workDir, '题目', 'problem-spec.json'), {
+      schemaVersion: 'modeling-v3.problem-spec.2',
+      questions: [{ id: '问题一', index: 1 }],
+    });
+    writeJson(path.join(workDir, '求解', '问题一', '结果', 'run-manifest.json'), {
+      schemaVersion: 'modeling-v3.run-manifest.1',
+      taskId: 'fixture-task',
+      question: '问题一',
+      solver: { id: 'fixture', kind: 'python', version: '3.12', command: 'python solve.py', exitCode: 0 },
+      parametersSha256: hashFile(inputPath),
+      inputs: [{ path: path.relative(workDir, inputPath).replace(/\\/g, '/'), sha256: hashFile(inputPath) }],
+      outputs: [{ path: path.relative(workDir, outputPath).replace(/\\/g, '/'), sha256: hashFile(outputPath) }],
+      startedAt: 'see actual per-run timing in run-log.txt',
+      finishedAt: 'see actual per-run timing in run-log.txt',
+    });
+
+    const receipts = assessSolverReceipts(workDir);
+
+    assert.equal(receipts.status, 'REVIEW_REQUIRED');
+    assert.equal(receipts.evidence.questions[0].reason, 'RUN_MANIFEST_TIME_INVALID');
+    assert.ok(receipts.evidence.questions[0].problems.some(item => item.reason === 'RUN_MANIFEST_TIME_INVALID'));
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }

@@ -16,6 +16,7 @@ const {
 const { buildProvenanceEnvelope, writeProvenanceEnvelope } = require('./provenance-envelope');
 const { auditValidationCases } = require('./validation-audit');
 const { assessPaperQuality } = require('./paper-quality');
+const { canHandOffScientificReview } = require('./completion-gate');
 const {
   assessGeneralCapabilities,
   writeGeneralCapabilityReport,
@@ -108,12 +109,6 @@ function processReceipt(run) {
     signal: run.signal || null,
     stderr: String(run.stderr || '').slice(0, 400),
   };
-}
-
-function inferStrictThresholdRelation(entry) {
-  if (!entry || entry.type !== 'strict_threshold' || entry.relation) return;
-  if (/above|greater|higher|exceed/i.test(String(entry.id || ''))) entry.relation = 'gt';
-  else if (/below|less|lower|under/i.test(String(entry.id || ''))) entry.relation = 'lt';
 }
 
 function pythonContext(pythonEnv) {
@@ -289,8 +284,8 @@ async function runQuestionValidation(workDir, questionDir, context) {
     postRunChangedFiles.push(inputPath);
   }
   let auditCases = [];
-  try {
-    const input = JSON.parse(fs.readFileSync(inputPath, 'utf8'));
+  const input = parseJsonText(fs.readFileSync(inputPath, 'utf8'));
+  if (input) {
     const q = path.basename(questionDir);
     const contract = buildWorkbookCase(workDir, q);
     input.workspace = path.resolve(workDir);
@@ -298,22 +293,21 @@ async function runQuestionValidation(workDir, questionDir, context) {
       const problemSpec = JSON.parse(fs.readFileSync(path.join(workDir, '题目', 'problem-spec.json'), 'utf8'));
       if (problemSpec?.modelingCore?.domainPack?.id) input.domainPack = problemSpec.modelingCore.domainPack.id;
     } catch {}
-    if (Array.isArray(input.cases)) input.cases.forEach(inferStrictThresholdRelation);
-    if (Array.isArray(input.artifactChecks)) input.artifactChecks.forEach(inferStrictThresholdRelation);
     const contractSource = contract?.source ? path.resolve(workDir, contract.source) : null;
     if (contract && !contract.invalidReason && contractSource && fs.existsSync(contractSource)) {
-      input.cases = [...(Array.isArray(input.cases) ? input.cases : []), contract];
+      input.cases ??= [];
+      if (Array.isArray(input.cases)) {
+        const previous = input.cases.findIndex(item => item?.type === 'workbook_contract' && caseIdOf(item) === contract.id);
+        if (previous < 0) input.cases.push(contract);
+        else input.cases[previous] = contract;
+      }
     }
-    input.cases = [...new Map((input.cases || []).map(c => [caseIdOf(c) || JSON.stringify(c), c])).values()];
     fs.writeFileSync(inputPath, JSON.stringify(input, null, 2) + '\n', 'utf8');
     postRunChangedFiles.push(inputPath);
-    const artifactCases = (input.artifactChecks || []).map(item => (
-      item && typeof item === 'object' && !item.type && (item.checkId || item.path)
-        ? { ...item, id: item.checkId || item.path, type: 'file_exists' }
-        : item
-    ));
-    auditCases = [...(input.cases || []), ...artifactCases].filter(Boolean);
-  } catch {}
+    const cases = Array.isArray(input.cases) ? input.cases : [];
+    const artifacts = Array.isArray(input.artifactChecks) ? input.artifactChecks : [];
+    auditCases = [...cases, ...artifacts].filter(Boolean);
+  }
   const script = ensureToolScript(workDir, 'validate_results.py');
   fs.rmSync(reportPath, { force: true });
   const run = await runPython(context.pythonExe, script, ['--input', inputPath, '--output', reportPath], context.env);
@@ -323,37 +317,21 @@ async function runQuestionValidation(workDir, questionDir, context) {
   } catch (error) {
     report = unknownReport(String(error.message || error));
   }
-  const resultById = new Map();
-  for (const item of report.results || []) {
-    for (const key of [item?.id, item?.caseId]) {
-      const normalized = typeof key === 'string' ? key.trim() : '';
-      if (normalized && !resultById.has(normalized)) resultById.set(normalized, item);
-    }
-  }
-  const auditedCases = auditCases.map(item => {
-    const result = resultById.get(caseIdOf(item));
-    return {
-      ...item,
+  const declarations = new Map(auditCases.map(item => [caseIdOf(item), item]));
+  const auditedCases = (report.results || [])
+    .filter(result => result.type && !['file_exists', 'workbook_structure', 'workbook_contract'].includes(result.type)
+      && !result.errors?.includes('unsupported_type'))
+    .map(result => ({
+      ...declarations.get(caseIdOf(result)),
+      ...result,
       question: questionName,
       taskId,
       validationInput: inputPath,
       validationReport: reportPath,
       provenancePath: fs.existsSync(provenancePath) ? provenancePath : '',
-      ...(result ? { status: result.status, checks: result.checks || [] } : {}),
-    };
-  });
-  if (!auditedCases.length && Array.isArray(report.results)) {
-    auditedCases.push(...report.results.map(item => ({
-      ...item,
-      question: questionName,
-      taskId,
-      validationInput: inputPath,
-      validationReport: reportPath,
-      provenancePath: fs.existsSync(provenancePath) ? provenancePath : '',
-    })));
-  }
-  report.validationAudit = auditValidationCases(auditedCases.filter(item => item && typeof item.type === 'string'
-    && !['file_exists', 'workbook_structure', 'workbook_contract'].includes(item.type)));
+      checks: result.checks || [],
+    }));
+  report.validationAudit = auditValidationCases(auditedCases);
   report.validationLevel = report.validationAudit.highestLevel;
   report.independentValidationStatus = report.validationAudit.status;
   report.caseExecutionStatus = report.status || 'UNKNOWN';
@@ -379,9 +357,9 @@ async function runQuestionValidation(workDir, questionDir, context) {
     executedCaseCount: report.executedCaseCount || 0,
     declaredCaseCount: report.declaredCaseCount || report.summary?.total || 0,
     passedCaseCount: report.passedCaseCount || report.summary?.pass || 0,
-    mathematicalCaseCount: auditCases.filter(item => item && typeof item.type === 'string'
-      && !['file_exists', 'workbook_structure', 'workbook_contract'].includes(item.type)).length,
-    structuralCaseCount: auditCases.filter(item => item && ['file_exists', 'workbook_structure', 'workbook_contract'].includes(item.type)).length,
+    mathematicalCaseCount: report.mathematicalCaseCount || 0,
+    executedMathematicalCaseCount: report.executedMathematicalCaseCount || 0,
+    structuralCaseCount: report.structuralCaseCount || 0,
     failedCaseCount: report.failedCaseCount || report.summary?.fail || 0,
     notExecutedCaseCount: report.notExecutedCaseCount || 0,
     validationLevel: report.validationLevel,
@@ -442,7 +420,7 @@ async function runPaperValidation(workDir, context) {
   }
   report.process = processReceipt(run);
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
-  return { status: report.status || 'UNKNOWN', reportPath, executedCaseCount: report.executedCaseCount || 0, verifiedCaseCount: report.verifiedCaseCount || 0, coverage: report.coverage || 0, errors: report.errors || [], stderr: run.stderr.slice(0, 400), process: processReceipt(run) };
+  return { status: report.status || 'UNKNOWN', layout: report.layout, reportPath, executedCaseCount: report.executedCaseCount || 0, verifiedCaseCount: report.verifiedCaseCount || 0, coverage: report.coverage || 0, errors: report.errors || [], stderr: run.stderr.slice(0, 400), process: processReceipt(run) };
 }
 
 function aggregateStatuses(statuses) {
@@ -477,6 +455,7 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
     verifiedCaseCount: questions.reduce((n,q) => n + (q.verifiedCaseCount || 0), 0),
     executedCaseCount: questions.reduce((n,q) => n + (q.executedCaseCount || 0), 0),
     passedCaseCount: questions.reduce((n,q) => n + (q.passedCaseCount || 0), 0),
+    executedMathematicalCaseCount: questions.reduce((n,q) => n + (q.executedMathematicalCaseCount || 0), 0),
     mathematicalCaseCount: questions.reduce((n,q) => n + (q.mathematicalCaseCount || 0), 0),
     structuralCaseCount: questions.reduce((n,q) => n + (q.structuralCaseCount || 0), 0),
     failedCaseCount: questions.reduce((n,q) => n + (q.failedCaseCount || 0), 0),
@@ -550,7 +529,7 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
   writeProvenanceEnvelope(workDir, provenanceEnvelope);
   // No phase backfill: the post-run may only record the terminal state and
   // its evidence.  It cannot claim that UNDERSTAND/MODEL/SOLVE ran in-process.
-  const qualityInputs = [validation.status, paper.status, currentSpec.summaryStatus, core.status];
+  const qualityInputs = [validation.status, paper.status, countConflict ? 'FAIL' : currentSpec.summaryStatus, core.status];
   const prePaperQuality = aggregateStatuses(qualityInputs);
   const paperQuality = assessPaperQuality(workDir, {
     validationStatus: validation.status,
@@ -562,10 +541,21 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
   });
   const generalCapabilities = assessGeneralCapabilities(workDir, {
     taskId,
+    modelingCore: core,
+    reviewDelivery: options.reviewDelivery === true,
+    firstPass: questionFirstPass,
+    problemSpec: currentSpec,
+    paperLayout: paper.layout,
     ...(Object.prototype.hasOwnProperty.call(options, 'contractVersion')
       ? { contractVersion: options.contractVersion }
       : {}),
   });
+  if (finalizing && options.allowScientificHandoff && core.status !== 'FAIL'
+      && currentSpec.summaryStatus !== 'FAIL' && !countConflict
+      && canHandOffScientificReview(generalCapabilities, generalCapabilities.repairableGaps, questionFirstPass.complete, '')) {
+    generalCapabilities.completionStatus = 'PARTIAL';
+    generalCapabilities.scientificHandoff = true;
+  }
   const generalCapabilityReportPath = writeGeneralCapabilityReport(workDir, generalCapabilities);
   const enforcedCapabilityStatus = generalCapabilities.enforced ? generalCapabilities.status : null;
   const qualityStatus = aggregateStatuses([

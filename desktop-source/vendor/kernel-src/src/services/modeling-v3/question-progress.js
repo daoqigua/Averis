@@ -33,6 +33,23 @@ function solverExitCode(manifest) {
   return Number.isInteger(exitCode) ? exitCode : null;
 }
 
+function runManifestTimingIssue(manifest) {
+  if (manifest?.schemaVersion !== 'modeling-v3.run-manifest.1') return null;
+  if (typeof manifest.startedAt !== 'string' || !manifest.startedAt.trim()
+    || typeof manifest.finishedAt !== 'string' || !manifest.finishedAt.trim()) {
+    return 'RUN_MANIFEST_TIME_MISSING';
+  }
+  const hasTimezoneAndMilliseconds = value => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:Z|[+-]\d{2}:\d{2})$/.test(value);
+  if (!hasTimezoneAndMilliseconds(manifest.startedAt) || !hasTimezoneAndMilliseconds(manifest.finishedAt)) {
+    return 'RUN_MANIFEST_TIME_INVALID';
+  }
+  const startedAt = Date.parse(manifest.startedAt);
+  const finishedAt = Date.parse(manifest.finishedAt);
+  if (!Number.isFinite(startedAt) || !Number.isFinite(finishedAt)) return 'RUN_MANIFEST_TIME_INVALID';
+  if (finishedAt < startedAt) return 'RUN_MANIFEST_TIME_ORDER_INVALID';
+  return null;
+}
+
 function missingInputIsDescribed(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
   const description = String(item.description || item.name || item.material || '').trim();
@@ -244,6 +261,37 @@ function readQuestionReceipt(workDir, questionDir, question) {
   return receipt;
 }
 
+function currentAttemptContext(workDir) {
+  const provenance = readJson(path.join(workDir, '求解', 'task-provenance.json'));
+  if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return null;
+  const startedAt = Date.parse(String(provenance.startedAt || ''));
+  return {
+    taskId: String(provenance.taskId || '').trim(),
+    attemptId: String(provenance.attemptId || '').trim(),
+    mode: String(provenance.mode || '').trim().toLowerCase(),
+    startedAt: Number.isFinite(startedAt) ? startedAt : null,
+  };
+}
+
+function receiptAttemptIssue(workDir, manifest) {
+  const current = currentAttemptContext(workDir);
+  if (!current) return null;
+  const manifestTaskId = String(manifest?.taskId || '').trim();
+  if (current.taskId && manifestTaskId && current.taskId !== manifestTaskId) {
+    return 'RUN_MANIFEST_TASK_ID_MISMATCH';
+  }
+  // A resumed SDK session intentionally keeps its earlier question outputs.
+  // A fresh or rerun attempt must execute each question again.  Without this
+  // boundary, an untouched later-question receipt can close the new queue.
+  if (current.mode === 'resume') return null;
+  if (current.startedAt === null) return 'CURRENT_ATTEMPT_TIME_INVALID';
+  if (manifest?.schemaVersion !== 'modeling-v3.run-manifest.1') return 'RUN_MANIFEST_ATTEMPT_UNKNOWN';
+  const receiptStartedAt = Date.parse(String(manifest.startedAt || ''));
+  if (!Number.isFinite(receiptStartedAt)) return 'RUN_MANIFEST_ATTEMPT_UNKNOWN';
+  if (receiptStartedAt < current.startedAt) return 'STALE_RUN_MANIFEST';
+  return null;
+}
+
 function outputFilesExist(workDir, manifest, question, questionDirectory, requireQuestionAssociation = false) {
   if (!Array.isArray(manifest?.outputs) || !manifest.outputs.length) return false;
   return manifest.outputs.every(item => {
@@ -265,6 +313,14 @@ function inferFirstPass(workDir, question, questionDirectory) {
   const exitCode = solverExitCode(manifest);
   if (manifest && exitCode !== null && exitCode !== 0) {
     return { question, questionDirectory, firstPassStatus: 'FIRST_PASS_FAIL', reason: 'SOLVER_EXIT_NONZERO', inferred: true };
+  }
+  const timingIssue = runManifestTimingIssue(manifest);
+  if (timingIssue) {
+    return { question, questionDirectory, firstPassStatus: 'PENDING', reason: timingIssue, inferred: true };
+  }
+  const attemptIssue = receiptAttemptIssue(workDir, manifest);
+  if (attemptIssue) {
+    return { question, questionDirectory, firstPassStatus: 'PENDING', reason: attemptIssue, inferred: true };
   }
   if (manifest && exitCode === 0 && outputFilesExist(workDir, manifest, question, questionDirectory, true)) {
     return { question, questionDirectory, firstPassStatus: 'FIRST_PASS_PASS', reason: 'SOLVER_OUTPUTS_PRESENT', inferred: true };
@@ -288,6 +344,10 @@ function validateRecord(workDir, question, questionDirectory, record) {
   if (!questionDir) return { question, questionDirectory, firstPassStatus: 'PENDING', reason: 'QUESTION_PATH_INVALID' };
   if (status === 'FIRST_PASS_PASS') {
     const manifest = readQuestionReceipt(workDir, questionDir, question);
+    const timingIssue = runManifestTimingIssue(manifest);
+    if (timingIssue) return { question, questionDirectory, firstPassStatus: 'PENDING', reason: timingIssue };
+    const attemptIssue = receiptAttemptIssue(workDir, manifest);
+    if (attemptIssue) return { question, questionDirectory, firstPassStatus: 'PENDING', reason: attemptIssue };
     const exitCode = solverExitCode(manifest);
     if (exitCode !== 0 || !outputFilesExist(workDir, manifest, question, questionDirectory, true)) {
       return { question, questionDirectory, firstPassStatus: 'PENDING', reason: 'FIRST_PASS_SUCCESS_RECEIPT_MISSING' };
@@ -297,6 +357,8 @@ function validateRecord(workDir, question, questionDirectory, record) {
   if (status === 'FIRST_PASS_FAIL') {
     const error = String(record?.reason || record?.error || '').trim();
     const manifest = readQuestionReceipt(workDir, questionDir, question);
+    const attemptIssue = receiptAttemptIssue(workDir, manifest);
+    if (attemptIssue) return { question, questionDirectory, firstPassStatus: 'PENDING', reason: attemptIssue };
     const exitCode = solverExitCode(manifest);
     return error && exitCode !== null && exitCode !== 0
       ? { question, questionDirectory, firstPassStatus: status, reason: error }
@@ -374,5 +436,6 @@ module.exports = {
   expectedQuestions,
   expectedQuestionEntries,
   solverExitCode,
+  runManifestTimingIssue,
   assessQuestionFirstPass,
 };

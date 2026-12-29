@@ -28,6 +28,7 @@ const { assessQuestionFirstPass } = require('../modeling-v3/question-progress');
 const { taskContractVersion } = require('../modeling-v3/general-capability');
 const {
   blockingGaps,
+  canHandOffScientificReview,
   summarizeGaps,
   buildCapabilityContinuationPrompt,
   buildQuestionFirstPassContinuationPrompt,
@@ -40,20 +41,6 @@ const { classifyApiError } = require('../modeling-v3/retry-policy');
 //   扰动整条任务的进度与上下文。rules-library 与提示词均未使用 Task（见 ARCHITECTURE §10），
 //   故在每次 query() 里显式禁用该工具，从根源消除这类报错。
 const DISALLOW_TOOLS = ['Task'];
-
-function canHandOffScientificReview(report, gaps, firstPassComplete, baseIncomplete) {
-  if (!firstPassComplete || baseIncomplete || !Array.isArray(gaps) || !gaps.length) return false;
-  if (!gaps.every(item => item.capabilityId === 'validation_integrity')) return false;
-  const validation = (Array.isArray(report?.capabilities) ? report.capabilities : [])
-    .find(item => item.id === 'validation_integrity');
-  const questions = Array.isArray(validation?.evidence?.questions) ? validation.evidence.questions : [];
-  if (!questions.length) return false;
-  return questions.every(item => (
-    ['PASS', 'UNKNOWN', 'REVIEW_REQUIRED'].includes(item.status)
-    && item.caseExecutionStatus !== 'FAIL'
-    && Number(item.failedCaseCount || 0) === 0
-  )) && questions.some(item => ['UNKNOWN', 'REVIEW_REQUIRED'].includes(item.status));
-}
 
 function createRunner(ctx) {
   return async function run({ query, apiConfig, effort, networkEnabled: providedNetworkEnabled, workDir, effectiveWorkDir, effectiveEnvPath, prompt, isModify, hasProject, taskLogId, resumeSessionId, onQuery, onCompactDone, compactSignal }) {
@@ -120,6 +107,15 @@ function createRunner(ctx) {
     };
     let _autoAbort = false; // 自动中止（超时/无响应）≠ 用户主动终止，标记以区分状态归属
     let totalOutputChars = 0, activeTool = null, capturedSessionId = null, lastToolName = null;
+    function saveLedger() {
+      if (!modelingLedger || !workDir) return;
+      persistLedgerEvents();
+      const solveDir = path.join(workDir, '求解');
+      fs.mkdirSync(solveDir, { recursive: true });
+      fs.writeFileSync(path.join(solveDir, 'model-usage-ledger.json'),
+        JSON.stringify(modelingLedger.snapshot(), null, 2) + '\n', 'utf8');
+    }
+
     let preFinishEvidence = null;
     let preFinishBlockingGaps = [];
     let preFinishBaseIncomplete = '';
@@ -467,8 +463,7 @@ function createRunner(ctx) {
     const MAX_MODIFY_LOOPS = 2; // 修改模式只读不干最多自动续跑 2 次，避免死循环烧 token
     // 证据门返工的无进展保护：同一组缺口连续两次完全一致，说明模型这一轮没有
     // 改变任何可验证状态，再续跑只会重复消耗额度。
-    let _lastGateSignature = '';
-    let _gateNoProgressRounds = 0;
+    const attemptedRepairs = new Map();
 
     async function runEnforcedCompletionGate(workspaceDir) {
       if (!contractEnforcedAtStart) return null;
@@ -476,6 +471,7 @@ function createRunner(ctx) {
         send('text', { content: '\n> 正在运行完成前证据门（本地验证、工作簿契约、论文追溯与通用能力检查）...\n\n' });
         const evidence = await runModelingPostRun(workspaceDir, pythonEnv, {
           finalize: false,
+          reviewDelivery: true,
           contractVersion: 1,
         });
         const report = evidence?.generalCapabilities || null;
@@ -1051,49 +1047,58 @@ function createRunner(ctx) {
             const questionFirstPass = contractEnforcedAtStart ? assessQuestionFirstPass(workDir) : null;
             const hasFirstPassGaps = questionFirstPass?.expectedQuestionCount > 0 && !questionFirstPass.complete;
             const repairIds = new Set((gate?.gaps || []).map(item => item.capabilityId));
-            const repairEvidenceFiles = listFiles(workDir)
-              .filter(item => (
-                item.relativePath.startsWith('求解/')
-                  && (item.relativePath === '求解/model-plan.json'
-                    || item.relativePath === '求解/question-first-pass.json'
-                    || /\.(py|m|r|jl|csv|xlsx|xls)$/i.test(item.relativePath)
-                    || /\/run-manifest\.json$/i.test(item.relativePath)
-                    || /\/validation-input\.json$/i.test(item.relativePath))
-              ) || (item.relativePath.startsWith('论文/') && /\.tex$/i.test(item.relativePath)))
-              .map(item => ({ path: item.relativePath, sha256: item.sha256 }));
-            const gateSignature = buildReworkSignature({
+            // Use the observed problem and check outcomes. Edits to source, TeX
+            // or regenerated files alone cannot demonstrate a repaired result.
+            const outcomes = (gate?.report?.capabilities || [])
+              .filter(item => repairIds.has(item.id))
+              .map(item => ({
+                id: item.id,
+                problems: item.evidence?.problems,
+                issues: item.evidence?.issues,
+                failedChecks: item.evidence?.failedChecks,
+                findings: item.evidence?.findings,
+                questions: item.evidence?.questions?.map(q => ({
+                  question: q.question, status: q.status, reason: q.reason, highestLevel: q.highestLevel,
+                  failed: q.failedCaseCount, independent: q.independentPassedCaseCount,
+                  passed: q.passedCaseCount, caseIssues: q.caseIssues, execution: q.caseExecutionStatus,
+                  problems: q.problems?.map(problem => problem.reason),
+                })),
+                dispatch: item.evidence?.dispatch,
+              }));
+            const resultValues = {};
+            for (const entry of questionFirstPass?.questions || []) {
+              const directory = entry.questionDirectory;
+              if (!/^问题[^/\\]+$/.test(directory)) continue;
+              const file = path.join(workDir, '求解', directory, '结果', 'summary.json');
+              if (!fs.existsSync(file) || !fs.lstatSync(file).isFile()) continue;
+              try {
+                const summary = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+                resultValues[directory] = summary;
+              } catch (error) {
+                if (!(error instanceof SyntaxError)) throw error;
+              }
+            }
+            const issueSignature = buildReworkSignature({
               firstPass: hasFirstPassGaps ? questionFirstPass.questions : null,
               incomplete,
               gaps: gate?.gaps || [],
-              capabilities: (gate?.report?.capabilities || []).filter(item => repairIds.has(item.id)),
+              outcomes,
               inputHashes: attemptProvenance?.inputHashes || {},
-              repairEvidenceFiles,
               prompt,
             });
-            if (gateSignature === _lastGateSignature) {
-              _gateNoProgressRounds++;
-            } else {
-              _lastGateSignature = gateSignature;
-              _gateNoProgressRounds = 0;
-            }
-            const noProgress = _gateNoProgressRounds >= 1;
+            // A numerical change merits one follow-up. Continued sampling noise
+            // must not reset the budget for an identical set of failed checks.
+            const gateSignature = buildReworkSignature({ issueSignature, resultValues });
+            const seenResults = attemptedRepairs.get(issueSignature) || new Set();
+            const noProgress = seenResults.has(gateSignature) || seenResults.size >= 2;
             // Cross-run stop: if the same gap set already survived a previous
             // automatic rework attempt (persisted on the workspace), another
             // model turn will not change it.  Stop before spending again.
             const priorRework = readReworkGuard(workDir);
             const sameAsPriorRun = reworkIsStuck(priorRework, gateSignature);
-            if (sameAsPriorRun) {
-              bestEffortScientificReview = canHandOffScientificReview(
-                gate?.report,
-                gate?.gaps || [],
-                questionFirstPass?.complete,
-                incomplete,
-              );
-              try { require('../../core/logger').warn('[Task] 缺口跨轮未变化，停止自动返工 | ' + detail); } catch {}
-              send('text', { content: bestEffortScientificReview
-                ? '\n> 已尝试补充科学验证，仍有证据缺口。已保留 UNKNOWN / REVIEW_REQUIRED，交付当前结果供复核。\n\n'
-                : '\n> ⚠️ 同一组缺口在上一轮自动返工后仍未改变，已停止自动返工以避免继续消耗额度。\n> 请查看缺口报告后手动处理。\n\n' });
-            } else if (!noProgress && _continuationCount < MAX_CONTINUATIONS) {
+            if (!sameAsPriorRun && !noProgress && _continuationCount < MAX_CONTINUATIONS && capturedSessionId) {
+              seenResults.add(gateSignature);
+              attemptedRepairs.set(issueSignature, seenResults);
               _continuationCount++;
               try { require('../../core/logger').log('[Task] 完成前检查未通过 | 缺失: ' + detail + ' | 续跑次数=' + _continuationCount); } catch {}
               send('text', { content: '\n> 检测到任务未完成或证据门未通过，自动返工第 ' + _continuationCount + '/' + MAX_CONTINUATIONS + ' 次...\n\n' });
@@ -1111,22 +1116,14 @@ function createRunner(ctx) {
               needsContinuation = true;
               break;
             }
-            if (noProgress) {
-              bestEffortScientificReview = canHandOffScientificReview(
-                gate?.report,
-                gate?.gaps || [],
-                questionFirstPass?.complete,
-                incomplete,
-              );
-              try { require('../../core/logger').warn('[Task] 完成前检查连续无进展，停止自动返工 | ' + detail); } catch {}
-              send('text', { content: bestEffortScientificReview
-                ? '\n> 已尝试补充科学验证，仍有证据缺口。已保留 UNKNOWN / REVIEW_REQUIRED，交付当前结果供复核。\n\n'
-                : '\n> ⚠️ 上一轮返工没有改变任何缺口，已停止自动返工以避免继续消耗额度。\n> 请查看缺口报告后手动处理或调整方案。\n\n' });
-            }
-            // 已达自动返工上限：保留失败/待复核状态，绝不把仍有可修复缺口的运行标成 done/PASS。
-            try { require('../../core/logger').warn('[Task] 完成前检查达到自动返工上限 | ' + detail); } catch {}
+            const stopReason = sameAsPriorRun || noProgress ? '相同的待修问题已尝试过，检查结果未见新进展' : '本轮自动修复已结束';
+            bestEffortScientificReview = (sameAsPriorRun || _continuationCount > 0)
+              && gate?.evidence?.modelingCore?.status !== 'FAIL'
+              && canHandOffScientificReview(gate?.report, gate?.gaps || [], questionFirstPass?.complete, incomplete);
             preFinishBlockingGaps = gate?.gaps || [];
-            preFinishBaseIncomplete = incomplete || (bestEffortScientificReview ? '' : detail);
+            preFinishBaseIncomplete = incomplete;
+            try { require('../../core/logger').warn('[Task] ' + stopReason + ' | ' + detail); } catch {}
+            send('text', { content: '\n> ' + stopReason + '。\n' + detail + '\n' });
           }
         }
 
@@ -1185,8 +1182,11 @@ function createRunner(ctx) {
         let postRunEvidence = { validation: { status: 'UNKNOWN' }, paper: { status: 'UNKNOWN' }, plotUsage: { questions: [] } };
         let finalPostRunOk = true;
         try {
+          saveLedger();
           postRunEvidence = await runModelingPostRun(workDir, pythonEnv, {
             finalize: true,
+            reviewDelivery: contractEnforcedAtStart && !isModify && hasProject,
+            allowScientificHandoff: bestEffortScientificReview,
             contractVersion: contractEnforcedAtStart ? 1 : 0,
           });
         }
@@ -1199,10 +1199,20 @@ function createRunner(ctx) {
         const capabilityGaps = capabilityReport?.enforced
           ? blockingGaps(capabilityReport)
           : preFinishBlockingGaps;
+        const finalQuestionFirstPass = contractEnforcedAtStart ? assessQuestionFirstPass(workDir) : null;
+        const finalScientificHandoff = bestEffortScientificReview && finalPostRunOk
+          && postRunEvidence.modelingCore?.status !== 'FAIL'
+          && postRunEvidence.quality?.problemSpec?.status !== 'FAIL'
+          && canHandOffScientificReview(
+            capabilityReport,
+            capabilityGaps,
+            finalQuestionFirstPass?.complete,
+            preFinishBaseIncomplete,
+          );
         const pendingHumanReview = capabilityReport?.enforced
-          ? (capabilityReport.humanReviewGaps || [])
+          ? [...(capabilityReport.humanReviewGaps || [])]
           : [];
-        if (bestEffortScientificReview) {
+        if (finalScientificHandoff) {
           pendingHumanReview.push(...capabilityGaps.map(item => ({
             ...item,
             actionability: 'HUMAN_REVIEW_AFTER_BEST_EFFORT',
@@ -1211,20 +1221,24 @@ function createRunner(ctx) {
         const missingUserInputs = capabilityReport?.enforced
           ? (capabilityReport.inputBlockedGaps || [])
           : [];
-        const reviewSummary = pendingHumanReview.map(item => item.capabilityId + '(' + item.reason + ')');
+        const reviewSummary = pendingHumanReview.map(item => {
+          if (item.capabilityId === 'usage_disclosure') return '核对模型用量和人工审阅声明';
+          if (item.reason === 'REFERENCE_NOT_INDEPENDENTLY_VERIFIED') return '对照原文核实参考文献的题名、作者和出处';
+          return item.questions?.join('、') || item.reason;
+        });
         const contractEnforced = contractEnforcedAtStart;
         const qualityStatus = postRunEvidence.quality?.status || 'UNKNOWN';
         const contractBlocked = Boolean(preFinishBaseIncomplete)
           || (contractEnforced && (
             !capabilityReport
-            || (!capabilityReport.completionEligible && !bestEffortScientificReview)
-            || qualityStatus === 'FAIL'
+            || (!capabilityReport.completionEligible && !finalScientificHandoff)
+            || (qualityStatus === 'FAIL' && !finalScientificHandoff)
             || !finalPostRunOk
           ));
         const scientificValidationStatus = postRunEvidence.lifecycle?.scientificValidationStatus
           || postRunEvidence.validation?.status
           || 'UNKNOWN';
-        const completionStatus = bestEffortScientificReview && !contractBlocked
+        const completionStatus = finalScientificHandoff && !contractBlocked
           ? 'PARTIAL'
           : contractBlocked
             ? 'INCOMPLETE'
@@ -1233,7 +1247,7 @@ function createRunner(ctx) {
         const blockedReason = [
           preFinishBaseIncomplete ? '基础交付缺失：' + preFinishBaseIncomplete : '',
           capabilityGaps.length
-            ? '通用能力门未关闭：' + capabilityGaps.map(item => item.capabilityId + '(' + item.reason + ')').join('、')
+            ? summarizeGaps(capabilityReport)
             : '',
           missingUserInputs.length
             ? '需补充外部材料：' + missingUserInputs.map(item => {
@@ -1284,7 +1298,7 @@ function createRunner(ctx) {
         if (contractBlocked) {
           if (ctx.workspace) {
             if (waitingForMaterial) ctx.workspace.markTaskStopped(projectPath, 'waiting_material');
-            else ctx.workspace.markTaskError(projectPath, { message: blockedReason });
+            else ctx.workspace.markTaskError(projectPath, { message: blockedReason, completionStatus, qualityStatus, scientificValidationStatus });
           }
           closeOpenBlocks(waitingForMaterial ? 'waiting_material' : 'error', blockedReason);
           const terminalMessage = (waitingForMaterial ? '⚠️ 首轮求解已结束，部分问题等待补充材料。\n\n' : '⚠️ 任务执行结束，但完成前证据门未通过。\n\n')
@@ -1318,7 +1332,10 @@ function createRunner(ctx) {
           });
         } else {
           if (ctx.workspace) {
-            ctx.workspace.markTaskCompleted(projectPath, { durationMs, inputTokens, outputTokens, steps: stepCount, outputPath: outputTimestampDir || '' });
+            ctx.workspace.markTaskCompleted(projectPath, { durationMs, inputTokens, outputTokens, steps: stepCount, outputPath: outputTimestampDir || '', completionStatus, scientificValidationStatus, qualityStatus });
+          }
+          if (finalScientificHandoff) {
+            send('text', { content: '\n论文初稿与 PDF 已生成。以下结果仍需复核，可在修改成果中继续完善。\n' + summarizeGaps(capabilityReport) + '\n' });
           }
           // The gap set closed, so the next run may auto-rework again if a new
           // gap appears.  Clearing here keeps the guard from blocking forever.
@@ -1337,8 +1354,8 @@ function createRunner(ctx) {
             modelingCoreStatus: postRunEvidence.modelingCore?.status || 'UNKNOWN',
             lifecycleStatus: postRunEvidence.lifecycle?.executionStatus || 'COMPLETED',
             generalCapabilityStatus: capabilityReport?.status || 'NOT_APPLICABLE',
-            blockingGaps: bestEffortScientificReview ? [] : capabilityGaps,
-            reviewGaps: bestEffortScientificReview ? capabilityGaps : [],
+            blockingGaps: finalScientificHandoff ? [] : capabilityGaps,
+            reviewGaps: finalScientificHandoff ? capabilityGaps : [],
           });
           send('state', {
             status: 'done',
@@ -1358,10 +1375,10 @@ function createRunner(ctx) {
             qualityStatus,
             scientificValidationStatus,
             finalStatus,
-            blockingGaps: bestEffortScientificReview ? [] : capabilityGaps,
+            blockingGaps: finalScientificHandoff ? [] : capabilityGaps,
             inputBlockedGaps: missingUserInputs,
             humanReviewGaps: pendingHumanReview,
-            reviewGaps: bestEffortScientificReview ? capabilityGaps : [],
+            reviewGaps: finalScientificHandoff ? capabilityGaps : [],
             ...(contractBlocked && !waitingForMaterial ? { errorMessage: blockedReason } : {}),
           };
           try { ctx.db.prepare("UPDATE task_logs SET status = ?, finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(logStatus, durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {
@@ -1402,7 +1419,7 @@ function createRunner(ctx) {
                 : '⚠️ 你还没有完成全部任务！系统检测到以下缺失：\n' + incomplete + '\n\n' +
                 '你必须继续执行，直到满足以下全部条件：\n' +
                 '1. 每问根据解法保留真实执行回执与可执行求解文件，纯解析题保留题目目录内可复核的推导产物\n' +
-                '2. 题意或结果确实需要图表时再生成并核对图片；不需要图表的题目无需为了完成检查而造图\n' +
+                '2. 每问至少6张有实际信息的图，流程图另计。逐张解释数据、推导、对比或敏感性分析与结论的联系，禁止重复凑数\n' +
                 '3. 论文/论文.tex 已写入完整内容（包含所有章节：摘要、问题重述、问题分析、模型假设、符号说明、模型建立与求解、模型检验、模型优缺点评价、参考文献、附录）\n' +
                 '4. xelatex 编译生成了 论文/论文.pdf\n\n' +
                 '现在从断点继续，不要重做已完成的部分。';
@@ -1552,16 +1569,7 @@ function createRunner(ctx) {
     }
     } finally {
       try {
-        if (modelingLedger && workDir) {
-          persistLedgerEvents();
-          const solveDir = path.join(workDir, '求解');
-          fs.mkdirSync(solveDir, { recursive: true });
-          fs.writeFileSync(
-            path.join(solveDir, 'model-usage-ledger.json'),
-            JSON.stringify(modelingLedger.snapshot(), null, 2) + '\n',
-            'utf8'
-          );
-        }
+        saveLedger();
       } catch (e) {
         try { require('../../core/logger').warn('Model usage ledger snapshot write failed: ' + e.message); } catch {}
       }

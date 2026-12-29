@@ -2,6 +2,14 @@
 const fs=require('fs'),path=require('path');
 const {hash,listFiles,safePath,assertNoLinks,assertManifest,TOOLS}=require('./builtin-manifest');
 function writeJson(file,data){assertNoLinks(file);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(data,null,2)+'\n','utf8');}
+function copyDirWithoutLinks(source,target){
+  for(const entry of fs.readdirSync(source,{withFileTypes:true})){
+    const from=path.join(source,entry.name),to=path.join(target,entry.name);
+    assertNoLinks(from);
+    if(entry.isDirectory()){fs.mkdirSync(to,{recursive:true});copyDirWithoutLinks(from,to);}
+    else if(entry.isFile()){fs.mkdirSync(path.dirname(to),{recursive:true});fs.copyFileSync(from,to);}
+  }
+}
 function createResourceManager({officialRoot,cacheRoot,appVersion,appBuildId='source-unpackaged'}) {
   const manifest=assertManifest(officialRoot);
   function syncCache() {
@@ -178,6 +186,20 @@ function resolveTaskResources(workDir) {
   const actual=listFiles(path.join(workDir,'.parse-resources')).map(rel=>'.parse-resources/'+rel).sort();
   if(JSON.stringify(actual)!==JSON.stringify(registered.filter(x=>x.startsWith('.parse-resources/'))))throw Error('RESOURCE_TASK_INVENTORY');
   for(const entry of record.entries)if(entry.relativePath){const p=safePath(workDir,entry.relativePath);if(!fs.existsSync(p)||hash(fs.readFileSync(p))!==entry.sha256)throw Error('RESOURCE_TASK_HASH_MISMATCH: '+entry.relativePath);}
-  return {record,commonDir:path.join(workDir,'.parse-resources/common'),solveDir:path.join(workDir,'.parse-resources/solve',record.solveScheme),writingRule:path.join(workDir,'.parse-resources/paper/rules.md'),externalDir:path.join(workDir,'.parse-resources/external'),pythonCommon:path.join(workDir,'求解/_common.py')};
+  const paperDir=path.join(workDir,'论文');
+  const paperAssets={formatCls:'preserved',fonts:'preserved'};
+  const officialPaperRoot=typeof record.officialRoot==='string'&&record.officialRoot
+    ?path.resolve(record.officialRoot,'paper','system'):null;
+  const copyMissing=(name,targetKey)=>{
+    const target=path.join(paperDir,name),source=officialPaperRoot&&path.join(officialPaperRoot,name==='format.cls'?'cls/format.cls':'fonts');
+    if(fs.existsSync(target))return;
+    if(!source||!fs.existsSync(source))return;
+    assertNoLinks(source);assertNoLinks(target);fs.mkdirSync(path.dirname(target),{recursive:true});
+    if(name==='format.cls')fs.copyFileSync(source,target);else copyDirWithoutLinks(source,target);
+    paperAssets[targetKey]='restored-from-official-bundle';
+  };
+  copyMissing('format.cls','formatCls');
+  copyMissing('fonts','fonts');
+  return {record,commonDir:path.join(workDir,'.parse-resources/common'),solveDir:path.join(workDir,'.parse-resources/solve',record.solveScheme),writingRule:path.join(workDir,'.parse-resources/paper/rules.md'),externalDir:path.join(workDir,'.parse-resources/external'),pythonCommon:path.join(workDir,'求解/_common.py'),paperAssets};
 }
 module.exports={createResourceManager,resolveTaskResources};

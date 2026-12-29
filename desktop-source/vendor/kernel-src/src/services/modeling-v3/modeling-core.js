@@ -17,6 +17,9 @@ const { assessObjectiveSemantics } = require('./objective-semantics');
 const { assessBenchmarkReconciliation } = require('./benchmark-reconciliation');
 
 const NON_FAMILY_CASE_TYPES = new Set([
+  'file_exists',
+  'decision_examples',
+  'graph',
   'workbook_contract',
   'workbook_structure',
   'strict_threshold',
@@ -109,6 +112,7 @@ function readValidationCases(workDir, question) {
       return {
         ...item,
         ...metadata,
+        type: item.type || result.type,
         status: conflict ? 'FAIL' : result.status,
         checks,
         errors: [...(Array.isArray(result.errors) ? result.errors : []), ...(conflict ? ['CASE_ID_CONFLICT'] : [])],
