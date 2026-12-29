@@ -241,8 +241,9 @@ async function runStandaloneCompact(mode) {
   let networkEnabled = true;
   try {
     const netVal = _ctx.db?.getSetting('aiNetwork', '1');
-    networkEnabled = (netVal === '1' || netVal === true || netVal === undefined || netVal === '');
+    networkEnabled = (netVal === '1' || netVal === 1 || netVal === true || netVal === undefined || netVal === '');
   } catch {}
+  if (sdkCtx.apiConfig.dataSource === 'local') networkEnabled = false;
 
   const claudeExecutable = resolveClaudeCodeExecutable();
   const latexStatus = require('../../env/latex').getStatus();
@@ -520,6 +521,13 @@ async function launch(opts = {}) {
   }
   let savedSettings = {};
   try { savedSettings = ctx.db?.getAllSettings?.() || {}; } catch {}
+  // Pin the persisted policy once so prompts and every SDK continuation agree.
+  let networkEnabled = true;
+  try {
+    const netVal = ctx.db?.getSetting('aiNetwork', '1');
+    networkEnabled = (netVal === '1' || netVal === 1 || netVal === true || netVal === undefined || netVal === '');
+  } catch {}
+  if (userCfg.dataSource === 'local') networkEnabled = false;
   let savedWorkspaceState = {};
   try { savedWorkspaceState = ctx.workspace?.readWsState?.(workDir, isModify ? 'modify' : 'solve') || {}; } catch {}
   const effectiveEffort = resolveTaskEffort(userCfg.effort, savedSettings.effort, savedWorkspaceState.effort);
@@ -693,7 +701,7 @@ async function launch(opts = {}) {
 
   const finalPrompt = userCfg.discussionMode === true
     ? ['【只读讨论】使用中文讨论和核对证据。只读取当前工作目录；本轮未授权模型创建或修改文件，不运行命令，不把讨论标记为已执行。', '工作目录：'+workDir, promptWithContext].join('\n\n')
-    : buildPrompt({ isModify, workDir, prompt: promptWithContext, isResume: !isModify && !!resumeSessionId, recentChat, preBlocks, preloadedRules, problemSpec });
+    : buildPrompt({ isModify, workDir, prompt: promptWithContext, isResume: !isModify && !!resumeSessionId, recentChat, preBlocks, preloadedRules, problemSpec, networkEnabled });
   _mark('buildPrompt');
 
   // 写入并刷新本次任务的偏好快照。重跑旧任务时必须覆盖旧值，不能保留上次开关结果。
@@ -765,7 +773,7 @@ async function launch(opts = {}) {
   const compactSignal = { requested: false, mode: 'solve' };
   _compactSignal = compactSignal;
   const _thisAbort = abortController;  // 本次运行实际拥有的 abort 控制器，供收尾时确认是否仍为本任务的
-  run({ query, apiConfig, effort: effectiveEffort, workDir, effectiveWorkDir: workDir, effectiveEnvPath, prompt: finalPrompt, isModify, hasProject, taskLogId, resumeSessionId,
+  run({ query, apiConfig, effort: effectiveEffort, networkEnabled, workDir, effectiveWorkDir: workDir, effectiveEnvPath, prompt: finalPrompt, isModify, hasProject, taskLogId, resumeSessionId,
         onQuery: (q) => { activeQuery = q; activeTaskIsModify = !!isModify; },
         onCompactDone: () => { compactInFlight = false; },
         compactSignal })

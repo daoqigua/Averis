@@ -51,9 +51,7 @@
 
 ## 开源范围
 
-`desktop-source/` 中由 Averis 作者创作的核心源码采用 MIT License。该目录包含桌面主进程、求解工作流、规则库、构建脚本和测试。为桌面端复用并带有 `SPDX-License-Identifier: AGPL-3.0-only` 的客户端模块保留 AGPL-3.0-only。
-
-`client/` 和 `desktop-source/` 中带有 `SPDX-License-Identifier: AGPL-3.0-only` 的客户端模块继续采用 AGPL-3.0-only，许可全文在 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)。其他 Averis 第一方源码按根目录 MIT License 发布。第三方软件、字体、服务商图标和品牌素材各自遵循原许可证或品牌条款。
+所有 Averis 第一方源码，包括客户端、桌面端、求解工作流和规则库，均采用 MIT License，完整文本见根目录 [LICENSE](LICENSE)。第三方软件和字体保留各自许可证，服务商图标及品牌素材仍遵循各自条款。
 
 源码文件布局、构建限制与第三方素材说明见 [desktop-source/README.md](desktop-source/README.md)、[desktop-source/THIRD-PARTY-NOTICES.md](desktop-source/THIRD-PARTY-NOTICES.md) 和 [LICENSING.md](LICENSING.md)。
 
@@ -108,7 +106,5 @@ node --test desktop-source/tools/workbench-project-type-illustrations.test.js de
 
 ## License
 
-- Averis 第一方桌面核心源码：MIT，见 [desktop-source/LICENSE](desktop-source/LICENSE)
-- AGPL 标记客户端模块：AGPL-3.0-only，见 [client/LICENSE-AGPL-3.0](client/LICENSE-AGPL-3.0)
-- 其余 Averis 第一方源码：MIT，见 [LICENSE](LICENSE)
+- Averis 第一方源码：MIT，见 [LICENSE](LICENSE)
 - 第三方软件与素材：各自许可证和条款，见 [NOTICE](NOTICE)

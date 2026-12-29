@@ -18,17 +18,20 @@ function patchResourceResolution(source) {
     '  const manifest=assertManifest(officialRoot);',
     '  const manifest=verifiedManifest || assertManifest(officialRoot); /* _averisVerifiedRulesManifest */',
     'verified manifest');
-  // Worker mode must do the complete cache inventory/hash/copy before announcing readiness.
-  // The normal build's syncCache fast path remains available for legacy synchronous callers.
-  source = replaceOnce(source,
-    '  function syncCache() {\n    // 启动快路径：版本未变 + 缓存齐全 → 跳过启动关键路径上的逐文件哈希',
-    '  function syncCache() {\n    if (verifiedManifest) return fullSync(); /* _averisVerifiedRulesManifest */\n    // 启动快路径：版本未变 + 缓存齐全 → 跳过启动关键路径上的逐文件哈希',
-    'worker full sync');
-  if (source.includes('function fullSync() {')) {
-    source = replaceOnce(source,
-      '  function fullSync() {\n    // Hash every cached file; timestamps cannot prove either ownership or content.\n    assertManifest(officialRoot);',
-      '  function fullSync() {\n    // Hash every cached file; timestamps cannot prove either ownership or content.\n    if (!verifiedManifest) assertManifest(officialRoot); /* _averisVerifiedRulesManifest */',
-      'full sync manifest');
+  // Worker mode uses its verified manifest while the full inventory/hash/copy
+  // still runs. Older kernels expose a fast syncCache plus fullSync, while the
+  // current kernel performs the complete syncCache directly.
+  const legacyFastSync = '  function syncCache() {\n    // 启动快路径：版本未变 + 缓存齐全 → 跳过启动关键路径上的逐文件哈希';
+  if (source.includes(legacyFastSync)) {
+    source = replaceOnce(source, legacyFastSync,
+      '  function syncCache() {\n    if (verifiedManifest) return fullSync(); /* _averisVerifiedRulesManifest */\n    // 启动快路径：版本未变 + 缓存齐全 → 跳过启动关键路径上的逐文件哈希',
+      'worker full sync');
+    if (source.includes('function fullSync() {')) {
+      source = replaceOnce(source,
+        '  function fullSync() {\n    // Hash every cached file; timestamps cannot prove either ownership or content.\n    assertManifest(officialRoot);',
+        '  function fullSync() {\n    // Hash every cached file; timestamps cannot prove either ownership or content.\n    if (!verifiedManifest) assertManifest(officialRoot); /* _averisVerifiedRulesManifest */',
+        'full sync manifest');
+    }
   } else {
     source = replaceOnce(source,
       '  function syncCache() {\n    // Hash every cached file; timestamps cannot prove either ownership or content.\n    assertManifest(officialRoot);',

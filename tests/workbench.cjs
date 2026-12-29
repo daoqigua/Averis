@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-only
+/* SPDX-License-Identifier: MIT
  * Run from repository root. See docs/ux/report.md for test-only dependencies.
  * Only this harness installs a simulated renderer bridge. No network or real workspaces.
  */

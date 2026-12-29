@@ -1,6 +1,6 @@
 # 桌面端核心源码
 
-本目录收录 Averis 自有桌面端源码和构建所需的第一方文件。没有其他文件头许可标记的第一方代码按本目录的 MIT License 发布。为桌面端复用且带有 `SPDX-License-Identifier: AGPL-3.0-only` 的客户端模块继续按 AGPL-3.0-only 发布，许可全文在 `../client/LICENSE-AGPL-3.0`。
+本目录收录 Averis 自有桌面端源码和构建所需的第一方文件。Averis 第一方源码按仓库根目录的 MIT License 发布。第三方软件、字体和品牌素材继续遵循各自许可证或条款。
 
 ## 目录内容
 

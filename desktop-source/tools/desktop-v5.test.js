@@ -170,16 +170,30 @@ test('installer patches a synthetic fixture from the actual cached kernel source
     bootstrap = bootstrap.slice(0, closeStart) + originalGuard + bootstrap.slice(dirtyHandshake);
     write('src/core/bootstrap.js', bootstrap);
     write('src/core/window.js', read('src/core/window.js').replace('/* averis-tray-titlebar-v1 */ ', ''));
-    write('src/ipc/system.js', read('src/ipc/system.js').replace(' /* averis-tray-theme-overlay-v1 */', ''));
-    write('src/services/task/runner.js', read('src/services/task/runner.js').replace(/\n\s*const trayType =[^\r\n]*\r?\n\s*if \(trayType ===[^\r\n]*averis-tray-notify-v1[^\r\n]*\r?\n/, '\n'));
+    let system = read('src/ipc/system.js').replace(' /* averis-tray-theme-overlay-v1 */', '');
+    if (!system.includes("ipcMain.on('averis-set-titlebar'")) {
+      system = system.replace('function register(ctx) {', `function register(ctx) {
+  ipcMain.on('averis-set-titlebar', (event, mode) => {
+    const win = ctx.getMainWindow();
+    if (win && !win.isDestroyed() && typeof win.setTitleBarOverlay === 'function') {
+      const dark = mode === 'dark';
+      win.setTitleBarOverlay({ color: dark ? '#0f1115' : '#ffffff', symbolColor: dark ? '#f1f3f4' : '#202124', height: 40 });
+    }
+  });`);
+    }
+    write('src/ipc/system.js', system);
+    let taskRunner = read('src/services/task/runner.js').replace(/\n\s*const trayType =[^\r\n]*\r?\n\s*if \(trayType ===[^\r\n]*averis-tray-notify-v1[^\r\n]*\r?\n/, '\n');
+    taskRunner = taskRunner.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
+    write('src/services/task/runner.js', taskRunner);
     const trayModule = path.join(dir, 'src/core/averis-tray.js');
     if (fs.existsSync(trayModule)) fs.rmSync(trayModule);
 
     assert.equal(install(dir), true);
     const patchedBootstrap = read('src/core/bootstrap.js');
+    assert.ok(read('src/services/task/runner.js').includes('\r\n'), 'runner patch preserves Windows CRLF line endings');
     assert.match(patchedBootstrap, /if \(ctx\.isRunning\(\)\) \{\s*event\.preventDefault\(\); \/\* averis-tray-close-v1 \*\/[\s\S]*?trayWindowHidden = true;[\s\S]*?mainWindow\.hide\(\)/);
     assert.doesNotMatch(patchedBootstrap, /app-close-blocked/);
-    assert.ok(patchedBootstrap.includes('/* averis-close-chat-v2 */'), 'dirty-close handshake marker remains');
+    assert.match(patchedBootstrap, /averis-close-chat-v2 \*\/\s*event\.preventDefault\(\);/, 'dirty-close handshake remains');
     assert.ok(patchedBootstrap.includes("send('app-close-request', {})"), 'dirty-close request remains');
     assert.match(patchedBootstrap, /mainWindow\.show\(\); \/\* averis-tray-second-instance-v1 \*\/[\s\S]*?mainWindow\.focus\(\)/);
     assert.match(read('src/core/window.js'), /titleBarOverlay:[^\n]*height:\s*40/);
@@ -190,7 +204,7 @@ test('installer patches a synthetic fixture from the actual cached kernel source
     const outputs = [...relatives, 'src/core/averis-tray.js'];
     for (const relative of outputs) {
       const result = spawnSync(process.execPath, ['--check', path.join(dir, relative)], { encoding: 'utf8' });
-      assert.equal(result.status, 0, `${relative}: ${result.stderr || result.stdout}`);
+      assert.equal(result.status, 0, `${relative}: ${result.stderr || result.stdout}\n${read(relative).split(/\r?\n/).slice(320, 334).join('\n')}`);
     }
     const once = outputs.map(read);
     assert.equal(install(dir), true);

@@ -19,7 +19,7 @@ const { execFileSync } = require('node:child_process');
 // 完全自包含：构建只读项目自有 vendor/ 与成品目录，绝不读外部内核目录。
 // vendor/ 为一次性拷贝的构建资产（内核 pristine 源码 / Electron 运行时 / rcedit / asar 依赖）。
 const ROOT = __dirname;
-const RELEASE_VERSION = '5.1.1';
+const RELEASE_VERSION = '5.1.4';
 const VENDOR = path.join(ROOT, 'vendor');
 const PARSE = path.join(VENDOR, 'electron');   // Electron 运行时文件 + 基础 exe（自有副本）
 const PARSE_SRC = VENDOR;
@@ -232,7 +232,7 @@ function patchKernel() {
   if (fs.existsSync(dv)) {
     edits.push([dv, s => s
       .replace(/const DATA_DIR_NAME\s*=.*;/, "const DATA_DIR_NAME = 'averis-1.0.0'; // 数据目录锁定：显示版本升级不迁移用户数据")
-      .replace(/const DISPLAY_VERSION\s*=.*;/, "const DISPLAY_VERSION = '5.1.1';")]);
+      .replace(/const DISPLAY_VERSION\s*=.*;/, "const DISPLAY_VERSION = '5.1.4';")]);
   }
 
   // 3) 应用标识 / 日志前缀 / 数据目录 / 单实例目录：全部去 parse 化
@@ -784,10 +784,10 @@ async function _exportWordInner(projectPath, outputPath, log, mainRelative) {`)]
   edits.push([sys, safety.patchSafetySystem]);
   edits.push([bs, safety.patchSafetyBootstrap]);
   edits.push([path.join(KERNEL, 'src/services/task/runner.js'), s => {
-    if (s.includes('averis-data-source-network-v1')) return s;
-    const anchor = "      networkEnabled = (netVal === '1' || netVal === true || netVal === undefined || netVal === '');";
+    if (s.includes('averis-data-source-network-v2')) return s;
+    const anchor = '    let networkEnabled = providedNetworkEnabled;';
     if (!s.includes(anchor)) throw new Error('本地数据联网限制补丁锚点缺失');
-    return s.replace(anchor, anchor + "\n      // averis-data-source-network-v1: preserve global policy; supplied-data runs cannot invoke web access.\n      if (apiConfig?.dataSource === 'local') networkEnabled = false;");
+    return s.replace(anchor, anchor + "\n    // averis-data-source-network-v2: local-data requests also pin the prompt and agent offline.\n    if (apiConfig?.dataSource === 'local') networkEnabled = false;");
   }]);
   edits.push([path.join(KERNEL, 'src/services/task/index.js'), s => {
     if (s.includes('averis-data-source-forward-v1')) return s;
@@ -1040,7 +1040,7 @@ function main() {
     // 3. 部署运行时（增量：只覆盖变化文件）
     console.log('[deploy] 部署运行时 …');
     fs.mkdirSync(APP, { recursive: true });
-    for (const lf of ['LICENSE', 'LICENSE-AGPL-3.0', 'NOTICE', 'LICENSING.md']) {
+    for (const lf of ['LICENSE', 'NOTICE', 'LICENSING.md']) {
       try { const src = path.join(ROOT, lf); if (fs.existsSync(src)) fs.copyFileSync(src, path.join(APP, lf)); } catch (_) {}
     }
     const files = ['LICENSE.electron.txt', 'LICENSES.chromium.html', 'chrome_100_percent.pak',

@@ -13,6 +13,7 @@ const {
   writeReworkGuard,
   clearReworkGuard,
   reworkIsStuck,
+  buildReworkSignature,
 } = require('./rework-guard');
 const { normalizeError } = require('./prompt');
 const dbModule = require('../../core/database');
@@ -23,11 +24,13 @@ const { readTaskStream, canResumeStream, streamFailureMessage } = require('./str
 const { inferProviderFromConfig } = require('../modeling-v3/provider-usage');
 const { normalizeUsage, buildUsageRecord } = require('../modeling-v3/cost-recorder');
 const { runModelingPostRun } = require('../modeling-v3/local-validation');
+const { assessQuestionFirstPass } = require('../modeling-v3/question-progress');
 const { taskContractVersion } = require('../modeling-v3/general-capability');
 const {
   blockingGaps,
   summarizeGaps,
   buildCapabilityContinuationPrompt,
+  buildQuestionFirstPassContinuationPrompt,
 } = require('../modeling-v3/completion-gate');
 const { startAttempt, finishAttempt, listFiles, readProvenance, isImmutableInput } = require('../modeling-v3/provenance');
 const { classifyApiError } = require('../modeling-v3/retry-policy');
@@ -38,9 +41,22 @@ const { classifyApiError } = require('../modeling-v3/retry-policy');
 //   故在每次 query() 里显式禁用该工具，从根源消除这类报错。
 const DISALLOW_TOOLS = ['Task'];
 
+function canHandOffScientificReview(report, gaps, firstPassComplete, baseIncomplete) {
+  if (!firstPassComplete || baseIncomplete || !Array.isArray(gaps) || !gaps.length) return false;
+  if (!gaps.every(item => item.capabilityId === 'validation_integrity')) return false;
+  const validation = (Array.isArray(report?.capabilities) ? report.capabilities : [])
+    .find(item => item.id === 'validation_integrity');
+  const questions = Array.isArray(validation?.evidence?.questions) ? validation.evidence.questions : [];
+  if (!questions.length) return false;
+  return questions.every(item => (
+    ['PASS', 'UNKNOWN', 'REVIEW_REQUIRED'].includes(item.status)
+    && item.caseExecutionStatus !== 'FAIL'
+    && Number(item.failedCaseCount || 0) === 0
+  )) && questions.some(item => ['UNKNOWN', 'REVIEW_REQUIRED'].includes(item.status));
+}
 
 function createRunner(ctx) {
-  return async function run({ query, apiConfig, effort, workDir, effectiveWorkDir, effectiveEnvPath, prompt, isModify, hasProject, taskLogId, resumeSessionId, onQuery, onCompactDone, compactSignal }) {
+  return async function run({ query, apiConfig, effort, networkEnabled: providedNetworkEnabled, workDir, effectiveWorkDir, effectiveEnvPath, prompt, isModify, hasProject, taskLogId, resumeSessionId, onQuery, onCompactDone, compactSignal }) {
     if (!isModify) require('../resource-resolution').resolveTaskResources(workDir);
     const cfg = ctx.config;
     // The workspace state must be written to the task that is actually running.
@@ -107,6 +123,7 @@ function createRunner(ctx) {
     let preFinishEvidence = null;
     let preFinishBlockingGaps = [];
     let preFinishBaseIncomplete = '';
+    let bestEffortScientificReview = false;
     // 定时器句柄 + 收尾幂等标记：所有退出路径（含 SDK 中止/网络异常导致 run() reject）都必须清掉
     //   这两个定时器。否则旧任务的定时器会残留并持续触发，把**旧任务**的「超过180分钟无响应」误报
     //   打进**当前**窗口——表现为「刚启动新任务就报超过180分钟无响应」。
@@ -278,10 +295,19 @@ function createRunner(ctx) {
       }
     }, 30000);
 
-    function finish(ok) {
+    function finish(ok, terminalStatus = '', terminalData = {}) {
       if (_finished) return ok;          // 幂等：同一 run 只清一次定时器/状态，finally 兜底时不重复执行
       _finished = true;
-      if(wbRun)try{wb.endRun(workDir,wbRun,ok,_ac?.signal?.aborted);}catch(e){console.warn('运行快照收尾失败:',e.message);}
+      if (wbRun) try {
+        if (terminalStatus === 'waiting_material') {
+          wb.runEvent(workDir, wbRun, 'state', {
+            status: terminalStatus, completionStatus: terminalData.completionStatus || 'NEEDS_MATERIAL',
+            missingItems: terminalData.missingItems || [],
+          });
+        } else {
+          wb.endRun(workDir, wbRun, ok, _ac?.signal?.aborted);
+        }
+      } catch (e) { console.warn('运行快照收尾失败:', e.message); }
       clearTimeout(totalTimer); clearInterval(stuckTimer);
       if (typeof onQuery === 'function') onQuery(null);
       if (ctx.workspace) ctx.workspace.stopCheckpoint();
@@ -291,7 +317,7 @@ function createRunner(ctx) {
       //   代理随应用退出由 bootstrap cleanupOnExit 统一关闭。
       ctx.setTaskState(false, null);
       stopFileWatcher();
-      if (!isDiscussion) try { finishAttempt(workDir, { status: ok === true ? 'completed' : (_ac?.signal?.aborted ? 'stopped' : 'error'), taskId: taskLogId, attemptId: taskLogId }); } catch (e) { try { require('../../core/logger').warn('[Provenance] finish failed: ' + e.message); } catch {} }
+      if (!isDiscussion) try { finishAttempt(workDir, { status: terminalStatus || (ok === true ? 'completed' : (_ac?.signal?.aborted ? 'stopped' : 'error')), taskId: taskLogId, attemptId: taskLogId }); } catch (e) { try { require('../../core/logger').warn('[Provenance] finish failed: ' + e.message); } catch {} }
       return ok;
     }
 
@@ -322,11 +348,12 @@ function createRunner(ctx) {
 
     // 联网 / 不联网：控制底层 AI 的网络权限（默认联网）
     //   联网与求解强度无关：任何强度档位都由用户通过「联网开关」控制，xhigh 不再强制离线
-    let networkEnabled = true;
-    try {
+    let networkEnabled = providedNetworkEnabled;
+    if (typeof networkEnabled !== 'boolean') try {
       const netVal = dbModule.getSetting('aiNetwork', '1');
-      networkEnabled = (netVal === '1' || netVal === true || netVal === undefined || netVal === '');
-    } catch (e) { /* 读取失败时保持默认联网 */ }
+      networkEnabled = (netVal === '1' || netVal === 1 || netVal === true || netVal === undefined || netVal === '');
+    } catch (e) { networkEnabled = true; }
+    if (apiConfig?.dataSource === 'local') networkEnabled = false;
 
     // 工作区边界（不再使用沙箱，也不做路径拦截）：
     //   Claude 的 OS 级沙箱仅支持 macOS/Linux/WSL2，Windows 原生不支持；旧版 CLI 会把"沙箱不可用"
@@ -469,11 +496,17 @@ function createRunner(ctx) {
     // 假完成检测：agent 说"完成"但工作区没有关键产出
     //   弱模型常见问题：解一两题就报完成，论文没写、没编译
     function checkTaskCompletion(workDir) {
-      // 权威完成判定：论文/论文.pdf 已生成即代表整条流水线成功（xelatex 能编译出非空 PDF，
-      //   说明所有章节 .tex、问题求解结果、图片引用都已就绪）。一旦 PDF 存在，直接判完成、
-      //   立即终止，不再执行下方严格检查，避免"编完 PDF 后还反复自查/续跑"浪费时间和 token。
+      // Older tasks retain their lightweight completion path. New tasks also
+      // check first-pass coverage and the evidence contract below.
       const pdfPath = path.join(workDir, '论文', '论文.pdf');
       const enforcedContract = contractEnforcedAtStart;
+      if (enforcedContract) {
+        const firstPass = assessQuestionFirstPass(workDir);
+        if (firstPass.expectedQuestionCount > 0 && !firstPass.complete) {
+          return '首轮队列未覆盖全部问题。待处理：'
+            + firstPass.pendingQuestions.map(item => item.question + '(' + item.reason + ')').join('、');
+        }
+      }
       if (!enforcedContract && fs.existsSync(pdfPath)) {
         try {
           if (fs.statSync(pdfPath).size > 5000) {
@@ -548,21 +581,35 @@ function createRunner(ctx) {
           missing.push(pseudoDirs.join('、') + ' 是流程步骤（读题/计划/论文/编译），不是数学问题，请删除这些目录，只保留真正的"问题X"目录');
         }
 
-        // 4. 每个问题目录必须有 .py 脚本
-        const missingPy = [];
+        // 4. 计算型问题必须保留实现文件；声明为解析型的问题检查推导产物。
+        const missingSolverImplementation = [];
+        let modelPlanModels = [];
+        try {
+          const modelPlan = JSON.parse(fs.readFileSync(path.join(solveDir, 'model-plan.json'), 'utf8').replace(/^\uFEFF/, ''));
+          modelPlanModels = Array.isArray(modelPlan?.models) ? modelPlan.models : [];
+        } catch {}
+        const firstPassByQuestion = new Map(assessQuestionFirstPass(workDir).questions.map(item => [item.questionDirectory, item]));
         for (const d of problemDirs) {
           if (pseudoDirs.includes(d)) continue;
+          const firstPass = firstPassByQuestion.get(d);
+          // New tasks rely on validated execution receipts or analytical records, not a fixed file extension.
+          if (enforcedContract && firstPass && firstPass.firstPassStatus !== 'PENDING') continue;
+          if (firstPass?.firstPassStatus === 'FIRST_PASS_UNKNOWN') continue;
+          const declaredAnalytical = firstPass?.firstPassStatus === 'FIRST_PASS_ANALYTIC'
+            && modelPlanModels.some(model => model?.question === firstPass.question
+              && String(model?.solutionMode || '').toLowerCase() === 'analytical');
+          if (declaredAnalytical) continue;
           const dirPath = path.join(solveDir, d);
-          let hasPy = false;
+          let hasSolverSource = false;
           try {
             for (const f of fs.readdirSync(dirPath)) {
-              if (f.endsWith('.py')) { hasPy = true; break; }
+              if (/\.(py|m|r|jl)$/i.test(f)) { hasSolverSource = true; break; }
             }
           } catch {}
-          if (!hasPy) missingPy.push(d);
+          if (!hasSolverSource) missingSolverImplementation.push(d);
         }
-        if (missingPy.length > 0) {
-          missing.push(missingPy.join('、') + ' 缺少 .py 脚本');
+        if (missingSolverImplementation.length > 0) {
+          missing.push(missingSolverImplementation.join('、') + ' 缺少与该题方法相符的可执行求解文件或可复核解析推导');
         }
 
         // 5. 论文.tex 存在且非空（>1000字节才算写过内容）
@@ -661,7 +708,14 @@ function createRunner(ctx) {
         sendBlock('system', 'end', { meta: { kind: 'compact_done', ok: true, saved, message: '上下文已压缩' } });
       }
 
-      if (!isDiscussion && msg.type === 'system' && msg.subtype === 'status' && msg.session_id) {
+      if (!isDiscussion && msg.type === 'system' && msg.subtype === 'init') {
+        const tools = Array.isArray(msg.tools) ? msg.tools.filter(name => typeof name === 'string') : [];
+        try {
+          ctx.workspace.writeWsState(workDir, { agentCapabilities: { networkEnabled, tools } }, isModify ? 'modify' : 'solve');
+          require('../../core/logger').log('[Task] Agent tools=' + tools.join(',') + ' | network=' + networkEnabled);
+        } catch {}
+      }
+      if (!isDiscussion && msg.type === 'system' && ['init', 'status'].includes(msg.subtype) && msg.session_id) {
         capturedSessionId = msg.session_id;
         try {
           const _m = isModify ? 'modify' : 'solve';
@@ -995,9 +1049,28 @@ function createRunner(ctx) {
           const hasGateGaps = gate?.gaps?.length > 0;
           if (incomplete || hasGateGaps) {
             const detail = incomplete || summarizeGaps(gate.report);
-            const gateSignature = hasGateGaps
-              ? gate.gaps.map(item => item.capabilityId + ':' + (item.reason || item.status)).sort().join('|')
-              : ('BASE:' + String(incomplete || ''));
+            const questionFirstPass = contractEnforcedAtStart ? assessQuestionFirstPass(workDir) : null;
+            const hasFirstPassGaps = questionFirstPass?.expectedQuestionCount > 0 && !questionFirstPass.complete;
+            const repairIds = new Set((gate?.gaps || []).map(item => item.capabilityId));
+            const repairEvidenceFiles = listFiles(workDir)
+              .filter(item => (
+                item.relativePath.startsWith('求解/')
+                  && (item.relativePath === '求解/model-plan.json'
+                    || item.relativePath === '求解/question-first-pass.json'
+                    || /\.(py|m|r|jl|csv|xlsx|xls)$/i.test(item.relativePath)
+                    || /\/run-manifest\.json$/i.test(item.relativePath)
+                    || /\/validation-input\.json$/i.test(item.relativePath))
+              ) || (item.relativePath.startsWith('论文/') && /\.tex$/i.test(item.relativePath)))
+              .map(item => ({ path: item.relativePath, sha256: item.sha256 }));
+            const gateSignature = buildReworkSignature({
+              firstPass: hasFirstPassGaps ? questionFirstPass.questions : null,
+              incomplete,
+              gaps: gate?.gaps || [],
+              capabilities: (gate?.report?.capabilities || []).filter(item => repairIds.has(item.id)),
+              inputHashes: attemptProvenance?.inputHashes || {},
+              repairEvidenceFiles,
+              prompt,
+            });
             if (gateSignature === _lastGateSignature) {
               _gateNoProgressRounds++;
             } else {
@@ -1011,13 +1084,23 @@ function createRunner(ctx) {
             const priorRework = readReworkGuard(workDir);
             const sameAsPriorRun = reworkIsStuck(priorRework, gateSignature);
             if (sameAsPriorRun) {
+              bestEffortScientificReview = canHandOffScientificReview(
+                gate?.report,
+                gate?.gaps || [],
+                questionFirstPass?.complete,
+                incomplete,
+              );
               try { require('../../core/logger').warn('[Task] 缺口跨轮未变化，停止自动返工 | ' + detail); } catch {}
-              send('text', { content: '\n> ⚠️ 同一组缺口在上一轮自动返工后仍未改变，已停止自动返工以避免继续消耗额度。\n> 请查看缺口报告后手动处理。\n\n' });
+              send('text', { content: bestEffortScientificReview
+                ? '\n> 已尝试补充科学验证，仍有证据缺口。已保留 UNKNOWN / REVIEW_REQUIRED，交付当前结果供复核。\n\n'
+                : '\n> ⚠️ 同一组缺口在上一轮自动返工后仍未改变，已停止自动返工以避免继续消耗额度。\n> 请查看缺口报告后手动处理。\n\n' });
             } else if (!noProgress && _continuationCount < MAX_CONTINUATIONS) {
               _continuationCount++;
               try { require('../../core/logger').log('[Task] 完成前检查未通过 | 缺失: ' + detail + ' | 续跑次数=' + _continuationCount); } catch {}
               send('text', { content: '\n> 检测到任务未完成或证据门未通过，自动返工第 ' + _continuationCount + '/' + MAX_CONTINUATIONS + ' 次...\n\n' });
-              continuationPrompt = hasGateGaps
+              continuationPrompt = hasFirstPassGaps
+                ? buildQuestionFirstPassContinuationPrompt(questionFirstPass)
+                : hasGateGaps
                 ? buildCapabilityContinuationPrompt(gate.report, _continuationCount, MAX_CONTINUATIONS)
                 : '';
               writeReworkGuard(workDir, {
@@ -1030,13 +1113,21 @@ function createRunner(ctx) {
               break;
             }
             if (noProgress) {
+              bestEffortScientificReview = canHandOffScientificReview(
+                gate?.report,
+                gate?.gaps || [],
+                questionFirstPass?.complete,
+                incomplete,
+              );
               try { require('../../core/logger').warn('[Task] 完成前检查连续无进展，停止自动返工 | ' + detail); } catch {}
-              send('text', { content: '\n> ⚠️ 上一轮返工没有改变任何缺口，已停止自动返工以避免继续消耗额度。\n> 请查看缺口报告后手动处理或调整方案。\n\n' });
+              send('text', { content: bestEffortScientificReview
+                ? '\n> 已尝试补充科学验证，仍有证据缺口。已保留 UNKNOWN / REVIEW_REQUIRED，交付当前结果供复核。\n\n'
+                : '\n> ⚠️ 上一轮返工没有改变任何缺口，已停止自动返工以避免继续消耗额度。\n> 请查看缺口报告后手动处理或调整方案。\n\n' });
             }
             // 已达自动返工上限：保留失败/待复核状态，绝不把仍有可修复缺口的运行标成 done/PASS。
             try { require('../../core/logger').warn('[Task] 完成前检查达到自动返工上限 | ' + detail); } catch {}
             preFinishBlockingGaps = gate?.gaps || [];
-            preFinishBaseIncomplete = incomplete || detail;
+            preFinishBaseIncomplete = incomplete || (bestEffortScientificReview ? '' : detail);
           }
         }
 
@@ -1112,32 +1203,70 @@ function createRunner(ctx) {
         const capabilityGaps = capabilityReport?.enforced
           ? blockingGaps(capabilityReport)
           : preFinishBlockingGaps;
+        const pendingHumanReview = capabilityReport?.enforced
+          ? (capabilityReport.humanReviewGaps || [])
+          : [];
+        if (bestEffortScientificReview) {
+          pendingHumanReview.push(...capabilityGaps.map(item => ({
+            ...item,
+            actionability: 'HUMAN_REVIEW_AFTER_BEST_EFFORT',
+          })));
+        }
+        const missingUserInputs = capabilityReport?.enforced
+          ? (capabilityReport.inputBlockedGaps || [])
+          : [];
+        const reviewSummary = pendingHumanReview.map(item => item.capabilityId + '(' + item.reason + ')');
         const contractEnforced = contractEnforcedAtStart;
         const qualityStatus = postRunEvidence.quality?.status || 'UNKNOWN';
         const contractBlocked = Boolean(preFinishBaseIncomplete)
           || (contractEnforced && (
             !capabilityReport
-            || !capabilityReport.completionEligible
+            || (!capabilityReport.completionEligible && !bestEffortScientificReview)
             || qualityStatus === 'FAIL'
             || !finalPostRunOk
           ));
         const scientificValidationStatus = postRunEvidence.lifecycle?.scientificValidationStatus
           || postRunEvidence.validation?.status
           || 'UNKNOWN';
-        const completionStatus = contractBlocked
-          ? 'INCOMPLETE'
-          : (postRunEvidence.lifecycle?.completionStatus || 'COMPLETE');
+        const completionStatus = bestEffortScientificReview && !contractBlocked
+          ? 'PARTIAL'
+          : contractBlocked
+            ? 'INCOMPLETE'
+            : (postRunEvidence.lifecycle?.completionStatus || 'COMPLETE');
         const finalStatus = postRunEvidence.lifecycle?.finalStatus || 'UNKNOWN';
         const blockedReason = [
           preFinishBaseIncomplete ? '基础交付缺失：' + preFinishBaseIncomplete : '',
           capabilityGaps.length
             ? '通用能力门未关闭：' + capabilityGaps.map(item => item.capabilityId + '(' + item.reason + ')').join('、')
             : '',
+          missingUserInputs.length
+            ? '需补充外部材料：' + missingUserInputs.map(item => {
+              const requirements = Array.isArray(item.requirements) ? item.requirements : [];
+              const details = requirements.map(requirement => [
+                requirement.description,
+                requirement.source ? '来源：' + requirement.source : '',
+              ].filter(Boolean).join('，'));
+              const questions = Array.isArray(item.questions) ? item.questions.join('、') : '';
+              return item.capabilityId + '(' + [questions, ...details].filter(Boolean).join('；') + ')';
+            }).join('、')
+            : '',
+          reviewSummary.length ? '仍需人工复核：' + reviewSummary.join('、') : '',
           qualityStatus === 'FAIL' ? '质量报告为 FAIL' : '',
           contractEnforced && !finalPostRunOk ? '正式收尾验证未成功执行' : '',
           contractEnforced && !capabilityReport ? '完成前证据门没有生成通用能力报告' : '',
         ].filter(Boolean).join('；') || '完成前证据门未通过';
-        finish(!contractBlocked);
+        const waitingForMaterial = contractBlocked
+          && missingUserInputs.length > 0
+          && capabilityGaps.length === 0
+          && qualityStatus !== 'FAIL'
+          && !preFinishBaseIncomplete;
+        const terminalCompletionStatus = waitingForMaterial ? 'NEEDS_MATERIAL' : completionStatus;
+        const missingMaterialItems = missingUserInputs.flatMap(item => (Array.isArray(item.requirements) ? item.requirements : [])
+          .map(requirement => [item.questions?.join('、') || '', requirement.description || '', requirement.source || ''].filter(Boolean).join(' · ')));
+        finish(!contractBlocked, waitingForMaterial ? 'waiting_material' : '', {
+          completionStatus: terminalCompletionStatus,
+          missingItems: missingMaterialItems,
+        });
         try {
           const manifest = buildArtifactManifest(workDir, {
             taskId: taskLogId || '', model: apiConfig?.model || '',
@@ -1158,12 +1287,16 @@ function createRunner(ctx) {
         } catch (e) { try { require('../../core/logger').warn('[ModelingV3] 产物清单写入失败: ' + (e.message || e)); } catch {} }
         if (contractBlocked) {
           if (ctx.workspace) {
-            ctx.workspace.markTaskError(projectPath, { message: blockedReason });
+            if (waitingForMaterial) ctx.workspace.markTaskStopped(projectPath, 'waiting_material');
+            else ctx.workspace.markTaskError(projectPath, { message: blockedReason });
           }
-          closeOpenBlocks('error', blockedReason);
-          send('error', {
-            message: '⚠️ 任务执行结束，但完成前证据门未通过。\n\n' + blockedReason
-              + '\n\n报告：求解/general-capability-report.json、求解/quality-report.json、求解/status-report.json',
+          closeOpenBlocks(waitingForMaterial ? 'waiting_material' : 'error', blockedReason);
+          const terminalMessage = (waitingForMaterial ? '⚠️ 首轮求解已结束，部分问题等待补充材料。\n\n' : '⚠️ 任务执行结束，但完成前证据门未通过。\n\n')
+            + blockedReason
+            + '\n\n报告：求解/general-capability-report.json、求解/quality-report.json、求解/status-report.json';
+          if (waitingForMaterial) send('text', { content: terminalMessage });
+          else send('error', {
+            message: terminalMessage,
             fatal: false,
             qualityGate: true,
             completionStatus,
@@ -1171,15 +1304,21 @@ function createRunner(ctx) {
             scientificValidationStatus,
             finalStatus,
             blockingGaps: capabilityGaps,
+            inputBlockedGaps: missingUserInputs,
+            humanReviewGaps: pendingHumanReview,
           });
           send('state', {
-            status: 'error',
-            error: blockedReason,
+            status: waitingForMaterial ? 'waiting_material' : 'error',
+            ...(waitingForMaterial ? { message: blockedReason } : { error: blockedReason }),
             qualityGate: true,
-            completionStatus,
+            completionStatus: terminalCompletionStatus,
             qualityStatus,
             scientificValidationStatus,
             finalStatus,
+            inputBlockedGaps: missingUserInputs,
+            humanReviewGaps: pendingHumanReview,
+            repairableGaps: capabilityGaps,
+            missingItems: missingMaterialItems,
           });
         } else {
           if (ctx.workspace) {
@@ -1205,7 +1344,8 @@ function createRunner(ctx) {
             modelingCoreStatus: postRunEvidence.modelingCore?.status || 'UNKNOWN',
             lifecycleStatus: postRunEvidence.lifecycle?.executionStatus || 'COMPLETED',
             generalCapabilityStatus: capabilityReport?.status || 'NOT_APPLICABLE',
-            blockingGaps: capabilityGaps,
+            blockingGaps: bestEffortScientificReview ? [] : capabilityGaps,
+            reviewGaps: bestEffortScientificReview ? capabilityGaps : [],
           });
           send('state', {
             status: 'done',
@@ -1217,16 +1357,19 @@ function createRunner(ctx) {
         }
 
         if (taskLogId && ctx.db) {
-          const logStatus = contractBlocked ? 'error' : 'completed';
+          const logStatus = waitingForMaterial ? 'waiting_material' : contractBlocked ? 'error' : 'completed';
           const metadata = {
             ...usageRecord,
-            completionStatus,
+            completionStatus: terminalCompletionStatus || completionStatus,
             completionEligible: capabilityReport?.completionEligible ?? !contractBlocked,
             qualityStatus,
             scientificValidationStatus,
             finalStatus,
-            blockingGaps: capabilityGaps,
-            ...(contractBlocked ? { errorMessage: blockedReason } : {}),
+            blockingGaps: bestEffortScientificReview ? [] : capabilityGaps,
+            inputBlockedGaps: missingUserInputs,
+            humanReviewGaps: pendingHumanReview,
+            reviewGaps: bestEffortScientificReview ? capabilityGaps : [],
+            ...(contractBlocked && !waitingForMaterial ? { errorMessage: blockedReason } : {}),
           };
           try { ctx.db.prepare("UPDATE task_logs SET status = ?, finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(logStatus, durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {
             try { ctx.db.prepare("UPDATE task_logs SET status = ?, finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ? WHERE id = ?").run(logStatus, durationMs, inputTokens, outputTokens, taskLogId); } catch {}
@@ -1260,10 +1403,13 @@ function createRunner(ctx) {
               contPrompt = continuationPrompt;
             } else {
               const incomplete = checkTaskCompletion(workDir);
-              contPrompt = '⚠️ 你还没有完成全部任务！系统检测到以下缺失：\n' + incomplete + '\n\n' +
+              const queue = contractEnforcedAtStart ? assessQuestionFirstPass(workDir) : null;
+              contPrompt = queue?.expectedQuestionCount > 0 && !queue.complete
+                ? buildQuestionFirstPassContinuationPrompt(queue)
+                : '⚠️ 你还没有完成全部任务！系统检测到以下缺失：\n' + incomplete + '\n\n' +
                 '你必须继续执行，直到满足以下全部条件：\n' +
-                '1. 求解/ 下每个"问题X"目录都有对应的 .py 脚本并执行成功\n' +
-                '2. 每个问题的图片已生成（求解/问题X/图片/ 下有 .png 文件）\n' +
+                '1. 每问根据解法保留真实执行回执与可执行求解文件，纯解析题保留题目目录内可复核的推导产物\n' +
+                '2. 题意或结果确实需要图表时再生成并核对图片；不需要图表的题目无需为了完成检查而造图\n' +
                 '3. 论文/论文.tex 已写入完整内容（包含所有章节：摘要、问题重述、问题分析、模型假设、符号说明、模型建立与求解、模型检验、模型优缺点评价、参考文献、附录）\n' +
                 '4. xelatex 编译生成了 论文/论文.pdf\n\n' +
                 '现在从断点继续，不要重做已完成的部分。';

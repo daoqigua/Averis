@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { buildWorkbookCase } = require('./workbook-contract');
 const { assessModelingCore, caseIdOf } = require('./modeling-core');
@@ -20,6 +21,7 @@ const {
   writeGeneralCapabilityReport,
 } = require('./general-capability');
 const { readEngineInputs, executeModelPlan } = require('./engine-runtime');
+const { assessQuestionFirstPass } = require('./question-progress');
 
 function pythonScriptPath(name) {
   return path.resolve(__dirname, '../../../assets/modeling', name);
@@ -132,6 +134,139 @@ function questionDirs(workDir) {
     .sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
 
+function sha256File(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+function workspacePath(workDir, candidate) {
+  const root = path.resolve(workDir);
+  const resolved = path.resolve(candidate);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) return null;
+  let current = resolved;
+  while (current !== root) {
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) return null;
+    } catch {
+      return null;
+    }
+    current = path.dirname(current);
+  }
+  try {
+    const realRoot = fs.realpathSync(root);
+    const realPath = fs.realpathSync(resolved);
+    if (realPath !== realRoot && !realPath.startsWith(realRoot + path.sep)) return null;
+    return { resolved, realPath, realRoot };
+  } catch {
+    return null;
+  }
+}
+
+function manifestEntries(manifest, workDir, questionDir) {
+  const resultDir = path.resolve(questionDir, '结果');
+  return (Array.isArray(manifest?.outputs) ? manifest.outputs : []).flatMap((output, index) => {
+    if (!output || typeof output !== 'object') return [];
+    const relative = String(output.path || output.file || output.source || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!relative || path.isAbsolute(relative)) return [];
+    const file = path.resolve(workDir, relative);
+    if (file !== resultDir && !file.startsWith(resultDir + path.sep)) return [];
+    if (!['validation-input.json', 'validation-report.json'].includes(path.basename(file))) return [];
+    return [{ output, index, file, relative, declaredHash: String(output.sha256 || output.hash || '').toLowerCase() }];
+  });
+}
+
+function readManifestSnapshot(manifestPath, workDir) {
+  const safe = workspacePath(workDir, manifestPath);
+  if (!safe || !fs.statSync(safe.resolved).isFile()) return null;
+  try {
+    const content = fs.readFileSync(safe.resolved);
+    const manifest = JSON.parse(content.toString('utf8').replace(/^\uFEFF/, ''));
+    return { path: safe.resolved, realPath: safe.realPath, contentHash: crypto.createHash('sha256').update(content).digest('hex'), manifest };
+  } catch {
+    return null;
+  }
+}
+
+function capturePostRunValidationArtifacts(workDir) {
+  const snapshots = [];
+  for (const questionDir of questionDirs(workDir)) {
+    const safeQuestion = workspacePath(workDir, questionDir);
+    if (!safeQuestion) continue;
+    const manifestPath = path.join(questionDir, '结果', 'run-manifest.json');
+    const snapshot = readManifestSnapshot(manifestPath, workDir);
+    if (!snapshot) continue;
+    const outputs = manifestEntries(snapshot.manifest, workDir, questionDir).map(entry => {
+      const safeFile = workspacePath(workDir, entry.file);
+      if (!safeFile || !fs.statSync(safeFile.resolved).isFile()) return null;
+      return {
+        index: entry.index,
+        path: entry.relative,
+        declaredHash: entry.declaredHash,
+        preHash: sha256File(safeFile.resolved),
+        realPath: safeFile.realPath,
+      };
+    }).filter(Boolean);
+    snapshots.push({ question: path.basename(questionDir), ...snapshot, outputs });
+  }
+  return snapshots;
+}
+
+function sealPostRunValidationArtifacts(workDir, snapshots, changedFiles = new Set(), finalizedAt = new Date().toISOString()) {
+  if (!Array.isArray(snapshots) || snapshots.length === 0) return [];
+  const updates = [];
+  const root = path.resolve(workDir);
+  const changedSet = new Set([...changedFiles].map(file => path.resolve(String(file))));
+  for (const snapshot of snapshots) {
+    const manifestSafe = workspacePath(root, snapshot.path);
+    if (!manifestSafe || manifestSafe.realPath !== snapshot.realPath) continue;
+    let currentManifest;
+    try {
+      const manifestBytes = fs.readFileSync(manifestSafe.resolved);
+      const currentManifestHash = crypto.createHash('sha256').update(manifestBytes).digest('hex');
+      if (currentManifestHash !== snapshot.contentHash) continue;
+      currentManifest = JSON.parse(manifestBytes.toString('utf8').replace(/^\uFEFF/, ''));
+    } catch {
+      continue;
+    }
+    const changed = [];
+    for (const original of snapshot.outputs) {
+      const output = currentManifest.outputs?.[original.index];
+      if (!output || typeof output !== 'object') continue;
+      const currentRelative = String(output.path || output.file || output.source || '').replace(/\\/g, '/').replace(/^\.\//, '');
+      if (currentRelative !== original.path) continue;
+      const file = path.resolve(root, currentRelative);
+      if (!changedSet.has(file)) continue;
+      if (!/^[a-f0-9]{64}$/.test(original.declaredHash) || original.preHash !== original.declaredHash) continue;
+      if (String(output.sha256 || output.hash || '').toLowerCase() !== original.declaredHash) continue;
+      const safeFile = workspacePath(root, file);
+      if (!safeFile || safeFile.realPath !== original.realPath || !fs.statSync(safeFile.resolved).isFile()) continue;
+      const currentHash = sha256File(safeFile.resolved);
+      if (currentHash === original.declaredHash) continue;
+      changed.push({ path: currentRelative, previousSha256: original.declaredHash, sha256: currentHash });
+      output.sha256 = currentHash;
+      delete output.hash;
+    }
+    if (!changed.length) continue;
+    const prior = currentManifest.postRunFinalization && typeof currentManifest.postRunFinalization === 'object'
+      ? currentManifest.postRunFinalization
+      : {};
+    const history = Array.isArray(prior.history) ? prior.history : [];
+    currentManifest.postRunFinalization = {
+      schemaVersion: 'modeling-v3.post-run-finalization.1',
+      history: [...history, {
+        finalizedAt,
+        source: 'local-validation',
+        reason: 'Only validation artifacts rewritten by this application stage, with a matching pre-write solver receipt, may be finalized.',
+        updatedOutputs: changed,
+      }].slice(-10),
+    };
+    const currentBeforeWrite = readManifestSnapshot(snapshot.path, root);
+    if (!currentBeforeWrite || currentBeforeWrite.contentHash !== snapshot.contentHash) continue;
+    fs.writeFileSync(snapshot.path, JSON.stringify(currentManifest, null, 2) + '\n', 'utf8');
+    updates.push({ question: snapshot.question, manifestPath: snapshot.path, updatedOutputs: changed });
+  }
+  return updates;
+}
+
 function unknownReport(reason) {
   return { schemaVersion: 'modeling-v3.validation-report.1', status: 'UNKNOWN', summary: { total: 0, pass: 0, fail: 0, unknown: 1 }, errors: [reason] };
 }
@@ -141,6 +276,7 @@ async function runQuestionValidation(workDir, questionDir, context) {
   fs.mkdirSync(resultDir, { recursive: true });
   const inputPath = path.join(resultDir, 'validation-input.json');
   const reportPath = path.join(resultDir, 'validation-report.json');
+  const postRunChangedFiles = [];
   const questionName = path.basename(questionDir);
   const provenancePath = path.join(workDir, '求解', 'task-provenance.json');
   let taskId = '';
@@ -150,6 +286,7 @@ async function runQuestionValidation(workDir, questionDir, context) {
   } catch {}
   if (!fs.existsSync(inputPath)) {
     fs.writeFileSync(inputPath, JSON.stringify({ schemaVersion: 'modeling-v3.validation-input.1', generatedBy: 'parse-post-run-scaffold', cases: [] }, null, 2) + '\n', 'utf8');
+    postRunChangedFiles.push(inputPath);
   }
   let auditCases = [];
   try {
@@ -169,6 +306,7 @@ async function runQuestionValidation(workDir, questionDir, context) {
     }
     input.cases = [...new Map((input.cases || []).map(c => [caseIdOf(c) || JSON.stringify(c), c])).values()];
     fs.writeFileSync(inputPath, JSON.stringify(input, null, 2) + '\n', 'utf8');
+    postRunChangedFiles.push(inputPath);
     const artifactCases = (input.artifactChecks || []).map(item => (
       item && typeof item === 'object' && !item.type && (item.checkId || item.path)
         ? { ...item, id: item.checkId || item.path, type: 'file_exists' }
@@ -228,6 +366,7 @@ async function runQuestionValidation(workDir, questionDir, context) {
   report.statusAuthority = 'validationAudit.status';
   report.process = processReceipt(run);
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+  postRunChangedFiles.push(reportPath);
   return {
     question: path.basename(questionDir),
     status: report.status || 'UNKNOWN',
@@ -235,10 +374,14 @@ async function runQuestionValidation(workDir, questionDir, context) {
     caseExecutionStatus: report.caseExecutionStatus || 'UNKNOWN',
     validationStatus: report.validationStatus || report.status || 'UNKNOWN',
     reportPath,
+    postRunChangedFiles,
     verifiedCaseCount: report.verifiedCaseCount || 0,
     executedCaseCount: report.executedCaseCount || 0,
     declaredCaseCount: report.declaredCaseCount || report.summary?.total || 0,
     passedCaseCount: report.passedCaseCount || report.summary?.pass || 0,
+    mathematicalCaseCount: auditCases.filter(item => item && typeof item.type === 'string'
+      && !['file_exists', 'workbook_structure', 'workbook_contract'].includes(item.type)).length,
+    structuralCaseCount: auditCases.filter(item => item && ['file_exists', 'workbook_structure', 'workbook_contract'].includes(item.type)).length,
     failedCaseCount: report.failedCaseCount || report.summary?.fail || 0,
     notExecutedCaseCount: report.notExecutedCaseCount || 0,
     validationLevel: report.validationLevel,
@@ -315,10 +458,18 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
   const finalizing = options.finalize !== false;
   const context = pythonContext(pythonEnv);
   const taskId = path.basename(workDir);
+  const receiptSnapshots = capturePostRunValidationArtifacts(workDir);
+  const questionFirstPass = assessQuestionFirstPass(workDir);
   initializeTaskLifecycle(workDir, { taskId });
   const dirs = questionDirs(workDir);
   const questions = [];
   for (const dir of dirs) questions.push(await runQuestionValidation(workDir, dir, context));
+  const postRunChangedFiles = new Set();
+  for (const item of questions) {
+    for (const file of item.postRunChangedFiles || []) postRunChangedFiles.add(file);
+    delete item.postRunChangedFiles;
+  }
+  const receiptFinalizations = sealPostRunValidationArtifacts(workDir, receiptSnapshots, postRunChangedFiles);
   const validationStatus = aggregateStatuses(questions.map(x => x.status));
   const validationExecutionStatus = aggregateStatuses(questions.map(x => x.executionStatus));
   const validation = {
@@ -326,6 +477,8 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
     verifiedCaseCount: questions.reduce((n,q) => n + (q.verifiedCaseCount || 0), 0),
     executedCaseCount: questions.reduce((n,q) => n + (q.executedCaseCount || 0), 0),
     passedCaseCount: questions.reduce((n,q) => n + (q.passedCaseCount || 0), 0),
+    mathematicalCaseCount: questions.reduce((n,q) => n + (q.mathematicalCaseCount || 0), 0),
+    structuralCaseCount: questions.reduce((n,q) => n + (q.structuralCaseCount || 0), 0),
     failedCaseCount: questions.reduce((n,q) => n + (q.failedCaseCount || 0), 0),
     notExecutedCaseCount: questions.reduce((n,q) => n + (q.notExecutedCaseCount || 0), 0),
     schemaVersion: 'modeling-v3.validation-summary.2',
@@ -339,6 +492,12 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
     highestValidationLevel: ['V4','V3','V2','V1','V0'].find(level => questions.some(q => q.validationLevel === level)) || 'UNKNOWN',
     independentValidationStatus: validationStatus,
     questions,
+    receiptFinalizations,
+    firstPassCoverage: {
+      status: questionFirstPass.status,
+      expectedQuestionCount: questionFirstPass.expectedQuestionCount,
+      questions: questionFirstPass.questions,
+    },
   };
   const validationSummaryPath = path.join(workDir, '求解', 'validation-summary.json');
   fs.mkdirSync(path.dirname(validationSummaryPath), { recursive: true });
@@ -441,6 +600,12 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
       completionEligible: generalCapabilities.completionEligible,
       repairableGaps: generalCapabilities.repairableGaps,
       humanReviewGaps: generalCapabilities.humanReviewGaps,
+      inputBlockedGaps: generalCapabilities.inputBlockedGaps,
+      firstPassCoverage: {
+        status: questionFirstPass.status,
+        expectedQuestionCount: questionFirstPass.expectedQuestionCount,
+        pendingQuestions: questionFirstPass.pendingQuestions.map(item => item.question),
+      },
     },
     engineRuntime: engineRuntime
       ? {
@@ -472,7 +637,11 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
       ? generalCapabilities.completionStatus
       : 'COMPLETE',
     incompleteReasons: generalCapabilities.enforced
-      ? generalCapabilities.repairableGaps.map(item => item.capabilityId + ':' + (item.reason || item.status))
+      ? [
+        ...generalCapabilities.repairableGaps.map(item => item.capabilityId + ':' + (item.reason || item.status)),
+        ...generalCapabilities.inputBlockedGaps.map(item => item.capabilityId + ':USER_INPUT_REQUIRED'),
+        ...generalCapabilities.humanReviewGaps.map(item => item.capabilityId + ':' + (item.reason || item.status)),
+      ]
       : [],
     evidence: {
       problemSpec: quality.problemSpec.status,
@@ -540,6 +709,13 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
     repairableGaps: generalCapabilities.enforced
       ? generalCapabilities.repairableGaps
       : [],
+    inputBlockedGaps: generalCapabilities.enforced ? generalCapabilities.inputBlockedGaps : [],
+    firstPassCoverage: {
+      status: questionFirstPass.status,
+      expectedQuestionCount: questionFirstPass.expectedQuestionCount,
+      complete: questionFirstPass.complete,
+      questions: questionFirstPass.questions,
+    },
     qualityStatus: lifecycle.qualityStatus,
     scientificValidationStatus: lifecycle.scientificValidationStatus,
     completionStatus: lifecycle.completionStatus,
@@ -581,6 +757,7 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
     paperQuality,
     generalCapabilities,
     generalCapabilityReportPath,
+    questionFirstPass,
     quality,
     modelingCore: core,
     lifecycle,
@@ -591,5 +768,12 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
   };
 }
 
-module.exports = { runModelingPostRun, questionDirs, inspectPlotUsage, parseSubprocessJsonReport };
+module.exports = {
+  runModelingPostRun,
+  questionDirs,
+  inspectPlotUsage,
+  parseSubprocessJsonReport,
+  capturePostRunValidationArtifacts,
+  sealPostRunValidationArtifacts,
+};
 

@@ -62,17 +62,23 @@ function install(KERNEL) {
   });
 
   patchFile(path.join(base, 'src/services/task/runner.js'), source => {
+    const lineEnding = source.includes('\r\n') ? '\r\n' : '\n';
+    const normalizedSource = source.replace(/\r\n/g, '\n');
     const marker = 'averis-tray-notify-v1';
-    if (source.includes(marker)) return source;
-    const anchor = "        if(identity)payload={...payload,...identity};\n        const w = ctx.getMainWindow();\n        if (w && !w.isDestroyed()) w.webContents.send('agent-event', { type, payload });";
+    if (normalizedSource.includes(marker)) return source;
+    const anchors = [
+      "        if(identity)payload={...identity};\n        const w = ctx.getMainWindow();\n        if (w && !w.isDestroyed()) w.webContents.send('agent-event', { type, payload });",
+      "        if(identity)payload={...payload,...identity};\n        const w = ctx.getMainWindow();\n        if (w && !w.isDestroyed()) w.webContents.send('agent-event', { type, payload });",
+    ];
+    const anchor = anchors.find(candidate => normalizedSource.includes(candidate));
     const replacement = "        if(identity)payload={...payload,...identity};\n        const trayType = type === 'state' && payload && payload.status === 'waiting_material' ? 'waiting_material' : type === 'state' && payload && payload.status === 'stopped' && payload.completionStatus === 'TEAM_REVIEW_PENDING' ? 'TEAM_REVIEW_PENDING' : type;\n        if (trayType === 'done' || trayType === 'TEAM_REVIEW_PENDING' || trayType === 'error' || trayType === 'waiting_material') { try { require('../../core/averis-tray').notify(trayType, payload); } catch (_) {} } /* averis-tray-notify-v1 */\n        const w = ctx.getMainWindow();\n        if (w && !w.isDestroyed()) w.webContents.send('agent-event', { type, payload });";
-    if (!source.includes(anchor)) throw new Error('desktop-v5: anchor missing (runner event send)');
-    return source.replace(anchor, replacement);
+    if (!anchor) throw new Error('desktop-v5: anchor missing (runner event send)');
+    return normalizedSource.replace(anchor, replacement).replace(/\n/g, lineEnding);
   });
 
   patchFile(path.join(base, 'src/core/window.js'), source => {
     if (source.includes('averis-tray-titlebar-v1')) return source;
-    const overlay = /(titleBarOverlay:\s*\{[^}]*\bheight:\s*)(?:52|40)(\s*\})/;
+    const overlay = /(titleBarOverlay:\s*\{[^}]*\bheight:\s*)\d+(\s*\})/;
     const match = source.match(overlay);
     if (!match) throw new Error('desktop-v5: titleBarOverlay height anchor missing');
     const changed = source.replace(overlay, (_all, before, after) => `${before}40${after}`);

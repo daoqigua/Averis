@@ -218,7 +218,7 @@ test('installer patches isolated exact-source fixtures idempotently and generate
   for (const mode of promptModes) assert.equal(!mode.isModify && mode.discussionMode !== true, mode.enabled);
   const workbench = fs.readFileSync(path.join(kernel, 'src/services/workbench-service.js'), 'utf8');
   assert.ok(workbench.includes("if(action==='runSnapshot')"));
-  assert.ok(workbench.includes("current.status='waiting_material'"));
+  assert.equal(workbench.match(/current\.status='waiting_material'/g)?.length, 1, 'install waiting-material handling exactly once');
   const settings = fs.readFileSync(path.join(kernel, 'src/ipc/settings.js'), 'utf8');
   assert.ok(settings.includes("ipcMain.handle('get-agent-network-policy'"));
   assert.ok(settings.includes("dbModule.getSetting('aiNetwork', '1')"));
@@ -251,8 +251,11 @@ test('patched runner executes tracker and terminal lifecycle branches with revie
   assert.deepEqual(Array.from(tracker.parseFinal()), ['dataset']);
 
   const waitingStart = runner.indexOf("if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems)");
-  const normalFinish = runner.indexOf('finish(!contractBlocked);', waitingStart);
-  assert.ok(waitingStart >= 0 && normalFinish > waitingStart, 'waiting branch is before the ordinary terminal finish');
+  const normalFinishWithMaterialStatus = runner.indexOf('finish(!contractBlocked,', waitingStart);
+  const normalFinish = normalFinishWithMaterialStatus >= 0
+    ? normalFinishWithMaterialStatus
+    : runner.indexOf('finish(!contractBlocked);', waitingStart);
+  assert.ok(waitingStart >= 0 && normalFinish > waitingStart, `waiting branch is before the ordinary terminal finish (start=${waitingStart}, finish=${normalFinish})`);
   const waitingBranch = runner.slice(waitingStart, normalFinish);
   const reviewStart = runner.indexOf('if (isSurvey || isDiscussion) {');
   const reviewEnd = runner.indexOf('if (requestTracking) {', reviewStart);
@@ -328,7 +331,9 @@ test('installer upgrades v1/v2 cached lifecycle patches and remains idempotent',
     .replace("completionStatus !== 'TEAM_REVIEW_PENDING' && typeof needsMaterialItems !== 'undefined' && ", '')
     .replace('/* averis-task-lifecycle-v51-waiting-material-v8 */', '/* averis-task-lifecycle-v51-waiting-material-v2 */');
   runner = runner.slice(0, waitLineStart) + runner.slice(waitLineEnd);
-  const finishAnchor = '        finish(!contractBlocked);';
+  const finishAnchor = runner.includes('        finish(!contractBlocked,')
+    ? '        finish(!contractBlocked,'
+    : '        finish(!contractBlocked);';
   const finishIndex = runner.indexOf(finishAnchor);
   assert.ok(finishIndex >= 0);
   const finishEnd = runner.indexOf('\n', finishIndex) + 1;
