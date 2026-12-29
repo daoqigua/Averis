@@ -89,3 +89,22 @@ test('elapsed workbook days and numeric hours agree in both directions with minu
     assert.deepEqual([diff.previous,diff.current,diff.delta,diff.count],[n,n,0,2]);
   }
 });
+
+test('elapsed workbook columns reject numeric text in either order and ignore blanks',t=>{
+  const xlsx=require('xlsx'),base=fs.mkdtempSync(path.join(process.env.AVERIS_TEST_SCRATCH||require('node:os').tmpdir(),'mixed-'));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  const project=path.join(base,'sheet');fs.mkdirSync(project);
+  const store=require('../vendor/kernel-src/src/services/workbench-service').createStore(path.join(base,'store'),{projectAllowed:p=>p===project});
+  const book=xlsx.utils.book_new(),run=store.beginRun(project,'sample','solve');
+  const sheet=xlsx.utils.aoa_to_sheet([
+    ['工时 (h)','反向 (h)','累计 (h)','普通 (h)','文本 (h)'],
+    [.25,'12',.25,6,'6'],['12',.25,' ','12','12'],[null,null,.5,null,null]
+  ]);
+  for(const key of ['A2','B3','C2','C4'])sheet[key].z='[h]:mm';
+  sheet.A3.z='@';
+  xlsx.utils.book_append_sheet(book,sheet,'工时记录');
+  xlsx.writeFile(book,path.join(project,'hours.xlsx'));
+  store.runEvent(project,run,'done');
+  const [table]=store.dispatch('projectRead',{path:project}).history[0].artifacts[0].tables;
+  assert.deepEqual(table.columns.map(c=>[c.label,c.mean,c.count]),[['累计 (h)',.375,2],['普通 (h)',9,2],['文本 (h)',9,2]]);
+});

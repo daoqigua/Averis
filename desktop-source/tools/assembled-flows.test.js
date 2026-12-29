@@ -60,13 +60,14 @@ test('assembled project creation, template change, task input and exported backu
   old.paperManifestVersion='0000000000000000';
   fs.writeFileSync(marker,JSON.stringify(old));
   const draft=path.join(project,'论文','论文.tex');
-  const extra='% MY_MANUSCRIPT\n\\input{one}\\include{two}\n\\input three\n\\input% direct\n{four}\n% \\input{ignored}\n\\verb|\\include{sample}|\n';
+  const extra='% MY_MANUSCRIPT\n\\input{one}\\include{two}\n\\input three\n\\input% direct\n{four}\n'+
+    '\\input % note\n  five.tex\n\\input % note\n  "six file.tex"\n\\input% note\n  "seven.tex"\n\\input"eight.tex"\n% \\input{ignored}\n\\verb|\\include{sample}|\n';
   fs.writeFileSync(draft,fs.readFileSync(draft,'utf8').replace('\\end{document}',extra+'\\end{document}'));
   const unchanged=await call('projectTemplate',{paperTemplate:'亚太赛'});
   assert.ok(unchanged.success&&!unchanged.backup);
   const preview=await call('projectTemplate',{paperTemplate:'亚太赛',preview:true});
   assert.equal(preview.previousVersion,'0000000000000000');
-  assert.equal(preview.oldChapters,11);
+  assert.equal(preview.oldChapters,15);
   assert.equal(preview.newChapters,7);
   assert.match(fs.readFileSync(draft,'utf8'),/MY_MANUSCRIPT/);
   const upgraded=await call('projectTemplate',{paperTemplate:'亚太赛',upgrade:true});

@@ -62,6 +62,10 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   assert.match(expand('\\input content.tex'),/Current\s+Next/);
   fs.writeFileSync(path.join(base,'new name.tex'),'New');
   assert.match(expand('\\input "content.tex"\\input "new name"\\input{"new name.tex"}'),/Current\s+NextNewNew/);
+  assert.match(expand('\\input"new name.tex"\\input% note\n  "new name"\\input % note\n  "new name.tex"'),/NewNewNew/);
+  assert.match(expand('\\input% note\n  content.tex'),/Current\s+Next/);
+  const literal='One\\\\input"old.tex" \\inputextra \\verb|\\input"old.tex"|';
+  assert.ok(expand(literal).includes(literal));
   assert.throws(()=>expand('\\input{missing}'),/missing.tex/);
   const selected=expand('\\include{old}\\include{content}\\input{content}','\\includeonly{content}\n');
   assert.doesNotMatch(selected,/Obsolete/);

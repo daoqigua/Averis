@@ -8,6 +8,7 @@ import re
 _TOKENS = re.compile(
     r'\\begin\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted)\}.*?\\end\{(?P=env)\}'
     r'|\\verb\*?(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)'
+    r'|\\input(?=[%"])'
     r'|\\(?:iftrue|iffalse|else|fi|endinput)(?![a-zA-Z@])|\\.|%[^\n]*(?:\n[ \t]*)?', re.S)
 _LITERAL = re.compile(r'\x00(\d+)\x00')
 
@@ -41,6 +42,9 @@ def document_body(main_tex, paper, literals=None):
                 branches.pop()
             elif not active or token.startswith('%'):
                 continue
+            elif token == r'\input':
+                # Keep a filename boundary when a quote or a removed comment follows the command.
+                parts.append(token + ' ')
             elif token == r'\endinput':
                 # Finish this line, then return to the including file.
                 newline = text.find('\n', start)

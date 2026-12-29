@@ -1421,6 +1421,7 @@
         state.knownRunByPath.delete(projectPath);
         state.busy=projectBusy(projectPath);
         state.pendingTaskDurable={...task,projectPath};
+        if(state.view==='home')renderHome();
       }
       loadRunState();
     }

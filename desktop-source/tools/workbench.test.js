@@ -473,3 +473,21 @@ test('quoted input filenames with spaces follow rename and undo',t=>{
   for(let n=0;n<2;n++)h.dispatch('fileUndo',{path:h.project});
   assert.equal(fs.readFileSync(main,'utf8'),source);
 });
+
+test('bare and quoted input references follow rename across comments without changing their spacing',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'first.tex'),'FIRST');
+  const gaps=[' % first\r\n  ',' % note\n  ','% note\n% more\n  ',''];
+  const draft=name=>[
+    '\\input'+gaps[0]+name+'.tex',
+    ...gaps.slice(1).map(gap=>'\\input'+gap+'"'+name+'.tex"'),
+    '\\inputfirst.tex','Text\\\\input"first.tex"','% \\input"first.tex"'
+  ].join('\n');
+  fs.writeFileSync(main,draft('first'));
+  const result=h.dispatch('fileRename',{path:h.project,relative:'论文/first.tex',name:'renamed.tex'});
+  assert.equal(result.updated,1);
+  assert.equal(fs.readFileSync(main,'utf8'),draft('renamed'));
+  h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(main,'utf8'),draft('first'));
+});

@@ -8,10 +8,12 @@ module.exports=function* readSheets(file){
     const start=sheet['!ref']&&xlsx.utils.decode_range(sheet['!ref']).s;
     for(const address in sheet){
       const cell=sheet[address];
-      if(cell.t!=='n')continue;
+      // Numeric text survives CSV conversion as a plain value, never an Excel day fraction.
+      const numericText=typeof cell.v==='string'&&cell.v.trim()&&Number.isFinite(+cell.v);
+      if(cell.t!=='n'&&!numericText)continue;
       const pos=xlsx.utils.decode_cell(address);
       let type='number';
-      if(cell.z&&xlsx.SSF.is_date(cell.z)){
+      if(cell.t==='n'&&cell.z&&xlsx.SSF.is_date(cell.z)){
         if(/\[(?:hh?|mm?|ss?)\]/i.test(cell.z))type='elapsed';
         else{
           cell.v=xlsx.utils.format_cell(cell);

@@ -1,7 +1,7 @@
 'use strict';
 
 // Consume literal examples, escapes and comments before looking for chapter commands.
-const tokens=/\\begin\{(verbatim\*?|Verbatim|lstlisting|minted)\}[\s\S]*?\\end\{\1\}|\\verb\*?([^a-zA-Z\s])[^\r\n]*?\2|%[^\n]*|\\(input|include|includeonly)((?:\s|%[^\n]*\n)*)\{((?:[^{}%]|%[^\n]*\n)*)\}|\\input(\s+)("[^"\r\n]+"|[^\s{}\\%"]+)|\\documentclass\b|\\./g;
+const tokens=/\\begin\{(verbatim\*?|Verbatim|lstlisting|minted)\}[\s\S]*?\\end\{\1\}|\\verb\*?([^a-zA-Z\s])[^\r\n]*?\2|%[^\n]*|\\(input|include|includeonly)((?:\s|%[^\n]*\n)*)\{((?:[^{}%]|%[^\n]*\n)*)\}|\\input((?:\s|%[^\n]*\n)+|(?="))("[^"\r\n]+"|[^\s{}\\%"]+)|\\documentclass\b|\\./g;
 
 module.exports=function mapChapters(text,visit){
   return text.replace(tokens,(whole,env,sep,command,gap,names,space,bare)=>{

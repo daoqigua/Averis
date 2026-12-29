@@ -866,9 +866,18 @@ test('returning during launch releases a refused request and offers the original
   assert.equal(sent.length,1);
   h.triggerClick({project:'C:/B'});await h.flush();
   h.triggerClick({project:'C:/A'});await h.flush();
+  const refresh=deferred(),service=h.api.averisWorkbench;
+  h.api.averisWorkbench=async(action,p)=>{
+    if(action==='projectRead')await refresh.promise;
+    return service(action,p);
+  };
   reply.resolve({success:false,error:'启动已取消'});
   await submit;await h.flush();
   assert.equal(t.state.busy,false);
+  assert.doesNotMatch(h.doc.main.innerHTML,/data-action="stop"/);
+  assert.match(h.doc.main.innerHTML,/data-action="resume-pending-task"/);
+  assert.equal(sent.length,1);
+  refresh.resolve();await h.flush();
   assert.equal(t.state.run.runId,'run-A');
   assert.match(h.doc.main.innerHTML,/data-action="resume-pending-task"/);
   h.triggerClick({action:'resume-pending-task'});await h.flush();
