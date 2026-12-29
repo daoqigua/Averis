@@ -22,6 +22,7 @@ const EXECUTION_STATUSES = Object.freeze([
   'PENDING',
   'RUNNING',
   'COMPLETED',
+  'WAITING_MATERIAL',
   'FAILED',
   'CANCELLED',
 ]);
@@ -35,6 +36,8 @@ const QUALITY_STATUSES = Object.freeze([
 
 const COMPLETION_STATUSES = Object.freeze([
   'NONE',
+  'INCOMPLETE',
+  'NEEDS_MATERIAL',
   'PARTIAL',
   'COMPLETE',
 ]);
@@ -247,7 +250,7 @@ function finalizeTaskLifecycle(state, options = {}) {
     ? 'FAILED'
     : lifecycle.executionStatus === 'CANCELLED'
       ? 'STOPPED'
-      : 'COMPLETED';
+      : lifecycle.executionStatus === 'WAITING_MATERIAL' ? 'BLOCKED' : 'COMPLETED';
   if (lifecycle.phase !== target) {
     const from = lifecycle.phase || 'INITIALIZED';
     appendRecord(lifecycle, {

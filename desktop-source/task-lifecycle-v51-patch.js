@@ -427,6 +427,8 @@ function patchRunner(source) {
   const squashedFinalResult = finalResultAnchor + '        const needsMaterialItems =';
   if (source.includes(squashedFinalResult)) source = source.replace(squashedFinalResult, finalResultAnchor + '\n        const needsMaterialItems =');
 
+  // Current kernels combine protocol and evidence requests in the ordinary terminal path.
+  if (source.includes('const agentMissingItems =')) return source;
   const terminalAnchor = '        finish(!contractBlocked);';
   const oldWaitingMarkers = [
     '/* averis-task-lifecycle-v51-waiting-material-v1 */',
@@ -478,24 +480,8 @@ function patchRunner(source) {
           '        if (contractBlocked || waitingForMaterial) {\n          if (ctx.workspace) {\n            if (waitingForMaterial)',
           'runner material terminal condition');
       }
-      const waitingBranch = `        if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) && needsMaterialItems.length) {
-          const missingItems = needsMaterialItems.slice(0, 20);
-          const metadata = { ...usageRecord, completionStatus: 'NEEDS_MATERIAL', missingItems };
-          if (ctx.workspace) {
-            try { ctx.workspace.markTaskStopped(projectPath, 'waiting_material'); } catch {}
-            try { ctx.workspace.writeWsState(projectPath, { completionStatus: 'NEEDS_MATERIAL', missingItems }, isModify ? 'modify' : 'solve'); } catch {}
-          }
-          if (taskLogId && ctx.db != null) {
-            try { ctx.db.prepare("UPDATE task_logs SET status = 'waiting_material', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {}
-          }
-          closeOpenBlocks('done');
-          send('state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems });
-          finish(true);
-          return;
-        }
-        ${RUNNER_WAITING_MARKER}\n`;
-      source = replaceOnce(source, '        finish(!contractBlocked,', waitingBranch + '        finish(!contractBlocked,',
-        'waiting material before terminal finish');
+      source = replaceOnce(source, '        const waitingForMaterial =', '        ' + RUNNER_WAITING_MARKER + '\n        const waitingForMaterial =',
+        'native material terminal marker');
       return source;
     }
     const oldMarker = oldWaitingMarkers.find(marker => source.includes(marker));
@@ -510,7 +496,7 @@ function patchRunner(source) {
       if (branchStart < 0 || lineStart < 0 || markerLineEnd < 0) throw new Error('task-lifecycle-v51: anchor missing (legacy waiting-material branch)');
       source = source.slice(0, lineStart) + source.slice(markerLineEnd + 1);
     }
-    const waitingBlock = `        if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) && needsMaterialItems.length) {\n          const missingItems = needsMaterialItems.slice(0,20);\n          const metadata = { ...usageRecord, completionStatus: 'NEEDS_MATERIAL', missingItems };\n          if (ctx.workspace) {\n            try { ctx.workspace.markTaskStopped(projectPath, 'waiting_material'); } catch {}\n            try { ctx.workspace.writeWsState(projectPath, { completionStatus: 'NEEDS_MATERIAL', missingItems }, isModify ? 'modify' : 'solve'); } catch {}\n          }\n          if (taskLogId && ctx.db != null) {\n            try { ctx.db.prepare(\"UPDATE task_logs SET status = 'waiting_material', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?\").run(durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {}\n          }\n          closeOpenBlocks('done');\n          send('state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems });\n          finish(true);\n          return;\n        }\n        ${RUNNER_WAITING_MARKER}\n`;
+    const waitingBlock = `        if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) && needsMaterialItems.length) {\n          const missingItems = needsMaterialItems.slice(0,20);\n          const metadata = { ...usageRecord, completionStatus: 'NEEDS_MATERIAL', missingItems };\n          if (ctx.workspace) {\n            try { ctx.workspace.markTaskStopped(projectPath, 'waiting_material'); } catch {}\n            try { ctx.workspace.writeWsState(projectPath, { completionStatus: 'NEEDS_MATERIAL', missingItems }, isModify ? 'modify' : 'solve'); } catch {}\n          }\n          if (taskLogId && ctx.db != null) {\n            try { ctx.db.prepare(\"UPDATE task_logs SET status = 'waiting_material', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?\").run(durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {}\n          }\n          closeOpenBlocks('done');\n          send('state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems });\n          finish(true, 'waiting_material', metadata);\n          return;\n        }\n        ${RUNNER_WAITING_MARKER}\n`;
     const finishAnchor = source.includes('        finish(!contractBlocked,') ? '        finish(!contractBlocked,' : terminalAnchor;
     source = replaceOnce(source, finishAnchor, waitingBlock + finishAnchor,
       'waiting material before terminal finish');

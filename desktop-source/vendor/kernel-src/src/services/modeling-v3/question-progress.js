@@ -235,8 +235,8 @@ function safeWorkspaceFile(workDir, relative) {
   }
 }
 
-function readQuestionReceipt(workDir, questionDir, question) {
-  const relative = path.relative(workDir, path.join(questionDir, '结果', 'run-manifest.json'));
+function readQuestionReceipt(workDir, questionDir, question, filename = 'run-manifest.json') {
+  const relative = path.relative(workDir, path.join(questionDir, '结果', filename));
   const file = safeWorkspaceFile(workDir, relative);
   const receipt = file ? readJson(file) : null;
   const declaredQuestion = String(receipt?.question || '').trim();
@@ -298,6 +298,14 @@ function validateRecord(workDir, question, questionDirectory, record) {
     const error = String(record?.reason || record?.error || '').trim();
     const manifest = readQuestionReceipt(workDir, questionDir, question);
     const exitCode = solverExitCode(manifest);
+    if (exitCode === 0 && outputFilesExist(workDir, manifest, question, questionDirectory, true)) {
+      const firstExit = solverExitCode(readQuestionReceipt(workDir, questionDir, question, 'first-pass-receipt.json'));
+      if (error && firstExit !== null && firstExit !== 0) {
+        return { question, questionDirectory, firstPassStatus: status, reason: error, repaired: true };
+      }
+      // A verified current success proves coverage even when older projects did not archive the first receipt.
+      return { question, questionDirectory, firstPassStatus: 'FIRST_PASS_PASS', reason: 'SOLVER_OUTPUTS_PRESENT', inferred: true };
+    }
     return error && exitCode !== null && exitCode !== 0
       ? { question, questionDirectory, firstPassStatus: status, reason: error }
       : { question, questionDirectory, firstPassStatus: 'PENDING', reason: 'FIRST_PASS_FAILURE_RECEIPT_MISSING' };

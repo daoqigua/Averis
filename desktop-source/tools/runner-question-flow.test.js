@@ -151,7 +151,7 @@ function makeEvidence({ repairGap = false, waitingForMaterial = false, scientifi
   };
 }
 
-function createRunnerFixture(workDir, queryPlan, evidenceForRun) {
+function createRunnerFixture(workDir, queryPlan, evidenceForRun, assembled = false) {
   const emitted = [];
   const queryCalls = [];
   const taskLogUpdates = [];
@@ -202,6 +202,7 @@ function createRunnerFixture(workDir, queryPlan, evidenceForRun) {
       }),
     },
     '../modeling-v3/local-validation': {
+      recordMaterialPause: require(path.join(kernel, 'src/services/modeling-v3/local-validation')).recordMaterialPause,
       runModelingPostRun: async (_directory, _pythonEnv, options) => evidenceForRun(options),
     },
     '../modeling-v3/question-progress': { assessQuestionFirstPass },
@@ -215,7 +216,13 @@ function createRunnerFixture(workDir, queryPlan, evidenceForRun) {
     '../modeling-v3/provider-billing': { finishTask: async () => {} },
     '../../core/logger': { log() {}, warn() {}, error() {} },
   };
+  if (assembled) {
+    for (const name of ['provenance', 'artifact-manifest']) {
+      moduleByRequest['../modeling-v3/' + name] = require(path.join(kernel, 'src/services/modeling-v3', name));
+    }
+  }
   const taskContext = vm.createContext({
+    Buffer,
     require(request) {
       if (request === 'path') return path;
       if (request === 'fs') return fs;
@@ -238,7 +245,8 @@ function createRunnerFixture(workDir, queryPlan, evidenceForRun) {
     Set,
     Promise,
   });
-  vm.runInContext(runnerSource, taskContext, { filename: path.join(kernel, 'src/services/task/runner.js') });
+  const file = path.resolve(__dirname, '../dist/kernel/src/services/task/runner.js');
+  vm.runInContext(assembled ? fs.readFileSync(file, 'utf8') : runnerSource, taskContext, { filename: file });
   const runner = taskContext.module.exports.createRunner({
     config: { maxTurns: 20, modifyMaxTurns: 10, totalTimeoutMs: 60000, stuckTimeoutMs: 60000, bashToolTimeoutMs: 10000, modelingCostRates: {} },
     getProjectPath: () => workDir,
@@ -461,4 +469,116 @@ test('createRunner finishes as waiting_material and persists that database state
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
+});
+
+test('a solver comment about reading data never triggers a directory removal request', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-data-comment-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  fs.writeFileSync(path.join(dir, '求解/问题二/求解.py'), '# 读数据后按日统计订单\nprint(sum([1,2]))\n');
+  const fixture = createRunnerFixture(dir, () => resultMessages('data'), () => makeEvidence());
+  await fixture.run();
+  assert.equal(fixture.wsState.status, 'completed');
+  assert.equal(fixture.queryCalls.length, 1);
+});
+
+test('a scientific review handoff keeps a separate required attachment pending', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-review-material-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_UNKNOWN', '问题二': 'FIRST_PASS_PASS' });
+  const fixture = createRunnerFixture(dir, () => resultMessages('mixed'), () => {
+    const evidence = makeEvidence({ scientificReview: true, waitingForMaterial: true });
+    evidence.generalCapabilities.capabilities[0].evidence.questions[0].question = '问题二';
+    return evidence;
+  });
+  await fixture.run();
+  assert.equal(fixture.wsState.status, 'waiting_material');
+  assert.ok(!fixture.emitted.some(event => event.type === 'done'));
+  assert.match(fixture.emitted.find(event => event.type === 'state').payload.missingItems[0], /用户实验附件/);
+});
+
+test('a new method gap in the final report cannot inherit an earlier review handoff', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-final-gate-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const fixture = createRunnerFixture(dir, () => resultMessages('changed'),
+    options => makeEvidence(options.finalize ? { repairGap: true } : { scientificReview: true }));
+  await fixture.run();
+  assert.equal(fixture.wsState.status, 'error');
+  assert.ok(!fixture.emitted.some(event => event.type === 'done'));
+});
+
+function materialMessages() {
+  const messages = resultMessages('material');
+  const text = 'AVERIS_NEEDS_DATA_V1\n{"version":1,"missingItems":["统计年鉴"]}';
+  messages.splice(1, 0, { type: 'assistant', message: { content: [{ type: 'text', text }] } });
+  return messages;
+}
+
+test('an assembled material pause writes one consistent terminal record and its manifest', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-paused-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const fixture = createRunnerFixture(dir, materialMessages, () => ({
+    ...makeEvidence(), quality: { status: 'PASS', statusDimensions: {} }, statusReport: {},
+  }), true);
+  await fixture.run();
+  assert.equal(fixture.wsState.status, 'waiting_material');
+  assert.deepEqual(Array.from(fixture.wsState.missingItems), ['统计年鉴']);
+  const load = name => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+  assert.equal(load('求解/task-provenance.json').status, 'waiting_material');
+  assert.equal(load('求解/status-report.json').completionStatus, 'NEEDS_MATERIAL');
+  assert.equal(load('题目/task-lifecycle.json').executionStatus, 'WAITING_MATERIAL');
+  const manifest = load('建模产物清单.json');
+  assert.equal(manifest.status, 'waiting_material');
+  assert.equal(manifest.quality.completion, 'NEEDS_MATERIAL');
+  assert.equal(fixture.emitted.filter(event => event.type === 'state').length, 1);
+  assert.equal(fixture.taskLogUpdates.filter(row => row.args[0] === 'waiting_material').length, 1);
+});
+
+test('an outstanding material request can pause before PDF compilation without masking other failures', async t => {
+  for (const [marker, options, expected] of [
+    [true, {}, 'waiting_material'],
+    [false, { waitingForMaterial: true }, 'waiting_material'],
+    [true, { repairGap: true }, 'error'],
+    [false, {}, 'error'],
+  ]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-before-pdf-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    prepareWorkspace(dir, { '问题一': options.waitingForMaterial ? 'FIRST_PASS_UNKNOWN' : 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+    fs.unlinkSync(path.join(dir, '论文', '论文.pdf'));
+    const fixture = createRunnerFixture(dir, marker ? materialMessages : () => resultMessages('no-pdf'), () => {
+      const evidence = makeEvidence(options);
+      evidence.generalCapabilities.repairableGaps.push(
+        { capabilityId: 'paper_traceability', status: 'UNKNOWN', reason: 'PAPER_MISSING' },
+        { capabilityId: 'paper_figures', status: 'REVIEW_REQUIRED', reason: 'PAPER_FIGURES_INSUFFICIENT' },
+      );
+      evidence.generalCapabilities.completionEligible = false;
+      return evidence;
+    }, true);
+    await fixture.run();
+    assert.equal(fixture.wsState.status, expected);
+    assert.ok(!fixture.emitted.some(event => event.type === 'done'));
+    if (expected === 'waiting_material') assert.equal(fixture.queryCalls.length, 1);
+  }
+});
+
+test('reopening a project preserves incomplete delivery and the material pause independently of validation', async t => {
+  const lifecycle = require(path.join(kernel, 'src/services/modeling-v3/task-lifecycle'));
+  const { runModelingPostRun, recordMaterialPause } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-reopen-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_UNKNOWN', '问题二': 'FIRST_PASS_PASS' });
+  const evidence = await runModelingPostRun(dir, null, { contractVersion: 1, finalize: true });
+  const validation = evidence.lifecycle.scientificValidationStatus;
+  assert.equal(lifecycle.readTaskLifecycle(dir).completionStatus, 'INCOMPLETE');
+  recordMaterialPause(dir, evidence);
+  const reopened = lifecycle.readTaskLifecycle(dir);
+  assert.equal(reopened.completionStatus, 'NEEDS_MATERIAL');
+  assert.equal(reopened.executionStatus, 'WAITING_MATERIAL');
+  assert.equal(reopened.scientificValidationStatus, validation);
+  const report = name => JSON.parse(fs.readFileSync(path.join(dir, '求解', name), 'utf8'));
+  assert.equal(report('status-report.json').completionEligible, false);
+  assert.equal(report('status-report.json').completionStatus, 'NEEDS_MATERIAL');
+  assert.equal(report('quality-report.json').statusDimensions.completionStatus, 'NEEDS_MATERIAL');
 });

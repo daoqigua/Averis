@@ -27,6 +27,7 @@ const REPAIRABLE_CAPABILITY_IDS = new Set([
   'engine_participation',
   'validation_integrity',
   'paper_traceability',
+  'paper_figures',
 ]);
 
 function readJson(file) {
@@ -147,6 +148,7 @@ function unavailablePublicInputs(requirements) {
     item.sourceType === 'public_source'
     && ['PUBLIC_SOURCE_UNAVAILABLE', 'SEARCH_TOOL_UNAVAILABLE', 'NETWORK_DISABLED'].includes(item.acquisitionStatus)
     && publicSearchIsRecorded(item)
+    && nonEmpty(item.description) && nonEmpty(item.source) && nonEmpty(item.impact)
   ));
 }
 
@@ -985,6 +987,17 @@ function numericBindingCount(input) {
   return count;
 }
 
+function assessPaperFigures(workDir, plotQuestions = []) {
+  const counts = new Map(plotQuestions.map(item => [item.question, item.includedDistinctCount]));
+  const questions = expectedQuestionEntries(workDir).map(({ questionDirectory: question }) => {
+    const count = counts.get(question) || 0;
+    return { question, count, missing: Math.max(0, 6 - count) };
+  });
+  const short = questions.some(item => item.missing);
+  return capability('paper_figures', '论文图表数量与引用', short ? 'REVIEW_REQUIRED' : questions.length ? 'PASS' : 'NOT_APPLICABLE',
+    short ? 'PAPER_FIGURES_INSUFFICIENT' : 'PAPER_FIGURE_COUNT_CHECKED', { questions, scope: '图表信息量及科学意义需人工复核' });
+}
+
 function assessPaperTraceability(workDir) {
   const pdf = path.join(workDir, '论文', '论文.pdf');
   const consistencyInputPath = path.join(workDir, '论文', 'paper-consistency-input.json');
@@ -1180,7 +1193,14 @@ function completionEligibility(capabilities, workDir = '') {
   const inputRequirements = [
     ...(Array.isArray(method?.evidence?.inputRequirements) ? method.evidence.inputRequirements : []),
     ...firstPassInputs,
-  ].map(item => ({ ...item, question: questionDirectory(item.question) }));
+  ].map(item => ({
+    ...item, question: questionDirectory(item.question),
+    description: text(item.description || item.name || item.material),
+    source: text(item.source || item.neededSource || item.sourceReference),
+    impact: text(item.impact || item.blockingEffect),
+    sourceType: text(item.sourceType).toLowerCase(),
+    acquisitionStatus: text(item.acquisitionStatus).toUpperCase(),
+  }));
   const userInputRequirements = requiredUserInputs(workDir, inputRequirements);
   const userInputQuestions = new Set(userInputRequirements.map(item => text(item.question)).filter(Boolean));
   const publicRequirements = publicResearchInputs(inputRequirements);
@@ -1202,12 +1222,17 @@ function completionEligibility(capabilities, workDir = '') {
   const addGap = (target, item, actionability, details = {}) => target.push({
     capabilityId: item.id, actionability, status: item.status, reason: item.reason, ...details,
   });
-  const inputDetails = requirements => ({
-    questions: [...new Set(requirements.map(input => input.question).filter(Boolean))], requirements,
-  });
+  const inputDetails = requirements => {
+    const unique = new Map();
+    for (const input of requirements) {
+      const key = JSON.stringify([input.question, input.source, input.description]);
+      if (!unique.has(key)) unique.set(key, input);
+    }
+    return { questions: [...new Set(requirements.map(input => input.question).filter(Boolean))], requirements: [...unique.values()] };
+  };
   for (const item of capabilities) {
-    if (capabilityIsClosed(item)) continue;
     if (item.id === 'method_contract') {
+      if (capabilityIsClosed(item) && !firstPassInputs.length) continue;
       if (userInputRequirements.length) {
         addGap(inputBlockedGaps, item, 'USER_INPUT_REQUIRED', inputDetails(userInputRequirements));
       }
@@ -1217,7 +1242,7 @@ function completionEligibility(capabilities, workDir = '') {
         });
       }
       if (unavailablePublicRequirements.length) {
-        addGap(humanReviewGaps, item, 'PUBLIC_SOURCE_UNAVAILABLE', {
+        addGap(inputBlockedGaps, item, 'USER_INPUT_REQUIRED', {
           reason: 'PUBLIC_SOURCE_UNAVAILABLE', ...inputDetails(unavailablePublicRequirements),
         });
       }
@@ -1231,6 +1256,7 @@ function completionEligibility(capabilities, workDir = '') {
       if (hasLocalIssues) addGap(repairableGaps, item, 'LOCAL_REWORK');
       continue;
     }
+    if (capabilityIsClosed(item)) continue;
     const questions = Array.isArray(item.evidence?.questions) ? item.evidence.questions : [];
     if (['solver_receipt', 'validation_integrity'].includes(item.id) && questions.length) {
       const groups = { local: [], input: [], review: [] };
@@ -1242,14 +1268,21 @@ function completionEligibility(capabilities, workDir = '') {
           && (item.id === 'solver_receipt'
             ? question.reason === 'RUN_MANIFEST_MISSING'
             : inputDependentValidationReasons.has(question.reason));
-        if (missingInputDependent && userInputQuestions.has(name)) groups.input.push(name);
-        else if (missingInputDependent && unavailableQuestions.has(name)) groups.review.push(name);
+        if (missingInputDependent && (userInputQuestions.has(name) || unavailableQuestions.has(name))) groups.input.push(name);
         else if (item.id === 'validation_integrity' && documentedValidationLimitation(question)) groups.review.push(name);
         else groups.local.push(name);
       }
       if (groups.input.length) addGap(inputBlockedGaps, item, 'USER_INPUT_REQUIRED', { questions: groups.input });
       if (groups.review.length) addGap(humanReviewGaps, item, 'HUMAN_REVIEW', { questions: groups.review });
       if (groups.local.length) addGap(repairableGaps, item, 'LOCAL_REWORK', { questions: groups.local });
+      continue;
+    }
+    if (item.id === 'paper_figures') {
+      const short = questions.filter(q => q.missing);
+      addGap(repairableGaps, item, 'LOCAL_REWORK', {
+        questions: short.map(q => q.question),
+        detail: short.map(q => q.question + ' 已引用 ' + q.count + ' 张，缺 ' + q.missing + ' 张').join('、'),
+      });
       continue;
     }
     if (REPAIRABLE_CAPABILITY_IDS.has(item.id)) addGap(repairableGaps, item, 'LOCAL_REWORK');
@@ -1287,6 +1320,7 @@ function assessGeneralCapabilities(workDir, options = {}) {
     assessEngineParticipation(workDir),
     assessValidationIntegrity(workDir),
     assessPaperTraceability(workDir),
+    assessPaperFigures(workDir, options.plotQuestions),
     assessUsageDisclosure(workDir),
   ];
   const status = aggregateStatus(capabilities.map(item => item.status));

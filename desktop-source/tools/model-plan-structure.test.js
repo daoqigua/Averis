@@ -72,3 +72,23 @@ test('empty transition fields do not count as dynamic model evidence', () => {
   assert.equal(result.features.dynamicTransition, false);
   assert.deepEqual(result.reasons, ['NO_SUPPORTED_STRUCTURE_IDENTIFIED']);
 });
+
+test('structured transition, network and randomness fields retain their evidence', () => {
+  const model = relationships => ({
+    family: 'simulation',
+    structure: { quantities: { stateVariableCount: 2 }, relationships },
+  });
+  for (const transition of [{ equation: 'x[t+1] = A x[t]' }, [{ matrix: [[1, 0], [0, 1]] }]]) {
+    assert.equal(recognizeModelStructure(model({ transition })).status, 'PASS');
+  }
+  const source = [{ distribution: 'uniform', seed: 0 }];
+  const result = recognizeModelStructure(model({ randomness: true, randomnessSource: source, network: { nodes: ['s', 't'] } }));
+  assert.equal(result.status, 'PASS');
+  assert.equal(result.features.network, true);
+  assert.deepEqual(result.features.declaredRandomnessSource, source);
+  for (const empty of [[], {}, [' '], { key: [false, null, ''] }]) {
+    assert.equal(recognizeModelStructure(model({ transition: empty })).status, 'UNKNOWN');
+    assert.equal(recognizeModelStructure(model({ randomness: true, randomnessSource: empty })).status, 'REVIEW_REQUIRED');
+    assert.equal(readFeatures(model({ network: empty })).network, false);
+  }
+});

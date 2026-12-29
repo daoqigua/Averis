@@ -23,7 +23,7 @@ const { createLedger, sanitizeError } = require('../modeling-v3/task-ledger');
 const { readTaskStream, canResumeStream, streamFailureMessage } = require('./stream-recovery');
 const { inferProviderFromConfig } = require('../modeling-v3/provider-usage');
 const { normalizeUsage, buildUsageRecord } = require('../modeling-v3/cost-recorder');
-const { runModelingPostRun } = require('../modeling-v3/local-validation');
+const { runModelingPostRun, recordMaterialPause } = require('../modeling-v3/local-validation');
 const { assessQuestionFirstPass } = require('../modeling-v3/question-progress');
 const { taskContractVersion } = require('../modeling-v3/general-capability');
 const {
@@ -123,6 +123,7 @@ function createRunner(ctx) {
     let preFinishEvidence = null;
     let preFinishBlockingGaps = [];
     let preFinishBaseIncomplete = '';
+    const missingPdf = '论文/论文.pdf 未生成（还未编译）';
     let bestEffortScientificReview = false;
     // 定时器句柄 + 收尾幂等标记：所有退出路径（含 SDK 中止/网络异常导致 run() reject）都必须清掉
     //   这两个定时器。否则旧任务的定时器会残留并持续触发，把**旧任务**的「超过180分钟无响应」误报
@@ -295,18 +296,12 @@ function createRunner(ctx) {
       }
     }, 30000);
 
-    function finish(ok, terminalStatus = '', terminalData = {}) {
+    function finish(ok, terminalStatus = '') {
       if (_finished) return ok;          // 幂等：同一 run 只清一次定时器/状态，finally 兜底时不重复执行
       _finished = true;
-      if (wbRun) try {
-        if (terminalStatus === 'waiting_material') {
-          wb.runEvent(workDir, wbRun, 'state', {
-            status: terminalStatus, completionStatus: terminalData.completionStatus || 'NEEDS_MATERIAL',
-            missingItems: terminalData.missingItems || [],
-          });
-        } else {
-          wb.endRun(workDir, wbRun, ok, _ac?.signal?.aborted);
-        }
+      // Persist a pause once via the state event after the manifest is written.
+      if (wbRun && terminalStatus !== 'waiting_material') try {
+        wb.endRun(workDir, wbRun, ok, _ac?.signal?.aborted);
       } catch (e) { console.warn('运行快照收尾失败:', e.message); }
       clearTimeout(totalTimer); clearInterval(stuckTimer);
       if (typeof onQuery === 'function') onQuery(null);
@@ -351,8 +346,8 @@ function createRunner(ctx) {
     let networkEnabled = providedNetworkEnabled;
     if (typeof networkEnabled !== 'boolean') try {
       const netVal = dbModule.getSetting('aiNetwork', '1');
-      networkEnabled = (netVal === '1' || netVal === 1 || netVal === true || netVal === undefined || netVal === '');
-    } catch (e) { networkEnabled = true; }
+      networkEnabled = (netVal === '1' || netVal === 1 || netVal === true);
+    } catch (e) { networkEnabled = false; }
     if (apiConfig?.dataSource === 'local') networkEnabled = false;
 
     // 工作区边界（不再使用沙箱，也不做路径拦截）：
@@ -471,7 +466,7 @@ function createRunner(ctx) {
     let _lastGateSignature = '';
     let _gateNoProgressRounds = 0;
 
-    async function runEnforcedCompletionGate(workspaceDir) {
+    async function runEnforcedCompletionGate(workspaceDir, materialRequested) {
       if (!contractEnforcedAtStart) return null;
       try {
         send('text', { content: '\n> 正在运行完成前证据门（本地验证、工作簿契约、论文追溯与通用能力检查）...\n\n' });
@@ -483,7 +478,7 @@ function createRunner(ctx) {
         return {
           evidence,
           report,
-          gaps: blockingGaps(report),
+          gaps: blockingGaps(report, materialRequested),
         };
       } catch (error) {
         const detail = String(error?.message || error);
@@ -563,24 +558,6 @@ function createRunner(ctx) {
           missing.push('求解计划题为 ' + expectedCount + ' 个问题，但只建了 ' + problemDirs.length + ' 个问题目录（' + problemDirs.join('、') + '）');
         }
 
-        // 3b. 识别伪问题目录：目录 .py 内容为流程步骤（读题/计划/论文/编译），判定为「非数学问题」，提示删除
-        const PROCESS_RE = /读题分析|制定求解计划|撰写论文|编译排版|读数据|流程步骤/i;
-        const pseudoDirs = [];
-        for (const d of problemDirs) {
-          const dirPath = path.join(solveDir, d);
-          try {
-            for (const f of fs.readdirSync(dirPath)) {
-              if (f.endsWith('.py')) {
-                const pyContent = fs.readFileSync(path.join(dirPath, f), 'utf-8').slice(0, 2000);
-                if (PROCESS_RE.test(pyContent)) { pseudoDirs.push(d); break; }
-              }
-            }
-          } catch {}
-        }
-        if (pseudoDirs.length > 0) {
-          missing.push(pseudoDirs.join('、') + ' 是流程步骤（读题/计划/论文/编译），不是数学问题，请删除这些目录，只保留真正的"问题X"目录');
-        }
-
         // 4. 计算型问题必须保留实现文件；声明为解析型的问题检查推导产物。
         const missingSolverImplementation = [];
         let modelPlanModels = [];
@@ -590,7 +567,6 @@ function createRunner(ctx) {
         } catch {}
         const firstPassByQuestion = new Map(assessQuestionFirstPass(workDir).questions.map(item => [item.questionDirectory, item]));
         for (const d of problemDirs) {
-          if (pseudoDirs.includes(d)) continue;
           const firstPass = firstPassByQuestion.get(d);
           // New tasks rely on validated execution receipts or analytical records, not a fixed file extension.
           if (enforcedContract && firstPass && firstPass.firstPassStatus !== 'PENDING') continue;
@@ -635,7 +611,7 @@ function createRunner(ctx) {
 
         // 7. PDF 未生成则提示（复用顶部 pdfPath；PDF 存在时已在上方短路返回完成）
         if (!fs.existsSync(pdfPath)) {
-          missing.push('论文/论文.pdf 未生成（还未编译）');
+          missing.push(missingPdf);
         }
       } catch {}
       return missing.length > 0 ? missing.join('；') : '';
@@ -1032,6 +1008,7 @@ function createRunner(ctx) {
         }
 
         // 假完成检测：先检查论文/求解基础产物，再对新任务运行真实完成前证据门。
+        const requestedMaterial = typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) ? needsMaterialItems : [];
         // 关键点：能力门必须在 Agent 结束前运行；否则报告只能在“已完成”之后追认，无法促成修复。
         if (!isSurvey && !isDiscussion && !isModify && hasProject) {
           let incomplete = checkTaskCompletion(workDir);
@@ -1039,8 +1016,10 @@ function createRunner(ctx) {
           preFinishBlockingGaps = [];
           preFinishBaseIncomplete = incomplete;
           let gate = null;
-          if (!incomplete) {
-            gate = await runEnforcedCompletionGate(workDir);
+          if (!incomplete || incomplete === missingPdf) {
+            gate = await runEnforcedCompletionGate(workDir, requestedMaterial.length);
+            // Defer compilation only for a material pause. Keep the PDF requirement for final delivery.
+            if (incomplete === missingPdf && (requestedMaterial.length || gate?.report?.inputBlockedGaps?.length)) incomplete = '';
             if (gate?.report) {
               preFinishEvidence = gate.evidence;
               preFinishBlockingGaps = gate.gaps;
@@ -1200,14 +1179,19 @@ function createRunner(ctx) {
           if (preFinishEvidence) postRunEvidence = preFinishEvidence;
         }
         const capabilityReport = postRunEvidence.generalCapabilities || null;
-        const capabilityGaps = capabilityReport?.enforced
-          ? blockingGaps(capabilityReport)
+        const finalGaps = capabilityReport?.enforced
+          ? blockingGaps(capabilityReport, !isModify && requestedMaterial.length)
           : preFinishBlockingGaps;
         const pendingHumanReview = capabilityReport?.enforced
-          ? (capabilityReport.humanReviewGaps || [])
+          ? [...(capabilityReport.humanReviewGaps || [])]
           : [];
+        // Only the final validation gaps can be handed off. Material and method gates remain independent.
+        bestEffortScientificReview = bestEffortScientificReview && finalPostRunOk
+          && !pendingHumanReview.some(item => item.status === 'FAIL')
+          && canHandOffScientificReview(capabilityReport, finalGaps, assessQuestionFirstPass(workDir).complete, preFinishBaseIncomplete);
+        const capabilityGaps = bestEffortScientificReview ? [] : finalGaps;
         if (bestEffortScientificReview) {
-          pendingHumanReview.push(...capabilityGaps.map(item => ({
+          pendingHumanReview.push(...finalGaps.map(item => ({
             ...item,
             actionability: 'HUMAN_REVIEW_AFTER_BEST_EFFORT',
           })));
@@ -1221,6 +1205,8 @@ function createRunner(ctx) {
         const contractBlocked = Boolean(preFinishBaseIncomplete)
           || (contractEnforced && (
             !capabilityReport
+            || missingUserInputs.length > 0
+            || capabilityGaps.length > 0
             || (!capabilityReport.completionEligible && !bestEffortScientificReview)
             || qualityStatus === 'FAIL'
             || !finalPostRunOk
@@ -1233,11 +1219,13 @@ function createRunner(ctx) {
           : contractBlocked
             ? 'INCOMPLETE'
             : (postRunEvidence.lifecycle?.completionStatus || 'COMPLETE');
-        const finalStatus = postRunEvidence.lifecycle?.finalStatus || 'UNKNOWN';
+        const agentMissingItems = !isModify && !isDiscussion && completionStatus !== 'TEAM_REVIEW_PENDING'
+          ? requestedMaterial : [];
         const blockedReason = [
-          preFinishBaseIncomplete ? '基础交付缺失：' + preFinishBaseIncomplete : '',
+          agentMissingItems.length ? 'Agent 请求补充材料：' + agentMissingItems.join('、') : '',
+          preFinishBaseIncomplete === missingPdf ? missingPdf : preFinishBaseIncomplete ? '基础交付缺失：' + preFinishBaseIncomplete : '',
           capabilityGaps.length
-            ? '通用能力门未关闭：' + capabilityGaps.map(item => item.capabilityId + '(' + item.reason + ')').join('、')
+            ? '通用能力门未关闭：' + capabilityGaps.map(item => item.detail || item.capabilityId + '(' + item.reason + ')').join('、')
             : '',
           missingUserInputs.length
             ? '需补充外部材料：' + missingUserInputs.map(item => {
@@ -1255,20 +1243,25 @@ function createRunner(ctx) {
           contractEnforced && !finalPostRunOk ? '正式收尾验证未成功执行' : '',
           contractEnforced && !capabilityReport ? '完成前证据门没有生成通用能力报告' : '',
         ].filter(Boolean).join('；') || '完成前证据门未通过';
-        const waitingForMaterial = contractBlocked
-          && missingUserInputs.length > 0
-          && capabilityGaps.length === 0
-          && qualityStatus !== 'FAIL'
-          && !preFinishBaseIncomplete;
+        const waitingForMaterial = !isModify && !isDiscussion && finalPostRunOk
+          && (missingUserInputs.length > 0 || agentMissingItems.length > 0)
+          && (!contractEnforced || capabilityReport?.enforced)
+          && capabilityGaps.length === 0 && qualityStatus !== 'FAIL' && scientificValidationStatus !== 'FAIL'
+          && !pendingHumanReview.some(item => item.status === 'FAIL')
+          && (!preFinishBaseIncomplete || preFinishBaseIncomplete === missingPdf);
+        if (waitingForMaterial && postRunEvidence.statusReport) {
+          try { recordMaterialPause(workDir, postRunEvidence); }
+          catch (error) { send('text', { content: '补件状态报告写入失败：' + error.message }); }
+        }
+        const finalStatus = postRunEvidence.lifecycle?.finalStatus || 'UNKNOWN';
         const terminalCompletionStatus = waitingForMaterial ? 'NEEDS_MATERIAL' : completionStatus;
-        const missingMaterialItems = missingUserInputs.flatMap(item => (Array.isArray(item.requirements) ? item.requirements : [])
-          .map(requirement => [item.questions?.join('、') || '', requirement.description || '', requirement.source || ''].filter(Boolean).join(' · ')));
-        finish(!contractBlocked, waitingForMaterial ? 'waiting_material' : '', {
-          completionStatus: terminalCompletionStatus,
-          missingItems: missingMaterialItems,
-        });
+        const requested = missingUserInputs.flatMap(item => (item.requirements || []).map(requirement =>
+          [requirement.question || item.questions?.join('、'), requirement.sourceType === 'public_source' ? '公开资料' : '', requirement.description, requirement.source].filter(Boolean).join(' · ')));
+        const missingMaterialItems = [...new Set([...requested, ...agentMissingItems])].slice(0, 20);
+        finish(!contractBlocked, waitingForMaterial ? 'waiting_material' : '');
         try {
           const manifest = buildArtifactManifest(workDir, {
+            status: waitingForMaterial ? 'waiting_material' : contractBlocked ? 'blocked' : 'completed',
             taskId: taskLogId || '', model: apiConfig?.model || '',
             solveScheme: ctx.db?.getSetting ? ctx.db.getSetting('solveScheme', '') : '',
             paperFormat: ctx.db?.getSetting ? ctx.db.getSetting('paperFormat', '') : '',
@@ -1279,16 +1272,20 @@ function createRunner(ctx) {
             validation: postRunEvidence.validation, paper: postRunEvidence.paper, quality: postRunEvidence.quality, plotUsage: postRunEvidence.plotUsage,
             paperQuality: postRunEvidence.paperQuality,
             modelingCore: postRunEvidence.modelingCore,
-            lifecycle: postRunEvidence.lifecycle,
+            lifecycle: waitingForMaterial ? {
+              ...postRunEvidence.lifecycle, executionStatus: 'WAITING_MATERIAL', completionStatus: terminalCompletionStatus,
+            } : postRunEvidence.lifecycle,
             provenance: readProvenance(workDir),
             provenanceEnvelope: postRunEvidence.provenance || null,
           });
           writeArtifactManifest(workDir, manifest);
         } catch (e) { try { require('../../core/logger').warn('[ModelingV3] 产物清单写入失败: ' + (e.message || e)); } catch {} }
-        if (contractBlocked) {
+        if (contractBlocked || waitingForMaterial) {
           if (ctx.workspace) {
-            if (waitingForMaterial) ctx.workspace.markTaskStopped(projectPath, 'waiting_material');
-            else ctx.workspace.markTaskError(projectPath, { message: blockedReason });
+            if (waitingForMaterial) {
+              ctx.workspace.markTaskStopped(projectPath, 'waiting_material');
+              ctx.workspace.writeWsState(projectPath, { completionStatus: terminalCompletionStatus, missingItems: missingMaterialItems }, 'solve');
+            } else ctx.workspace.markTaskError(projectPath, { message: blockedReason });
           }
           closeOpenBlocks(waitingForMaterial ? 'waiting_material' : 'error', blockedReason);
           const terminalMessage = (waitingForMaterial ? '⚠️ 首轮求解已结束，部分问题等待补充材料。\n\n' : '⚠️ 任务执行结束，但完成前证据门未通过。\n\n')
@@ -1344,8 +1341,8 @@ function createRunner(ctx) {
             modelingCoreStatus: postRunEvidence.modelingCore?.status || 'UNKNOWN',
             lifecycleStatus: postRunEvidence.lifecycle?.executionStatus || 'COMPLETED',
             generalCapabilityStatus: capabilityReport?.status || 'NOT_APPLICABLE',
-            blockingGaps: bestEffortScientificReview ? [] : capabilityGaps,
-            reviewGaps: bestEffortScientificReview ? capabilityGaps : [],
+            blockingGaps: capabilityGaps,
+            reviewGaps: bestEffortScientificReview ? finalGaps : [],
           });
           send('state', {
             status: 'done',
@@ -1361,14 +1358,15 @@ function createRunner(ctx) {
           const metadata = {
             ...usageRecord,
             completionStatus: terminalCompletionStatus || completionStatus,
-            completionEligible: capabilityReport?.completionEligible ?? !contractBlocked,
+            completionEligible: !waitingForMaterial && !contractBlocked && (capabilityReport?.completionEligible ?? true),
+            ...(waitingForMaterial ? { missingItems: missingMaterialItems } : {}),
             qualityStatus,
             scientificValidationStatus,
             finalStatus,
-            blockingGaps: bestEffortScientificReview ? [] : capabilityGaps,
+            blockingGaps: capabilityGaps,
             inputBlockedGaps: missingUserInputs,
             humanReviewGaps: pendingHumanReview,
-            reviewGaps: bestEffortScientificReview ? capabilityGaps : [],
+            reviewGaps: bestEffortScientificReview ? finalGaps : [],
             ...(contractBlocked && !waitingForMaterial ? { errorMessage: blockedReason } : {}),
           };
           try { ctx.db.prepare("UPDATE task_logs SET status = ?, finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?").run(logStatus, durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {
@@ -1409,7 +1407,7 @@ function createRunner(ctx) {
                 : '⚠️ 你还没有完成全部任务！系统检测到以下缺失：\n' + incomplete + '\n\n' +
                 '你必须继续执行，直到满足以下全部条件：\n' +
                 '1. 每问根据解法保留真实执行回执与可执行求解文件，纯解析题保留题目目录内可复核的推导产物\n' +
-                '2. 题意或结果确实需要图表时再生成并核对图片；不需要图表的题目无需为了完成检查而造图\n' +
+                '2. 每题至少六张承载实际数据、结果或验证信息的图表并在论文引用，流程图另计。不得用重复、空白或无关图片凑数\n' +
                 '3. 论文/论文.tex 已写入完整内容（包含所有章节：摘要、问题重述、问题分析、模型假设、符号说明、模型建立与求解、模型检验、模型优缺点评价、参考文献、附录）\n' +
                 '4. xelatex 编译生成了 论文/论文.pdf\n\n' +
                 '现在从断点继续，不要重做已完成的部分。';

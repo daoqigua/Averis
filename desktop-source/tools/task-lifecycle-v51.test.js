@@ -207,8 +207,9 @@ test('installer patches isolated exact-source fixtures idempotently and generate
   assert.ok(runner.includes('appendStreamText(_blkByIndex.get(idx)?.type, event.delta.text)'));
   assert.ok(runner.includes('const _needsDataTracker = (function createNeedsDataTracker()'));
   assert.ok(runner.includes('})(); /* averis-task-lifecycle-v51-needs-data-instance-v3 */'));
-  assert.ok(runner.includes("status: 'waiting_material'"));
-  assert.ok(runner.includes("if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems)"));
+  assert.ok(runner.includes('const agentMissingItems ='));
+  assert.ok(runner.includes('const waitingForMaterial ='));
+  assert.ok(!runner.includes("finish(true, 'waiting_material'"), 'native runner shares the terminal record');
   const promptModes = [
     { isModify: false, discussionMode: false, enabled: true },
     { isModify: false, discussionMode: true, enabled: false },
@@ -233,8 +234,19 @@ test('installer patches isolated exact-source fixtures idempotently and generate
   assert.ok(statusSource.includes("'waiting_user', 'waiting_material'"));
 });
 
-test('patched runner executes tracker and terminal lifecycle branches with review priority and one finish', () => {
+function makeLegacyKernelFixture() {
   const kernel = makeKernelFixture();
+  const file = path.join(kernel, 'src/services/task/runner.js');
+  const runner = fs.readFileSync(file, 'utf8');
+  const start = runner.indexOf('        const agentMissingItems =');
+  const end = runner.indexOf('        try {\n          const manifest = buildArtifactManifest', start);
+  assert.ok(start >= 0 && end > start);
+  fs.writeFileSync(file, runner.slice(0, start) + '        finish(!contractBlocked);\n' + runner.slice(end), 'utf8');
+  return kernel;
+}
+
+test('patched legacy runner executes tracker and terminal lifecycle branches with review priority and one finish', () => {
+  const kernel = makeLegacyKernelFixture();
   patch.install(kernel);
   const runner = fs.readFileSync(path.join(kernel, 'src/services/task/runner.js'), 'utf8');
 
@@ -310,7 +322,7 @@ test('patched runner executes tracker and terminal lifecycle branches with revie
 });
 
 test('installer upgrades v1/v2 cached lifecycle patches and remains idempotent', () => {
-  const kernel = makeKernelFixture();
+  const kernel = makeLegacyKernelFixture();
   patch.install(kernel);
   const runnerFile = path.join(kernel, 'src/services/task/runner.js');
   let runner = fs.readFileSync(runnerFile, 'utf8');
@@ -429,7 +441,7 @@ test('network policy IPC returns only a fail-closed boolean and preload exposes 
     assert.deepEqual(result, { success: true, enabled: true });
     assert.deepEqual(settingCalls, [['aiNetwork', '1']]);
   }
-  for (const value of [false, 0, '0', 'true', 'yes', null, {}, ['1']]) {
+  for (const value of [false, 0, '0', 'true', 'yes', null, undefined, '', {}, ['1']]) {
     rawValue = value;
     const result = await handler();
     assert.deepEqual(Object.keys(result).sort(), ['enabled', 'success']);

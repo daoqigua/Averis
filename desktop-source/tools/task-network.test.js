@@ -60,7 +60,11 @@ function makeLaunchFixture(workDir, rawPolicy) {
     db: {
       // Intentionally stale to prove the prompt uses the same narrow policy lookup as the runner.
       getAllSettings: () => ({ aiNetwork: rawPolicy === '0' ? '1' : '0' }),
-      getSetting(key, fallback) { policyReads.push([key, fallback]); return rawPolicy; },
+      getSetting(key, fallback) {
+        policyReads.push([key, fallback]);
+        if (rawPolicy instanceof Error) throw rawPolicy;
+        return rawPolicy;
+      },
       prepare: () => ({ run() {} }),
     },
     workspace: { readWsState: () => ({}), markTaskStarted() {} },
@@ -69,7 +73,7 @@ function makeLaunchFixture(workDir, rawPolicy) {
 }
 
 test('normal launch pins one saved network policy into both the prompt and runner', async () => {
-  for (const rawPolicy of ['1', 1, true, undefined, '', '0', 0, false, null]) {
+  for (const rawPolicy of ['1', 1, true, undefined, '', '0', 0, false, null, new Error('unavailable')]) {
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-network-launch-'));
     try {
       const fixture = makeLaunchFixture(workDir, rawPolicy);
@@ -78,7 +82,7 @@ test('normal launch pins one saved network policy into both the prompt and runne
         prompt: 'Run a generic modeling problem',
         apiConfig: { apiBase: 'http://127.0.0.1:1/anthropic', apiKey: 'fixture-only', apiModel: 'fixture-only', apiFormat: 'anthropic' },
       });
-      const expected = ['1', 1, true, undefined, ''].includes(rawPolicy);
+      const expected = ['1', 1, true].includes(rawPolicy);
       assert.equal(result.success, true);
       assert.deepEqual(fixture.policyReads, [['aiNetwork', '1']]);
       assert.equal(fixture.launched().networkEnabled, expected);

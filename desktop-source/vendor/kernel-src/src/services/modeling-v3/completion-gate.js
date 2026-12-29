@@ -8,15 +8,19 @@ const REPAIR_GUIDANCE = Object.freeze({
   solver_receipt: '对实际运行了代码或求解器的问题补齐 求解/问题X/结果/run-manifest.json，写真实 solver id/kind/version/command/exitCode、parametersSha256、inputs/outputs 与真实 SHA-256。问题目录外的共享输出必须在对应 outputs 条目写 question/questionId。纯解析问题保留 question-first-pass.json 的 FIRST_PASS_ANALYTIC 方法说明和题目目录内推导产物，求解器回执标为不适用；科学验证状态仍由独立验证证据判定。',
   engine_participation: '要么在 求解/引擎输入.json 写出可执行 spec 并让求解器消费引擎输出，要么删除 model-plan 中未执行的 engine/engines 声明；不得只凭 family=simulation 声称专业引擎参与。',
   validation_integrity: '补齐/修正每问 validation-input.json 与独立验证证据；缺少独立实现、声明案例未执行或验证报告缺失时不能标 PASS。',
+  paper_figures: '每题至少六张有实际信息的图表，存入对应题目的图片目录并在论文正文引用。流程图、空白、损坏或重复图片不计，图表内容需人工核对。',
   paper_traceability: '补齐 论文/paper-consistency-input.json 中可机器复算的数值绑定，并修复 paper-consistency-report.json / paper-quality-report.json 的失败项。',
 });
 
-function blockingGaps(report) {
+function blockingGaps(report, materialRequested = false) {
   if (!report?.enforced) return [];
   // Only machine-repairable gaps may trigger an automatic rework turn.  Items
   // such as human review / edit disclosure require a person, so letting them
   // drive the rework loop burns tokens without ever closing the gate.
-  return Array.isArray(report.repairableGaps) ? report.repairableGaps : [];
+  const gaps = Array.isArray(report.repairableGaps) ? report.repairableGaps : [];
+  if (!materialRequested && !report.inputBlockedGaps?.length) return gaps;
+  // Final paper delivery is deferred until the inputs arrive. Failed checks still need repair.
+  return gaps.filter(item => item.status === 'FAIL' || !['PAPER_MISSING', 'PAPER_FIGURES_INSUFFICIENT'].includes(item.reason));
 }
 
 function humanReviewGaps(report) {
@@ -53,6 +57,7 @@ function buildQuestionFirstPassContinuationPrompt(queue) {
 function summarizeGaps(report, limit = 8) {
   const gaps = blockingGaps(report);
   return gaps.slice(0, limit).map(item => {
+    if (item.detail) return '- ' + item.capabilityId + ' ' + item.detail;
     const capability = (report.capabilities || []).find(entry => entry.id === item.capabilityId);
     const detail = capability?.evidence ? JSON.stringify(capability.evidence).slice(0, 900) : '';
     return `- ${item.capabilityId}: ${item.status} / ${item.reason || 'UNKNOWN'}${detail ? '\n  证据: ' + detail : ''}`;
@@ -72,7 +77,7 @@ function buildCapabilityContinuationPrompt(report, attempt = 1, maxAttempts = 5)
   const publicResearchGuidance = publicResearchRequired
     ? [
       '联网检索缺口处理：当前 Agent 网络权限开启时，先用可用的网络检索工具查官方或原始公开来源，记录链接、访问时间、字段单位、适用范围与数据提取方法。来源数值要通过单位/范围/量纲核对，必要时做敏感性分析。',
-      '若会话未提供网络工具或检索无可靠结果，记录真实的工具限制、搜索词和已核对来源，并把该项留在 REVIEW_REQUIRED；不要要求用户上传公开数据，也不要声称已完成实际检索。',
+      '不可替代的公开资料仍缺失时保留 public_source。记录 PUBLIC_SOURCE_UNAVAILABLE 和 searchAttempt 的 query、checkedAt、results。联网关闭时记录 NETWORK_DISABLED，工具不可用时记录 SEARCH_TOOL_UNAVAILABLE 和 searchAttempt.unavailableReason。禁止虚构检索，完成其余工作后等待补充。',
     ].join('\n')
     : '';
   return [

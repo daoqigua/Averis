@@ -377,7 +377,7 @@ test('public data still requests agent research instead of waiting for a user at
   assert.equal(eligibility.repairableGaps[0].questions[0], '问题一');
 });
 
-test('reported unavailable public data stays under review and is never shown as waiting for the user', () => {
+test('a documented unsuccessful public search pauses for the required source', () => {
   const eligibility = completionEligibility([{
     id: 'method_contract',
     status: 'UNKNOWN',
@@ -399,10 +399,11 @@ test('reported unavailable public data stays under review and is never shown as 
     },
   }]);
 
-  assert.deepEqual(eligibility.inputBlockedGaps, []);
   assert.deepEqual(eligibility.repairableGaps, []);
-  assert.equal(eligibility.humanReviewGaps[0].reason, 'PUBLIC_SOURCE_UNAVAILABLE');
-  assert.equal(eligibility.completionStatus, 'PARTIAL');
+  assert.equal(eligibility.inputBlockedGaps[0].reason, 'PUBLIC_SOURCE_UNAVAILABLE');
+  assert.equal(eligibility.inputBlockedGaps[0].requirements[0].sourceType, 'public_source');
+  assert.equal(eligibility.completionStatus, 'INCOMPLETE');
+  assert.equal(eligibility.eligible, false);
 });
 
 test('a source path that exists in the workspace is not classified as missing user material', () => {
@@ -442,3 +443,89 @@ test('a user-material wait does not mask a separate human-review gap', () => {
   assert.ok(eligibility.humanReviewGaps.some(item => item.capabilityId === 'usage_disclosure'));
 });
 
+test('first-pass and model-plan requirements produce one prompt per item and question', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-input-union-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const method = capabilitiesWithMissingInput()[0];
+  const input = method.evidence.inputRequirements[0];
+  writeJson(path.join(dir, '题目/problem-spec.json'), { questions: [{ id: '问题一' }] });
+  writeJson(path.join(dir, '求解/question-first-pass.json'), {
+    schemaVersion: 'modeling-v3.question-first-pass.1',
+    questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_UNKNOWN', missingInputs: [input] }],
+  });
+  for (const capability of [{ id: 'method_contract', status: 'PASS' }, method]) {
+    const report = completionEligibility([capability], dir);
+    assert.equal(report.eligible, false);
+    assert.deepEqual(report.inputBlockedGaps.flatMap(g => g.requirements).map(x => x.description), [input.description]);
+    assert.deepEqual(report.repairableGaps, []);
+  }
+});
+
+test('each question needs six distinct nonblank charts referenced by the active manuscript', async t => {
+  const sharp = require(path.join(kernel, 'node_modules/sharp'));
+  const { runModelingPostRun } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
+  const { buildCapabilityContinuationPrompt } = require(path.join(kernel, 'src/services/modeling-v3/completion-gate'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-charts-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const tex = path.join(dir, '论文', '论文.tex');
+  writeJson(path.join(dir, '论文', 'paper-consistency-input.json'), {});
+  const refs = [];
+  for (const question of ['问题一', '问题二']) {
+    const figures = path.join(dir, '求解', question, '图片');
+    fs.mkdirSync(figures, { recursive: true });
+    const add = (name, bytes) => {
+      fs.writeFileSync(path.join(figures, name + '.png'), bytes);
+      refs.push('\\includegraphics{../求解/' + question + '/图片/' + name + '.png}');
+    };
+    for (let i = 1; i <= 7; i++) {
+      const pixels = Buffer.alloc(64 * 64 * 3, 255);
+      pixels.fill(0, 0, 64 * 3 * i);
+      const image = await sharp(pixels, { raw: { width: 64, height: 64, channels: 3 } }).png().toBuffer();
+      if (i === 1) {
+        add('重复', image);
+        add('损坏', Buffer.from('broken'));
+        add('空白', await sharp({ create: { width: 64, height: 64, channels: 3, background: 'white' } }).png().toBuffer());
+      }
+      add(question === '问题二' && i === 7 ? '流程图' : '图' + i, image);
+    }
+  }
+  const check = async () => {
+    fs.writeFileSync(tex, refs.join('\n'), 'utf8');
+    return (await runModelingPostRun(dir, null, { contractVersion: 1, finalize: false })).generalCapabilities;
+  };
+  const last = refs.at(-2);
+  refs[refs.length - 2] = '% ' + last;
+  const report = await check();
+  const gap = report.repairableGaps.find(item => item.capabilityId === 'paper_figures');
+  assert.ok(gap);
+  assert.deepEqual(gap.questions, ['问题二']);
+  assert.match(buildCapabilityContinuationPrompt(report), /问题二.*缺 1 张/);
+  refs[refs.length - 2] = last;
+  const fixed = await check();
+  assert.equal(fixed.capabilities.find(item => item.id === 'paper_figures').status, 'PASS');
+  assert.ok(!fixed.repairableGaps.some(item => item.capabilityId === 'paper_figures'));
+});
+
+test('public inputs require an actual search record or a documented restriction before pausing', () => {
+  for (const [acquisitionStatus, searchAttempt, pause] of [
+    ['NETWORK_DISABLED', null, true],
+    ['SEARCH_TOOL_UNAVAILABLE', { unavailableReason: 'no search tool' }, true],
+    ['SEARCH_TOOL_UNAVAILABLE', {}, false],
+    ['PUBLIC_SOURCE_UNAVAILABLE', { results: [] }, false],
+  ]) {
+    const capabilities = capabilitiesWithMissingInput();
+    Object.assign(capabilities[0].evidence.inputRequirements[0], { sourceType: 'public_source', acquisitionStatus, searchAttempt });
+    capabilities.push({
+      id: 'solver_receipt', status: 'UNKNOWN',
+      evidence: { questions: [{ question: '问题一', status: 'UNKNOWN', reason: 'RUN_MANIFEST_MISSING' }] },
+    });
+    const result = completionEligibility(capabilities);
+    if (pause) {
+      assert.deepEqual(result.inputBlockedGaps.map(item => item.capabilityId), ['method_contract', 'validation_integrity', 'solver_receipt']);
+      assert.deepEqual(result.repairableGaps, []);
+    } else {
+      assert.deepEqual(result.inputBlockedGaps, []);
+      assert.equal(result.repairableGaps[0].actionability, 'PUBLIC_RESEARCH');
+    }
+  }
+});

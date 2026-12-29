@@ -784,7 +784,7 @@ async function _exportWordInner(projectPath, outputPath, log, mainRelative) {`)]
   edits.push([sys, safety.patchSafetySystem]);
   edits.push([bs, safety.patchSafetyBootstrap]);
   edits.push([path.join(KERNEL, 'src/services/task/runner.js'), s => {
-    if (s.includes('averis-data-source-network-v2')) return s;
+    if (s.includes("if (apiConfig?.dataSource === 'local') networkEnabled = false;")) return s;
     const anchor = '    let networkEnabled = providedNetworkEnabled;';
     if (!s.includes(anchor)) throw new Error('本地数据联网限制补丁锚点缺失');
     return s.replace(anchor, anchor + "\n    // averis-data-source-network-v2: local-data requests also pin the prompt and agent offline.\n    if (apiConfig?.dataSource === 'local') networkEnabled = false;");

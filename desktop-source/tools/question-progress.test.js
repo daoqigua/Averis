@@ -688,3 +688,26 @@ test('solver exit code parsing rejects absent and nonnumeric values while accept
   assert.equal(solverExitCode({ solver: { exitCode: '1' } }), 1);
   assert.equal(solverExitCode({ exitCode: '0' }), 0);
 });
+
+test('a repair can replace the current receipt without rewriting first-pass history', t => {
+  const dir = makeWorkspace(['问题一']);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const state = path.join(dir, '求解/question-first-pass.json');
+  writeJson(state, { schemaVersion: 'modeling-v3.question-first-pass.1',
+    questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_FAIL', reason: 'exit 7' }] });
+  const result = path.join(dir, '求解/问题一/结果/value.csv');
+  writeReceipt(dir, '问题一', 7, result);
+  assert.equal(assessQuestionFirstPass(dir).complete, true);
+  const archived = path.join(path.dirname(result), 'first-pass-receipt.json');
+  fs.copyFileSync(path.join(path.dirname(result), 'run-manifest.json'), archived);
+  writeReceipt(dir, '问题一', 0, result);
+  assert.equal(assessQuestionFirstPass(dir).complete, false, 'no current output');
+  fs.writeFileSync(result, 'x\n1\n');
+  const report = assessQuestionFirstPass(dir);
+  assert.equal(report.complete, true);
+  assert.equal(report.questions[0].firstPassStatus, 'FIRST_PASS_FAIL');
+  assert.equal(report.questions[0].repaired, true);
+  fs.unlinkSync(archived);
+  assert.equal(assessQuestionFirstPass(dir).complete, true, 'older projects retain coverage from a verified success');
+  assert.equal(JSON.parse(fs.readFileSync(state)).questions[0].firstPassStatus, 'FIRST_PASS_FAIL');
+});

@@ -1,11 +1,12 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "0dfe4d9be134e73a",
+  "version": "cceb97493dc8e506",
   "files": {
     "common/主引导.md": {
-      "size": 7463,
-      "hash": "165b39e10a5b5e4b34147a960a9b4aaeeab1d43c412c4670804f31308d92d2c0",
+      "size": 7613,
+      "hash": "d0c544f8d3aed6a0371d0ecc942b930af5be52c54e0663a595587a2507c585e8",
       "previousHashes": [
+        "165b39e10a5b5e4b34147a960a9b4aaeeab1d43c412c4670804f31308d92d2c0",
         "229e1c2bc7b2b4ab19e6701b4a58e0c16c44ff08afc5e8ed0504cf74d7232983",
         "4f37bc2628051d53bef07577c63fc5d5ecf4a452a441d65d3b07b0d7109d0306",
         "54e2243a00e8215ed8ae45bd3c3955f7cc8dea53de4b199dbc75554342e4b523",
@@ -15,9 +16,10 @@
       ]
     },
     "common/数据/读数据规则.md": {
-      "size": 6541,
-      "hash": "0077a9d8427eb2920c453ca114ce141de4759368166ac8a26ad2d9fc82f90651",
+      "size": 6697,
+      "hash": "edacf702d73a7e848afdd86bab112e32b14dc74a6bef0570d61d3d9e87de6fac",
       "previousHashes": [
+        "0077a9d8427eb2920c453ca114ce141de4759368166ac8a26ad2d9fc82f90651",
         "264943909d9f90611aef9bb9d492447812f855119502ef6b8e031b909c5782a1",
         "d1f10f878c9001f350dfcf5708d3d24bfec5660b4c136a7850c64ca57e74688e"
       ]
@@ -62,9 +64,10 @@
       "hash": "91c67d833f71b248c5c0f9f117dc82f96ba6daf2b391b6a4bf8192ac0ec47c77"
     },
     "external/01-solving/数学建模AI协作规范.md": {
-      "size": 8829,
-      "hash": "0d0becde95e5b92faaa1c1573a7fb19e13da0d9679722e605bf854f101e4ca2e",
+      "size": 8991,
+      "hash": "7dba0b477eaf4238f02c71c92840b8ec37ea40059e2f843e4b049592ce77a0e9",
       "previousHashes": [
+        "0d0becde95e5b92faaa1c1573a7fb19e13da0d9679722e605bf854f101e4ca2e",
         "abb1282f5383d0038354d53e9aaa5c509f0e71ee7018f9708b3d6ead204e9258"
       ]
     },
@@ -617,8 +620,11 @@
       ]
     },
     "solve/parse绘图专精/求解计划模板.md": {
-      "size": 2743,
-      "hash": "7ce1f1927981764aeef4a875c8cdf5bd27c27cdd5f24d533b6e19985120968f0"
+      "size": 2801,
+      "hash": "0d59748e0f96f2d259a77ee9809b824bd5081a4e60e99326d0be0759a483ba72",
+      "previousHashes": [
+        "7ce1f1927981764aeef4a875c8cdf5bd27c27cdd5f24d533b6e19985120968f0"
+      ]
     },
     "solve/parse绘图专精/绘图外挂规则/docs/package_name_mapping.yaml": {
       "size": 511,

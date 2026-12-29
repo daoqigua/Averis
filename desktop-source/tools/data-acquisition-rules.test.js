@@ -53,6 +53,7 @@ test('each question keeps its required six informative figures', () => {
   assert.match(codeRule, /每个问题至少 6 张/);
   assert.match(plotRule, /每个问题至少 6 张/);
   assert.match(planTemplate, /每问至少6张/);
+  assert.match(readRule('solve/parse绘图专精/求解计划模板.md'), /每问至少6张/);
   assert.match(rules, /六张图都要承载实际数据、模型结果或验证信息/);
   assert.match(rules, /不能用重复、空白或与问题无关的图凑数/);
 });

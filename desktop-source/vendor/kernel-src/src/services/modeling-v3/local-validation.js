@@ -393,7 +393,7 @@ async function runQuestionValidation(workDir, questionDir, context) {
   };
 }
 
-function inspectPlotUsage(questionDir) {
+async function inspectPlotUsage(questionDir, includedFigures = new Set()) {
   const scripts = [];
   const walk = dir => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -410,11 +410,27 @@ function inspectPlotUsage(questionDir) {
     if (/from\s+_common\s+import|import\s+_common/.test(text)) usesCommonPlotHelper = true;
   }
   const figureDir = path.join(questionDir, '图片');
-  const figureCount = fs.existsSync(figureDir) ? fs.readdirSync(figureDir).filter(x => /\.(png|jpg|jpeg|svg|pdf)$/i.test(x)).length : 0;
-  return { question: path.basename(questionDir), usesCommonPlotHelper, scriptCount: scripts.length, figureCount };
+  const figures = fs.existsSync(figureDir) && fs.lstatSync(figureDir).isDirectory()
+    ? fs.readdirSync(figureDir, { withFileTypes: true }).filter(x => x.isFile() && /\.(png|jpg|jpeg|svg|pdf)$/i.test(x.name))
+    : [];
+  const distinct = new Set();
+  for (const { name } of figures) {
+    const file = path.join(figureDir, name);
+    if (!includedFigures.has(path.resolve(file)) || /流程图|flow[-_ ]?chart/i.test(name)) continue;
+    try {
+      const { data, info } = await require('sharp')(file).flatten({ background: 'white' })
+        .resize(512, 512, { fit: 'inside', withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
+      if (!data.some((byte, i) => byte !== data[i % info.channels])) continue;
+      distinct.add(crypto.createHash('sha256').update(data).digest('hex'));
+    } catch {} // Unreadable images cannot satisfy the paper requirement.
+  }
+  return {
+    question: path.basename(questionDir), usesCommonPlotHelper, scriptCount: scripts.length,
+    figureCount: figures.length, includedDistinctCount: distinct.size,
+  };
 }
 
-async function runPaperValidation(workDir, context) {
+async function runPaperValidation(workDir, context, includedFigures) {
   const inputCandidates = [path.join(workDir, '论文', 'paper-consistency-input.json'), path.join(workDir, '论文', '论文一致性输入.json')];
   const inputPath = inputCandidates.find(x => fs.existsSync(x));
   const reportPath = path.join(workDir, '论文', 'paper-consistency-report.json');
@@ -442,6 +458,11 @@ async function runPaperValidation(workDir, context) {
   }
   report.process = processReceipt(run);
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+  for (const check of report.results || []) {
+    if (check.status === 'PASS' && check.id?.startsWith('included_figure:') && typeof check.details === 'string') {
+      includedFigures.add(path.resolve(check.details));
+    }
+  }
   return { status: report.status || 'UNKNOWN', reportPath, executedCaseCount: report.executedCaseCount || 0, verifiedCaseCount: report.verifiedCaseCount || 0, coverage: report.coverage || 0, errors: report.errors || [], stderr: run.stderr.slice(0, 400), process: processReceipt(run) };
 }
 
@@ -502,8 +523,10 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
   const validationSummaryPath = path.join(workDir, '求解', 'validation-summary.json');
   fs.mkdirSync(path.dirname(validationSummaryPath), { recursive: true });
   fs.writeFileSync(validationSummaryPath, JSON.stringify(validation, null, 2) + '\n', 'utf8');
-  const plotQuestions = dirs.map(inspectPlotUsage);
-  const paper = await runPaperValidation(workDir, context);
+  const includedFigures = new Set();
+  const paper = await runPaperValidation(workDir, context, includedFigures);
+  const plotQuestions = [];
+  for (const dir of dirs) plotQuestions.push(await inspectPlotUsage(dir, includedFigures));
   const engineInput = readEngineInputs(workDir, { taskId });
   let engineRuntime = null;
   if (engineInput.plan) {
@@ -561,7 +584,7 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
     benchmarkAudit: core.benchmarkReconciliation,
   });
   const generalCapabilities = assessGeneralCapabilities(workDir, {
-    taskId,
+    taskId, plotQuestions,
     ...(Object.prototype.hasOwnProperty.call(options, 'contractVersion')
       ? { contractVersion: options.contractVersion }
       : {}),
@@ -768,8 +791,27 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
   };
 }
 
+// Persist the runner's final decision after independent validation has finished.
+function recordMaterialPause(workDir, evidence) {
+  const { quality, statusReport } = evidence;
+  const states = { executionStatus: 'WAITING_MATERIAL', completionStatus: 'NEEDS_MATERIAL' };
+  evidence.lifecycle = finalizeWorkspaceLifecycle(workDir, {
+    ...evidence.lifecycle, ...states, reason: 'waiting_material',
+    executionEvidence: { ...evidence.lifecycle.executionEvidence, status: states.executionStatus },
+    qualityEvidence: { ...evidence.lifecycle.qualityEvidence, completionStatus: states.completionStatus, completionEligible: false },
+  });
+  Object.assign(statusReport, states, { completionEligible: false, finalStatus: evidence.lifecycle.finalStatus });
+  Object.assign(quality.statusDimensions, states);
+  quality.executionStatus = 'waiting_material';
+  quality.executionState = states.executionStatus;
+  for (const [name, value] of [['status-report', statusReport], ['quality-report', quality]]) {
+    fs.writeFileSync(path.join(workDir, '求解', name + '.json'), JSON.stringify(value, null, 2) + '\n', 'utf8');
+  }
+}
+
 module.exports = {
   runModelingPostRun,
+  recordMaterialPause,
   questionDirs,
   inspectPlotUsage,
   parseSubprocessJsonReport,

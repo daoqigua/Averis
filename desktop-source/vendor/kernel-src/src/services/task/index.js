@@ -238,10 +238,10 @@ async function runStandaloneCompact(mode) {
 
   const { query } = await getAgentSdk();
   const cfg = _ctx.config || {};
-  let networkEnabled = true;
+  let networkEnabled = false;
   try {
     const netVal = _ctx.db?.getSetting('aiNetwork', '1');
-    networkEnabled = (netVal === '1' || netVal === 1 || netVal === true || netVal === undefined || netVal === '');
+    networkEnabled = (netVal === '1' || netVal === 1 || netVal === true);
   } catch {}
   if (sdkCtx.apiConfig.dataSource === 'local') networkEnabled = false;
 
@@ -522,10 +522,10 @@ async function launch(opts = {}) {
   let savedSettings = {};
   try { savedSettings = ctx.db?.getAllSettings?.() || {}; } catch {}
   // Pin the persisted policy once so prompts and every SDK continuation agree.
-  let networkEnabled = true;
+  let networkEnabled = false;
   try {
     const netVal = ctx.db?.getSetting('aiNetwork', '1');
-    networkEnabled = (netVal === '1' || netVal === 1 || netVal === true || netVal === undefined || netVal === '');
+    networkEnabled = (netVal === '1' || netVal === 1 || netVal === true);
   } catch {}
   if (userCfg.dataSource === 'local') networkEnabled = false;
   let savedWorkspaceState = {};
