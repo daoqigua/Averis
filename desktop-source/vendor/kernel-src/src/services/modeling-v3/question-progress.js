@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { StringDecoder } = require('node:string_decoder');
 
 const SCHEMA_VERSION = 'modeling-v3.question-first-pass.1';
 const STATE_FILE = 'question-first-pass.json';
@@ -244,13 +245,30 @@ function readQuestionReceipt(workDir, questionDir, question, filename = 'run-man
   return receipt;
 }
 
+function hasEvidenceContent(file) {
+  if (!fs.statSync(file).size) return false;
+  if (!/\.(?:csv|tsv|txt|jsonl?|md|tex|log|xml|html?)$/i.test(file)) return true;
+  const fd = fs.openSync(file, 'r');
+  try {
+    const chunk = Buffer.alloc(8192);
+    const decoder = new StringDecoder('utf8');
+    let bytes;
+    while ((bytes = fs.readSync(fd, chunk, 0, chunk.length, null))) {
+      if (decoder.write(chunk.subarray(0, bytes)).trim()) return true;
+    }
+    return Boolean(decoder.end().trim());
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function outputFilesExist(workDir, manifest, question, questionDirectory, requireQuestionAssociation = false) {
   if (!Array.isArray(manifest?.outputs) || !manifest.outputs.length) return false;
   return manifest.outputs.every(item => {
     const relative = String(typeof item === 'string' ? item : item?.path || item?.file || item?.source || '')
       .replace(/\\/g, '/').replace(/^\.\//, '');
     const file = safeWorkspaceFile(workDir, relative);
-    if (!file) return false;
+    if (!file || !hasEvidenceContent(file)) return false;
     const questionRoot = path.resolve(workDir, '求解', questionDirectory) + path.sep;
     if (!requireQuestionAssociation || path.resolve(file).startsWith(questionRoot)) return true;
     const declaredQuestion = String(item?.question || item?.questionId || '').trim();
@@ -325,7 +343,7 @@ function validateRecord(workDir, question, questionDirectory, record) {
     const artifact = artifactPath ? safeWorkspaceFile(workDir, artifactPath) : null;
     const resolvedArtifact = artifact ? path.resolve(artifact) : '';
     let artifactExists = false;
-    try { artifactExists = Boolean(artifact && resolvedArtifact.startsWith(questionRoot + path.sep) && fs.statSync(artifact).size > 0); } catch {}
+    try { artifactExists = Boolean(artifact && resolvedArtifact.startsWith(questionRoot + path.sep) && hasEvidenceContent(artifact)); } catch {}
     if (!method || !artifactExists) {
       return { question, questionDirectory, firstPassStatus: 'PENDING', reason: 'ANALYTIC_DERIVATION_RECEIPT_MISSING' };
     }
@@ -382,5 +400,6 @@ module.exports = {
   expectedQuestions,
   expectedQuestionEntries,
   solverExitCode,
+  hasEvidenceContent,
   assessQuestionFirstPass,
 };

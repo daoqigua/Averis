@@ -459,6 +459,14 @@ test('first-pass and model-plan requirements produce one prompt per item and que
     assert.deepEqual(report.inputBlockedGaps.flatMap(g => g.requirements).map(x => x.description), [input.description]);
     assert.deepEqual(report.repairableGaps, []);
   }
+  const revised = { ...input, id: 'temp', source: '实验记录月表' };
+  writeJson(path.join(dir, '求解/question-first-pass.json'), {
+    schemaVersion: 'modeling-v3.question-first-pass.1',
+    questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_UNKNOWN', missingInputs: [{ ...input, id: revised.id }] }],
+  });
+  method.evidence.inputRequirements = [revised, { ...input, id: 'other', source: '实验记录副本' }];
+  const current = completionEligibility([method], dir).inputBlockedGaps.flatMap(g => g.requirements);
+  assert.deepEqual(current.map(item => item.source), [revised.source, '实验记录副本']);
 });
 
 test('each question needs six distinct nonblank charts referenced by the active manuscript', async t => {
@@ -639,7 +647,7 @@ test('recorded analytical derivations establish a solution independently of scie
     schemaVersion: 'modeling-v3.question-first-pass.1',
     questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_ANALYTIC', analytic: { method: '守恒关系', artifactPath } }],
   });
-  for (const [content, expected] of [['', 'UNKNOWN'], ['依据守恒关系推导。', 'PASS']]) {
+  for (const [content, expected] of [['', 'UNKNOWN'], [' \n\t', 'UNKNOWN'], ['依据守恒关系推导。', 'PASS']]) {
     fs.writeFileSync(path.join(dir, artifactPath), content);
     const result = await runModelingPostRun(dir, null, { contractVersion: 1 });
     assert.equal(result.problemSpec.questions[0].solutionStatus, expected);
@@ -665,7 +673,9 @@ test('a complete topic needs no auxiliary data file and a missing topic still bl
   assert.equal(assessProblemContract(dir).status, 'PASS');
 });
 
-for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['numbered', 6], ['casing', 6]]) {
+for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['numbered', 6], ['casing', 6],
+  ['literal', 0], ['draft', 0], ['package-draft', 0], ['final', 6], ['after-end', 6], ['stored-box', 0],
+  ['graphics-dir', 6], ['jpeg', 6], ['dotted', 6], ['double-option', 6], ['continued-input', 6]]) {
   test('active manuscript counts the displayed charts for ' + name, async t => {
     const sharp = require(path.join(kernel, 'node_modules/sharp'));
     const { runModelingPostRun } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
@@ -678,11 +688,28 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
     for (let i = 1; i <= 6; i++) {
       const pixels = Buffer.alloc(64 * 64 * 3, 255);
       pixels.fill(0, 0, 64 * 3 * i);
-      await sharp(pixels, { raw: { width: 64, height: 64, channels: 3 } }).png().toFile(path.join(figures, i + '.png'));
-      refs.push('\\includegraphics[width=25pt]{../求解/问题一/图片/' + i + '.png}');
+      const stem = name === 'dotted' ? i + '.chart' : String(i);
+      const jpeg = name === 'jpeg';
+      const image = sharp(pixels, { raw: { width: 64, height: 64, channels: 3 } });
+      await (jpeg ? image.jpeg() : image.png()).toFile(path.join(figures, stem + (jpeg ? '.jpg' : '.png')));
+      const folder = name === 'graphics-dir' ? '' : '../求解/问题一/图片/';
+      const target = folder + stem + (jpeg || name === 'dotted' ? '' : '.png');
+      refs.push('\\includegraphics[width=25pt]{' + target + '}');
     }
     const all = refs.join('\n');
+    let preamble = '';
     let body = all;
+    if (name === 'graphics-dir') preamble = '\\graphicspath{{other/}{../求解/问题一/图片/}}\n';
+    if (name === 'double-option') body = all.replaceAll('[width=25pt]', '[0,0][64,64]');
+    if (name === 'continued-input') {
+      fs.writeFileSync(path.join(dir, '论文/Charts.tex'), all);
+      body = '\\input% comment\n Charts.tex';
+    }
+    if (name === 'literal') body = '\\verb |' + refs[0] + '|\n\\begin {verbatim}\n' + all + '\n\\end{verbatim}';
+    if (name === 'stored-box') body = '\\setbox0=\\hbox{' + all + '}';
+    if (name === 'draft') body = all.replaceAll('[width', '[draft,width');
+    if (name === 'package-draft' || name === 'final') preamble = '\\usepackage[draft]{graphicx}\n';
+    if (name === 'final') body = all.replaceAll('[width', '[draft=false,width');
     if (name === 'hidden') {
       body = [
         '\\iffalse\\iftrue', refs[0], '\\fi\\else\\iftrue text\\else', refs[1], '\\fi\\fi',
@@ -698,7 +725,8 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
     } else if (name === 'spaced') {
       body = all.replaceAll(']{', '] {');
     }
-    fs.writeFileSync(path.join(dir, '论文/论文.tex'), '\\begin{document}\n' + body + (name === 'hidden' ? '' : '\n\\end{document}'));
+    const tail = name === 'hidden' ? '' : '\n\\end{document}' + (name === 'after-end' ? '\n\\iffalse' : '');
+    fs.writeFileSync(path.join(dir, '论文/论文.tex'), preamble + '\\begin{document}\n' + body + tail);
     const folder = name === 'casing' && process.platform === 'win32' ? dir.replace('CaseProbe', 'caseprobe') : dir;
     const result = await runModelingPostRun(folder, null, { contractVersion: 1, finalize: false });
     assert.equal(result.plotUsage.questions[0].includedDistinctCount, expected);
@@ -707,3 +735,69 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
     assert.equal(result.paper.status, expected ? 'PASS' : 'REVIEW_REQUIRED');
   });
 }
+
+test('an analytical first pass does not waive a second computational or mixed model receipt', async t => {
+  const { runModelingPostRun } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
+  const { dir, file, manifest, receipt } = receiptWorkspace(t);
+  fs.writeFileSync(path.join(dir, '题目/题目内容.txt'), '问题一：先推导再验证。');
+  const artifactPath = '求解/问题一/结果/推导.md';
+  fs.writeFileSync(path.join(dir, artifactPath), '由约束可得下界。');
+  file('求解/question-first-pass.json', {
+    schemaVersion: 'modeling-v3.question-first-pass.1',
+    questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_ANALYTIC', analytic: { method: '推导下界', artifactPath } }],
+  });
+  for (const [mode, exitCode, expected] of [['computational', null, 'UNKNOWN'], ['mixed', 7, 'FAIL'], ['computational', 0, 'PASS']]) {
+    file('求解/model-plan.json', { schemaVersion: 'modeling-v3.model-plan.1', models: [
+      { id: 'a', question: '问题一', solutionMode: 'analytical' },
+      { id: 'b', question: '问题一', solutionMode: mode },
+    ] });
+    if (exitCode !== null) {
+      manifest.solver.exitCode = exitCode;
+      receipt();
+    }
+    const result = await runModelingPostRun(dir, null, { contractVersion: 1 });
+    assert.equal(result.problemSpec.questions[0].solutionStatus, expected);
+    assert.equal(result.questionFirstPass.questions[0].firstPassStatus, 'FIRST_PASS_ANALYTIC');
+    assert.notEqual(result.problemSpec.questions[0].validationStatus, 'PASS');
+  }
+});
+
+test('a hash cannot make an empty solver output count as evidence', t => {
+  const { assessQuestionFirstPass } = require(path.join(kernel, 'src/services/modeling-v3/question-progress'));
+  const { dir, manifest, receipt } = receiptWorkspace(t);
+  for (const [ext, data, accepted] of [['csv', '', false], ['csv', '\uFEFF \n\t', false], ['json', '  ', false],
+    ['txt', '\u3000'.repeat(4096), false], ['txt', '0', true], ['csv', 'value\n0\n', true], ['xlsx', '', false]]) {
+    const output = '求解/问题一/结果/result.' + ext;
+    fs.writeFileSync(path.join(dir, output), data);
+    manifest.outputs = [{ path: output, sha256: crypto.createHash('sha256').update(data).digest('hex') }];
+    receipt();
+    assert.equal(assessSolverReceipts(dir).status === 'PASS', accepted);
+    assert.equal(assessQuestionFirstPass(dir).complete, accepted);
+  }
+});
+
+test('one verified input cannot settle two same-name materials from different sources', t => {
+  const { assessMethodContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
+  const { dir, file, receipt, plan } = receiptWorkspace(t);
+  const need = { description: '气象年报', sourceType: 'public_source', acquisitionStatus: 'NETWORK_DISABLED',
+    impact: '用于估算', source: '甲市', status: 'MISSING' };
+  const pending = missingInputs => {
+    file('求解/question-first-pass.json', { schemaVersion: 'modeling-v3.question-first-pass.1',
+      questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_UNKNOWN', missingInputs }] });
+    return completionEligibility([assessMethodContract(dir), assessSolverReceipts(dir)], dir)
+      .inputBlockedGaps.flatMap(gap => gap.requirements || []).map(x => x.source);
+  };
+  const other = { ...need, source: '乙市' };
+  const current = { ...need, source: '数据/input.json', status: 'RESOLVED', acquisitionStatus: 'AVAILABLE' };
+  receipt();
+  plan([current]);
+  assert.deepEqual(pending([need]), []);
+  assert.deepEqual(pending([need, other]), ['甲市', '乙市']);
+  assert.deepEqual(pending([{ ...need, id: 'a' }, { ...other, id: 'b' }]), ['甲市', '乙市']);
+  plan([{ ...current, sourceReference: '甲市' }]);
+  assert.deepEqual(pending([need, other]), ['乙市']);
+  plan([{ ...current, id: 'a' }]);
+  assert.deepEqual(pending([{ ...need, id: 'a' }, { ...other, id: 'b' }]), ['乙市']);
+  plan([{ ...current, source: '数据/INPUT.json' }]);
+  assert.deepEqual(pending([need]), process.platform === 'win32' ? [] : ['甲市']);
+});

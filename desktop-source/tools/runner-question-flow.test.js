@@ -202,7 +202,7 @@ function createRunnerFixture(workDir, queryPlan, evidenceForRun, assembled = fal
       }),
     },
     '../modeling-v3/local-validation': {
-      recordMaterialPause: require(path.join(kernel, 'src/services/modeling-v3/local-validation')).recordMaterialPause,
+      ...require(path.join(kernel, 'src/services/modeling-v3/local-validation')),
       runModelingPostRun: async (_directory, _pythonEnv, options) => evidenceForRun(options),
     },
     '../modeling-v3/question-progress': { assessQuestionFirstPass },
@@ -617,7 +617,7 @@ test('structured material requests replace bare duplicates and preserve other qu
   prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
   const messages = () => {
     const result = materialMessages();
-    result[1].message.content[0].text = result[1].message.content[0].text.replace('["统计年鉴"]', '["统计年鉴","逐月实测值"]');
+    result[1].message.content[0].text = result[1].message.content[0].text.replace('["统计年鉴"]', '["统计年鉴","问题一 · 统计年鉴","问题一·公开资料·统计年鉴","问题三 · 统计年鉴","逐月实测值"]');
     return result;
   };
   const fixture = createRunnerFixture(dir, messages, () => {
@@ -630,7 +630,7 @@ test('structured material requests replace bare duplicates and preserve other qu
   }, true);
   await fixture.run();
   assert.deepEqual(Array.from(fixture.wsState.missingItems), [
-    '问题一 · 公开资料 · 统计年鉴 · 国家统计局', '问题二 · 统计年鉴 · 地方档案', '逐月实测值',
+    '问题一 · 公开资料 · 统计年鉴 · 国家统计局', '问题二 · 统计年鉴 · 地方档案', '问题三 · 统计年鉴', '逐月实测值',
   ]);
 });
 
@@ -651,5 +651,69 @@ test('the repair prompt reuses the gaps filtered for a model material request', 
     assert.match(prompt, /method_contract/);
     assert.equal(prompt.includes('paper_figures'), !marker);
     assert.equal(prompt.includes('缺 3 张'), !marker);
+  }
+});
+
+test('material pause retains every structured item and an extra marker beyond twenty', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-long-list-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_UNKNOWN', '问题二': 'FIRST_PASS_PASS' });
+  const requirements = Array.from({ length: 22 }, (_, i) => ({ question: '问题一', description: '附件' + (i + 1) }));
+  const fixture = createRunnerFixture(dir, materialMessages, () => {
+    const evidence = makeEvidence({ waitingForMaterial: true });
+    evidence.generalCapabilities.inputBlockedGaps[0].requirements = requirements;
+    return evidence;
+  }, true);
+  await fixture.run();
+  const expected = [...requirements.map(item => '问题一 · ' + item.description), '统计年鉴'];
+  assert.deepEqual(Array.from(fixture.wsState.missingItems), expected);
+  assert.deepEqual(Array.from(fixture.emitted.find(e => e.type === 'state').payload.missingItems), expected);
+});
+
+test('best-effort review persists PARTIAL across reports, lifecycle and manifest without approving science', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-partial-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const fixture = createRunnerFixture(dir, () => resultMessages('partial'), () => {
+    const evidence = makeEvidence({ scientificReview: true });
+    evidence.lifecycle.completionStatus = 'INCOMPLETE';
+    evidence.lifecycle.qualityStatus = 'REVIEW_REQUIRED';
+    evidence.quality.statusDimensions = { ...evidence.lifecycle };
+    evidence.statusReport = { ...evidence.lifecycle, completionEligible: false, repairableGaps: evidence.generalCapabilities.repairableGaps };
+    return evidence;
+  }, true);
+  await fixture.run();
+  const read = name => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+  const manifest = read('建模产物清单.json');
+  assert.equal(manifest.quality.completion, 'PARTIAL');
+  const status = read('求解/status-report.json');
+  assert.equal(status.completionEligible, false);
+  assert.equal(status.repairableGaps[0].capabilityId, 'validation_integrity');
+  assert.equal(status.completionReason, 'HUMAN_REVIEW_AFTER_BEST_EFFORT');
+  for (const item of [fixture.emitted.find(e => e.type === 'done').payload, manifest.lifecycle,
+    read('题目/task-lifecycle.json'), read('求解/quality-report.json').statusDimensions, status]) {
+    assert.equal(item.completionStatus, 'PARTIAL');
+    assert.equal(item.scientificValidationStatus, 'REVIEW_REQUIRED');
+  }
+});
+
+test('a short main manuscript counts each active chapter once, never unused or disabled drafts', async t => {
+  const { runModelingPostRun } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
+  for (const [section, expected] of [['\\input% continuation\n 1.Introduction.tex', 'completed'],
+    ['\\iffalse\\input{1.Introduction}\\fi', 'error'], ['\\input{short}\\input{short}', 'error']]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-short-main-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+    const paper = path.join(dir, '论文');
+    fs.writeFileSync(path.join(paper, '论文.tex'), '\\begin{document}\n' + section + '\n\\end{document}');
+    fs.writeFileSync(path.join(paper, '1.Introduction.tex'), 'Introduction. '.repeat(100));
+    fs.writeFileSync(path.join(paper, 'short.tex'), 'Result. '.repeat(70));
+    writeJson(path.join(paper, 'paper-consistency-input.json'), {});
+    const report = await runModelingPostRun(dir, null, { contractVersion: 1 });
+    const fixture = createRunnerFixture(dir, () => resultMessages('chapters'), () => ({
+      ...makeEvidence(), paper: report.paper,
+    }), true);
+    await fixture.run();
+    assert.equal(fixture.wsState.status, expected, section);
   }
 });

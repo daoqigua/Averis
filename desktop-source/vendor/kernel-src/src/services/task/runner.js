@@ -23,7 +23,7 @@ const { createLedger, sanitizeError } = require('../modeling-v3/task-ledger');
 const { readTaskStream, canResumeStream, streamFailureMessage } = require('./stream-recovery');
 const { inferProviderFromConfig } = require('../modeling-v3/provider-usage');
 const { normalizeUsage, buildUsageRecord } = require('../modeling-v3/cost-recorder');
-const { runModelingPostRun, recordMaterialPause } = require('../modeling-v3/local-validation');
+const { runModelingPostRun, recordMaterialPause, recordReviewHandoff } = require('../modeling-v3/local-validation');
 const { assessQuestionFirstPass } = require('../modeling-v3/question-progress');
 const { taskContractVersion } = require('../modeling-v3/general-capability');
 const {
@@ -124,6 +124,7 @@ function createRunner(ctx) {
     let preFinishBlockingGaps = [];
     let preFinishBaseIncomplete = '';
     const missingPdf = '论文/论文.pdf 未生成（还未编译）';
+    const shortPaper = '论文主稿与引用章节内容过少（<1000字节，疑似未写完）';
     let bestEffortScientificReview = false;
     // 定时器句柄 + 收尾幂等标记：所有退出路径（含 SDK 中止/网络异常导致 run() reject）都必须清掉
     //   这两个定时器。否则旧任务的定时器会残留并持续触发，把**旧任务**的「超过180分钟无响应」误报
@@ -588,12 +589,12 @@ function createRunner(ctx) {
           missing.push(missingSolverImplementation.join('、') + ' 缺少与该题方法相符的可执行求解文件或可复核解析推导');
         }
 
-        // 5. 论文.tex 存在且非空（>1000字节才算写过内容）
+        // 5. 主稿不足 1000 字节时，由论文检查补计实际引入的章节。
         const texPath = path.join(workDir, '论文', '论文.tex');
         if (!fs.existsSync(texPath)) {
           missing.push('论文/论文.tex 不存在');
         } else if (fs.statSync(texPath).size < 1000) {
-          missing.push('论文/论文.tex 内容过少（<1000字节，疑似未写完）');
+          missing.push(shortPaper);
         }
 
         // 6. 论文/下必须有章节 .tex 文件（至少有问题重述和参考文献）
@@ -1016,8 +1017,14 @@ function createRunner(ctx) {
           preFinishBlockingGaps = [];
           preFinishBaseIncomplete = incomplete;
           let gate = null;
-          if (!incomplete || incomplete === missingPdf) {
+          const checkChapters = contractEnforcedAtStart
+            && (incomplete === shortPaper || incomplete === shortPaper + '；' + missingPdf);
+          if (!incomplete || incomplete === missingPdf || checkChapters) {
             gate = await runEnforcedCompletionGate(workDir, requestedMaterial.length);
+            if (checkChapters && gate?.evidence?.paper?.texSourceBytes >= 1000) {
+              incomplete = incomplete === shortPaper ? '' : missingPdf;
+              preFinishBaseIncomplete = incomplete;
+            }
             // Defer compilation only for a material pause. Keep the PDF requirement for final delivery.
             if (incomplete === missingPdf && (requestedMaterial.length || gate?.report?.inputBlockedGaps?.length)) incomplete = '';
             if (gate?.report) {
@@ -1219,9 +1226,19 @@ function createRunner(ctx) {
           : contractBlocked
             ? 'INCOMPLETE'
             : (postRunEvidence.lifecycle?.completionStatus || 'COMPLETE');
-        const materialLabel = value => String(value || '').trim().replace(/\s+/g, ' ');
-        const describedMaterials = new Set(missingUserInputs.flatMap(item =>
-          (item.requirements || []).map(requirement => materialLabel(requirement.description))));
+        const materialLabel = value => String(value || '').trim().replace(/\s+/g, ' ').replace(/\s*·\s*/g, '·');
+        const describedMaterials = new Set();
+        for (const item of missingUserInputs) {
+          for (const requirement of item.requirements || []) {
+            const question = requirement.question || item.questions?.join('、');
+            const type = requirement.sourceType === 'public_source' ? '公开资料' : '';
+            for (const prefix of [[], [question], [question, type]]) {
+              const label = [...prefix, requirement.description].filter(Boolean);
+              describedMaterials.add(materialLabel(label.join('·')));
+              if (requirement.source) describedMaterials.add(materialLabel([...label, requirement.source].join('·')));
+            }
+          }
+        }
         const agentMissingItems = !isModify && !isDiscussion && completionStatus !== 'TEAM_REVIEW_PENDING'
           ? requestedMaterial.filter(item => !describedMaterials.has(materialLabel(item))) : [];
         const blockedReason = [
@@ -1255,12 +1272,14 @@ function createRunner(ctx) {
         if (waitingForMaterial && postRunEvidence.statusReport) {
           try { recordMaterialPause(workDir, postRunEvidence); }
           catch (error) { send('text', { content: '补件状态报告写入失败：' + error.message }); }
+        } else if (bestEffortScientificReview && !contractBlocked && postRunEvidence.statusReport) {
+          recordReviewHandoff(workDir, postRunEvidence);
         }
         const finalStatus = postRunEvidence.lifecycle?.finalStatus || 'UNKNOWN';
         const terminalCompletionStatus = waitingForMaterial ? 'NEEDS_MATERIAL' : completionStatus;
         const requested = missingUserInputs.flatMap(item => (item.requirements || []).map(requirement =>
           [requirement.question || item.questions?.join('、'), requirement.sourceType === 'public_source' ? '公开资料' : '', requirement.description, requirement.source].filter(Boolean).join(' · ')));
-        const missingMaterialItems = [...new Set([...requested, ...agentMissingItems])].slice(0, 20);
+        const missingMaterialItems = [...new Set([...requested, ...agentMissingItems])];
         finish(!contractBlocked, waitingForMaterial ? 'waiting_material' : '');
         try {
           const manifest = buildArtifactManifest(workDir, {
@@ -1291,7 +1310,7 @@ function createRunner(ctx) {
             } else ctx.workspace.markTaskError(projectPath, { message: blockedReason });
           }
           closeOpenBlocks(waitingForMaterial ? 'waiting_material' : 'error', blockedReason);
-          const terminalMessage = (waitingForMaterial ? '⚠️ 首轮求解已结束，部分问题等待补充材料。\n\n' : '⚠️ 任务执行结束，但完成前证据门未通过。\n\n')
+          const terminalMessage = (waitingForMaterial ? '⚠️ 首轮求解已结束，部分问题等待补充材料。' + (missingMaterialItems.length ? '共 ' + missingMaterialItems.length + ' 项。' : '') + '\n\n' : '⚠️ 任务执行结束，但完成前证据门未通过。\n\n')
             + blockedReason
             + '\n\n报告：求解/general-capability-report.json、求解/quality-report.json、求解/status-report.json';
           if (waitingForMaterial) send('text', { content: terminalMessage });

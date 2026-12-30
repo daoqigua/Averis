@@ -107,7 +107,6 @@ function createNeedsDataTracker() {
   const MARKER = 'AVERIS_NEEDS_DATA_V1';
   const MAX_TEXT_BYTES = 8192;
   const MAX_JSON_BYTES = 4096;
-  const MAX_ITEMS = 20;
   const MAX_ITEM_CHARS = 240;
   let text = '';
   let textBytes = 0;
@@ -135,7 +134,7 @@ function createNeedsDataTracker() {
     let value;
     try { value = JSON.parse(raw); } catch { return null; }
     if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 || !Array.isArray(value.missingItems)) return null;
-    if (Object.keys(value).some(key => !['version', 'missingItems'].includes(key)) || value.missingItems.length > MAX_ITEMS) return null;
+    if (Object.keys(value).some(key => !['version', 'missingItems'].includes(key))) return null;
     const seen = new Set(), items = [];
     for (const item of value.missingItems) {
       if (typeof item !== 'string') return null;
@@ -267,7 +266,7 @@ function patchWorkbench(source) {
   if (!source.includes(WORKBENCH_MARKER)) {
     if (!source.includes("payload.status==='waiting_material'")) {
       source = replaceOnce(source, runEventAnchor,
-        `    if(type==='state'&&payload.status==='waiting_material'&&current.status!=='failed')current.status='waiting_material';\n    if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';\n    if(type==='state'&&payload.status==='waiting_material'){const items=Array.isArray(payload.missingItems)?payload.missingItems.slice(0,20).filter(x=>typeof x==='string').map(x=>x.replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g,' ').replace(/\\s+/g,' ').trim().slice(0,240)).filter(Boolean):[];current.missingItems=items;current.completionStatus='NEEDS_MATERIAL';}\n    /* ${WORKBENCH_MARKER.slice(3, -3).trim()} */`,
+        `    if(type==='state'&&payload.status==='waiting_material'&&current.status!=='failed')current.status='waiting_material';\n    if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';\n    if(type==='state'&&payload.status==='waiting_material'){const items=Array.isArray(payload.missingItems)?payload.missingItems.filter(x=>typeof x==='string').map(x=>x.replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g,' ').replace(/\\s+/g,' ').trim().slice(0,240)).filter(Boolean):[];current.missingItems=items;current.completionStatus='NEEDS_MATERIAL';}\n    /* ${WORKBENCH_MARKER.slice(3, -3).trim()} */`,
         'workbench waiting-material status');
     } else {
       source = source.replace("payload.status==='waiting_material'", `payload.status==='waiting_material' /* ${WORKBENCH_MARKER.slice(3, -3).trim()} */`);
@@ -443,7 +442,7 @@ function patchRunner(source) {
     if (source.includes('        const waitingForMaterial =') && source.includes('        const terminalCompletionStatus =')) {
       if (!source.includes('        const needsDataItems = Array.isArray(needsMaterialItems)')) {
         source = replaceOnce(source, '        const blockedReason =',
-          '        const needsDataItems = Array.isArray(needsMaterialItems) ? needsMaterialItems.slice(0, 20) : [];\n        const blockedReason =',
+          '        const needsDataItems = Array.isArray(needsMaterialItems) ? needsMaterialItems : [];\n        const blockedReason =',
           'runner requested material declaration');
       }
       const blockedReasonAnchor = "          reviewSummary.length ? '仍需人工复核：' + reviewSummary.join('、') : '',";
@@ -496,7 +495,7 @@ function patchRunner(source) {
       if (branchStart < 0 || lineStart < 0 || markerLineEnd < 0) throw new Error('task-lifecycle-v51: anchor missing (legacy waiting-material branch)');
       source = source.slice(0, lineStart) + source.slice(markerLineEnd + 1);
     }
-    const waitingBlock = `        if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) && needsMaterialItems.length) {\n          const missingItems = needsMaterialItems.slice(0,20);\n          const metadata = { ...usageRecord, completionStatus: 'NEEDS_MATERIAL', missingItems };\n          if (ctx.workspace) {\n            try { ctx.workspace.markTaskStopped(projectPath, 'waiting_material'); } catch {}\n            try { ctx.workspace.writeWsState(projectPath, { completionStatus: 'NEEDS_MATERIAL', missingItems }, isModify ? 'modify' : 'solve'); } catch {}\n          }\n          if (taskLogId && ctx.db != null) {\n            try { ctx.db.prepare(\"UPDATE task_logs SET status = 'waiting_material', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?\").run(durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {}\n          }\n          closeOpenBlocks('done');\n          send('state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems });\n          finish(true, 'waiting_material', metadata);\n          return;\n        }\n        ${RUNNER_WAITING_MARKER}\n`;
+    const waitingBlock = `        if ((typeof isModify === 'undefined' || !isModify) && (typeof isDiscussion === 'undefined' || !isDiscussion) && !contractBlocked && (typeof completionStatus === 'undefined' || completionStatus !== 'TEAM_REVIEW_PENDING') && typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) && needsMaterialItems.length) {\n          const missingItems = needsMaterialItems;\n          const metadata = { ...usageRecord, completionStatus: 'NEEDS_MATERIAL', missingItems };\n          if (ctx.workspace) {\n            try { ctx.workspace.markTaskStopped(projectPath, 'waiting_material'); } catch {}\n            try { ctx.workspace.writeWsState(projectPath, { completionStatus: 'NEEDS_MATERIAL', missingItems }, isModify ? 'modify' : 'solve'); } catch {}\n          }\n          if (taskLogId && ctx.db != null) {\n            try { ctx.db.prepare(\"UPDATE task_logs SET status = 'waiting_material', finished_at = datetime('now'), duration_ms = ?, input_tokens = ?, output_tokens = ?, metadata = ? WHERE id = ?\").run(durationMs, inputTokens, outputTokens, JSON.stringify(metadata), taskLogId); } catch {}\n          }\n          closeOpenBlocks('done');\n          send('state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems });\n          finish(true, 'waiting_material', metadata);\n          return;\n        }\n        ${RUNNER_WAITING_MARKER}\n`;
     const finishAnchor = source.includes('        finish(!contractBlocked,') ? '        finish(!contractBlocked,' : terminalAnchor;
     source = replaceOnce(source, finishAnchor, waitingBlock + finishAnchor,
       'waiting material before terminal finish');

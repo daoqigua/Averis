@@ -14,7 +14,7 @@ const { assessBenchmarkReconciliation } = require('./benchmark-reconciliation');
 const { assessMetricContract } = require('./metric-definitions');
 const { assessInterpretations } = require('./interpretation-audit');
 const { resolveWorkbookTemplate, findDeliverablePath } = require('./workbook-contract');
-const { assessQuestionFirstPass, expectedQuestionEntries, solverExitCode } = require('./question-progress');
+const { assessQuestionFirstPass, expectedQuestionEntries, solverExitCode, hasEvidenceContent } = require('./question-progress');
 
 const SCHEMA_VERSION = 'modeling-v3.general-capability.1';
 const CAPABILITY_STATUSES = new Set(['PASS', 'FAIL', 'UNKNOWN', 'REVIEW_REQUIRED', 'NOT_APPLICABLE']);
@@ -83,7 +83,7 @@ function unresolvedModelInputs(models) {
       items.push({
         question,
         modelId,
-        id: text(item.id || item.name) || null,
+        id: text(item.id) || null,
         description: text(item.description || item.name) || 'Unresolved model input',
         source: text(item.source || item.neededSource) || null,
         sourceType: text(item.sourceType).toLowerCase() || 'unspecified',
@@ -96,7 +96,7 @@ function unresolvedModelInputs(models) {
   }
   const seen = new Set();
   return items.filter(item => {
-    const key = [item.modelId, item.id, item.description].join('|');
+    const key = JSON.stringify([item.question, item.modelId, item.sourceType, item.id, item.source, item.description]);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -357,6 +357,7 @@ function assessMethodContract(workDir) {
       .filter(item => item?.blocking !== true && ['AVAILABLE', 'RESOLVED', 'PASS'].includes(text(item?.status).toUpperCase()))
       .map(item => ({
         question: model.question, id: text(item.id), sourceType: text(item.sourceType).toLowerCase(),
+        sourceReference: text(item.sourceReference),
         description: text(item.description || item.name || item.material), source: text(item.source || item.neededSource),
       }))),
     errors: plan.errors || [],
@@ -635,6 +636,9 @@ function validateHashEntry(workDir, entry, label) {
       entry: { ...entry, resolvedPath: relativePath(workDir, file) },
     };
   }
+  if (label === 'OUTPUT' && !hasEvidenceContent(file)) {
+    return { status: 'REVIEW_REQUIRED', reason: 'OUTPUT_CONTENT_MISSING', entry };
+  }
   if (!/^[a-f0-9]{64}$/.test(declared)) {
     return {
       status: 'REVIEW_REQUIRED',
@@ -749,10 +753,6 @@ function assessRunManifest(workDir, questionDir, questionId) {
 
 function assessSolverReceipts(workDir) {
   const planModels = readModelPlan(workDir).models;
-  const analyticalPlanQuestions = new Set(planModels
-    .filter(item => text(item?.solutionMode).toLowerCase() === 'analytical')
-    .map(item => text(item.question))
-    .filter(Boolean));
   const firstPassByDirectory = new Map(assessQuestionFirstPass(workDir).questions
     .map(item => [item.questionDirectory, item]));
   const dirs = [...new Set([
@@ -762,8 +762,11 @@ function assessSolverReceipts(workDir) {
   const questions = dirs.map(dir => {
     const questionDirectory = path.basename(dir);
     const firstPass = firstPassByDirectory.get(questionDirectory);
-    if (firstPass?.firstPassStatus === 'FIRST_PASS_ANALYTIC'
-      && analyticalPlanQuestions.has(firstPass.question)) {
+    const models = planModels.filter(model =>
+      [model?.question, ...(Array.isArray(model?.questions) ? model.questions : [])]
+        .some(id => [firstPass?.question, questionDirectory].includes(text(id))));
+    if (firstPass?.firstPassStatus === 'FIRST_PASS_ANALYTIC' && models.length
+      && models.every(model => text(model.solutionMode).toLowerCase() === 'analytical')) {
       return {
         question: questionDirectory,
         status: 'NOT_APPLICABLE',
@@ -1199,19 +1202,33 @@ function completionEligibility(capabilities, workDir = '') {
     : []);
   const questionDirectory = question => directoryById.get(text(question)) || text(question);
   const receipts = capabilities.find(item => item.id === 'solver_receipt')?.evidence?.questions || [];
-  const resolvedInputs = (method?.evidence?.resolvedInputs || []).filter(item => {
-    const receipt = receipts.find(row => row.question === questionDirectory(item.question));
-    const file = resolveWorkspaceFile(workDir, item.source);
-    return file && receipt?.status === 'PASS' && receipt.verifiedInputs?.includes(relativePath(workDir, file));
-  });
-  const firstPassInputs = workDir ? assessQuestionFirstPass(workDir).questions
+  const history = workDir ? assessQuestionFirstPass(workDir).questions
     .filter(item => item.firstPassStatus === 'FIRST_PASS_UNKNOWN')
-    .flatMap(item => item.missingInputs.map(input => ({ ...input, question: item.question, status: 'MISSING' })))
-    .filter(input => !resolvedInputs.some(current =>
-      questionDirectory(current.question) === questionDirectory(input.question)
-      && current.sourceType === text(input.sourceType).toLowerCase()
-      && (current.id && text(input.id) ? current.id === text(input.id)
-        : current.description === text(input.description || input.name || input.material)))) : [];
+    .flatMap(item => item.missingInputs.map(input => ({ ...input, question: item.question, status: 'MISSING' }))) : [];
+  const settled = new Set();
+  for (const current of method?.evidence?.resolvedInputs || []) {
+    const question = questionDirectory(current.question);
+    const receipt = receipts.find(row => row.question === question);
+    const file = resolveWorkspaceFile(workDir, current.source);
+    if (!file || receipt?.status !== 'PASS'
+      || !receipt.verifiedInputs?.some(name => path.relative(file, path.resolve(workDir, name)) === '')) continue;
+    const sameType = history.filter(input => questionDirectory(input.question) === question
+      && text(input.sourceType).toLowerCase() === current.sourceType);
+    let matches = current.id ? sameType.filter(input => text(input.id) === current.id) : [];
+    if (!matches.length) {
+      // Legacy records lack ids. Do not settle a second source by description alone.
+      matches = sameType.filter(input => !text(input.id)
+        && text(input.description || input.name || input.material) === current.description);
+      if (matches.length > 1 || current.sourceReference) {
+        matches = matches.filter(input => text(input.source || input.neededSource || input.sourceReference)
+          === (current.sourceReference || current.source));
+      }
+    }
+    if (matches.length === 1) settled.add(matches[0]);
+  }
+  const firstPassInputs = history.filter(input => !settled.has(input));
+  // The current plan can refine the description or source recorded on the first pass.
+  const seenInputs = new Set();
   const inputRequirements = [
     ...(Array.isArray(method?.evidence?.inputRequirements) ? method.evidence.inputRequirements : []),
     ...firstPassInputs,
@@ -1222,7 +1239,15 @@ function completionEligibility(capabilities, workDir = '') {
     impact: text(item.impact || item.blockingEffect),
     sourceType: text(item.sourceType).toLowerCase(),
     acquisitionStatus: text(item.acquisitionStatus).toUpperCase(),
-  }));
+  })).filter(item => {
+    const identity = [item.question, item.sourceType];
+    const label = JSON.stringify([...identity, item.source, item.description]);
+    const key = text(item.id) ? JSON.stringify([...identity, text(item.id)]) : label;
+    if (seenInputs.has(key)) return false;
+    seenInputs.add(key);
+    seenInputs.add(label);
+    return true;
+  });
   const userInputRequirements = requiredUserInputs(workDir, inputRequirements);
   const userInputQuestions = new Set(userInputRequirements.map(item => text(item.question)).filter(Boolean));
   const publicRequirements = publicResearchInputs(inputRequirements);
@@ -1244,14 +1269,10 @@ function completionEligibility(capabilities, workDir = '') {
   const addGap = (target, item, actionability, details = {}) => target.push({
     capabilityId: item.id, actionability, status: item.status, reason: item.reason, ...details,
   });
-  const inputDetails = requirements => {
-    const unique = new Map();
-    for (const input of requirements) {
-      const key = JSON.stringify([input.question, input.source, input.description]);
-      if (!unique.has(key)) unique.set(key, input);
-    }
-    return { questions: [...new Set(requirements.map(input => input.question).filter(Boolean))], requirements: [...unique.values()] };
-  };
+  const inputDetails = requirements => ({
+    questions: [...new Set(requirements.map(input => input.question).filter(Boolean))],
+    requirements,
+  });
   for (const item of capabilities) {
     if (item.id === 'method_contract') {
       if (capabilityIsClosed(item) && !firstPassInputs.length) continue;

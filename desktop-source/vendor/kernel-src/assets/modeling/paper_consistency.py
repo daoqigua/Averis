@@ -109,6 +109,8 @@ def validate(payload, root):
     from paper_artifacts import review
     results.extend(review(Path(root).resolve(),payload))
     out=aggregate(results,['no_checks'] if not results else []);out['schemaVersion']='modeling-v3.paper-report.1';out['checks']=[r['id'] for r in results if r['checks']];out['errors']+=sorted(set(e for r in results for e in r['errors']));out['unverified']=[r['id'] for r in results if r['status'] in ('UNKNOWN','REVIEW_REQUIRED')];out['scope']='deterministic_consistency_only; textual number presence does not prove scientific argument'
+    if graph and not graph['missingIncludes'] and source_path(root,main)==source_path(root,'论文/论文.tex'):
+        out['texSourceBytes']=sum(Path(f).stat().st_size for f in graph['files'] if Path(f).suffix.lower()=='.tex')
     # Hand the extracted body back so downstream audits (paper quality / claim
     # strength) scan the real text instead of silently finding nothing.
     if text:

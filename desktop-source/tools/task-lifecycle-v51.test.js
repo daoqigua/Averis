@@ -126,6 +126,11 @@ test('needs-data tracker only trusts final visible assistant text and bounds san
   assert.deepEqual(tracker.parseFinal(), ['raw field', 'dataset']);
 
   tracker.startAssistantTurn();
+  const missingItems = Array.from({ length: 22 }, (_, i) => '材料' + i);
+  tracker.appendStreamText('text', 'AVERIS_NEEDS_DATA_V1\n' + JSON.stringify({ version: 1, missingItems }));
+  assert.deepEqual(tracker.parseFinal(), missingItems);
+
+  tracker.startAssistantTurn();
   tracker.appendBatchedText({ type: 'text', text: 'AVERIS_NEEDS_DATA_V1\n{"version":2,"missingItems":["wrong version"]}' });
   assert.equal(tracker.parseFinal(), null, 'marker schema version is strict');
 
@@ -513,7 +518,8 @@ test('workbench persists waiting_material distinctly and replays bounded lifecyc
   const store = workbench.createStore(storage, { projectAllowed: candidate => candidate === project });
   const run = store.beginRun(project, 'model-id', 'continue', 'run-id-12345', { dataSource: 'local', taskMode: 'resume' });
   for (let i = 0; i < 140; i++) store.runEvent(project, run, 'phase', { phase: 'solve-' + i });
-  const rawMissing = ['  raw\u0000 material  ', 'z'.repeat(400), 8];
+  const extra = Array.from({ length: 20 }, (_, i) => '附件' + i);
+  const rawMissing = ['  raw\u0000 material  ', 'z'.repeat(400), 8, ...extra];
   store.runEvent(project, run, 'state', { status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems: rawMissing });
 
   let snapshot = store.dispatch('runSnapshot', { path: project });
@@ -524,7 +530,8 @@ test('workbench persists waiting_material distinctly and replays bounded lifecyc
   assert.equal(snapshot.run.taskMode, 'resume');
   assert.equal(snapshot.run.completionStatus, 'NEEDS_MATERIAL');
   assert.deepEqual(snapshot.run.missingItems[0], 'raw material');
-  assert.equal(snapshot.run.missingItems.length, 2);
+  const reopened = workbench.createStore(storage, { projectAllowed: candidate => candidate === project });
+  assert.deepEqual(reopened.dispatch('runSnapshot', { path: project }).run.missingItems.slice(2), extra);
   assert.ok(snapshot.run.missingItems.every(item => item.length <= 240));
   assert.ok(snapshot.events.length <= 100);
   assert.deepEqual(Object.keys(snapshot.events[0]).sort(), ['at', 'phase', 'runId', 'sequence', 'status', 'type']);

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "27b907ff8b82dc43",
+  "version": "9883c020fbb3550e",
   "files": {
     "common/主引导.md": {
       "size": 7613,
@@ -1368,8 +1368,8 @@
       "hash": "2c6e6c5d85feee12b42f792855c0cb12bdb10f2b5d85ec904572f01db9d547af"
     },
     "assets/modeling/paper_artifacts.py": {
-      "size": 8329,
-      "hash": "00be60928a95149e3bd5692e7253144e6f03b111a01c61dbfcca4de137b52a09"
+      "size": 10676,
+      "hash": "7ac4b7a3135bfbc16eb4edfba059f0c551b9d5968409e193d2fbc34336a53575"
     },
     "assets/modeling/modeling_checks.py": {
       "size": 13097,
@@ -1388,8 +1388,8 @@
       "hash": "c2d6d6c451ce9da13e97ec8e6cd3c388e8e4a5d837da2acabe40c7bf80e3ec67"
     },
     "assets/modeling/paper_consistency.py": {
-      "size": 7659,
-      "hash": "9de50369f6e5b52aac73f13b2b4e0b8d94e621d03d88d462f0c79aaa5e6c646e"
+      "size": 7888,
+      "hash": "1577b184950c3d8281a1fb52729fb6cd77dd2daf67968b835bb13888de372174"
     },
     "assets/modeling/domain_packs/__init__.py": {
       "size": 95,

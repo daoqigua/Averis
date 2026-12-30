@@ -6,9 +6,9 @@ import re
 # Protect literal examples before interpreting comments, document delimiters
 # and chapter commands. Keep escaped characters together, including \\ and \%.
 _TOKENS = re.compile(
-    r'\\begin\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted)\}.*?\\end\{(?P=env)\}'
-    r'|\\verb\*?(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)'
-    r'|\\input(?=[%"])'
+    r'\\begin\s*\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\s*\{(?P=env)\}'
+    r'|\\verb\*?[ \t]*(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)'
+    r'|\\end\s*\{document\}|\\input(?=[%"])'
     r'|\\(?:iftrue|iffalse|else|fi|endinput)(?![a-zA-Z@])|\\.|%[^\n]*(?:\n[ \t]*)?', re.S)
 _LITERAL = re.compile(r'\x00(\d+)\x00')
 
@@ -42,6 +42,8 @@ def document_body(main_tex, paper, literals=None):
                 branches.pop()
             elif not active or token.startswith('%'):
                 continue
+            elif token.startswith(r'\end') and token != r'\endinput':
+                return ''.join(parts) + token
             elif token == r'\input':
                 # Keep a filename boundary when a quote or a removed comment follows the command.
                 parts.append(token + ' ')
@@ -50,7 +52,15 @@ def document_body(main_tex, paper, literals=None):
                 newline = text.find('\n', start)
                 if newline >= 0:
                     end = newline + 1
+            elif m.group('env') == 'comment':
+                continue
             elif m.group('env') or m.group('sep'):
+                # Pandoc needs the delimiters adjacent to the command.
+                if m.group('sep'):
+                    token = re.sub(r'^(\\verb\*?)[ \t]+', r'\1', token)
+                else:
+                    token = re.sub(r'^\\begin\s+', r'\\begin', token)
+                    token = re.sub(r'\\end\s+(?=\{[^{}]+\}$)', r'\\end', token)
                 parts.append('\x00%d\x00' % len(codes))
                 codes.append(token)
             else:
@@ -60,7 +70,7 @@ def document_body(main_tex, paper, literals=None):
         return ''.join(parts) + text[start:end]
 
     main = prepare(main_tex)
-    body = re.search(r'\\begin\{document\}(.*?)\\end\{document\}', main, re.S)
+    body = re.search(r'\\begin\s*\{document\}(.*?)\\end\s*\{document\}', main, re.S)
     if not body:
         raise ValueError('主稿缺少完整的 document 环境')
     only = re.findall(r'\\includeonly\s*\{([^}]*)\}', main[:body.start()])

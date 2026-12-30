@@ -94,3 +94,17 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   fs.writeFileSync(path.join(base,'loop.tex'),'\\input{loop}');
   assert.throws(()=>expand('\\input{loop}'),/loop.tex/);
 });
+
+test('Word accepts legal environment spacing, keeps verbatim input examples and ignores discarded text', () => {
+  const python = process.env.AVERIS_TEST_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const body = source => execFileSync(python, ['-B', '-c',
+    'import sys; from paper_source import document_body; print(document_body(sys.stdin.read(), "."))'], {
+    cwd: path.join(__dirname, '../vendor/kernel-src/assets/word-export'), windowsHide: true, input: source, stdio: 'pipe',
+  }).toString();
+  assert.match(body('\\begin {document}First\\end {document}'), /First/);
+  assert.match(body('\\begin{document}Last\\end{document}\n\\iffalse'), /Last/);
+  for (const literal of ['\\verb |\\input{ghost}|', '\\begin {verbatim}\n\\input{ghost}\n\\end{verbatim}']) {
+    assert.match(body('\\begin{document}\n' + literal + '\n\\end{document}'), /\\input\{ghost\}/);
+  }
+  assert.throws(() => body('\\begin{document}\\iffalse X\\end{document}'));
+});

@@ -469,7 +469,8 @@ async function runPaperValidation(workDir, context, includedFigures) {
       includedFigures.add(figurePathKey(check.details));
     }
   }
-  return { status: report.status || 'UNKNOWN', reportPath, executedCaseCount: report.executedCaseCount || 0, verifiedCaseCount: report.verifiedCaseCount || 0, coverage: report.coverage || 0, errors: report.errors || [], stderr: run.stderr.slice(0, 400), process: processReceipt(run) };
+  return { status: report.status || 'UNKNOWN', reportPath, texSourceBytes: report.texSourceBytes,
+    executedCaseCount: report.executedCaseCount || 0, verifiedCaseCount: report.verifiedCaseCount || 0, coverage: report.coverage || 0, errors: report.errors || [], stderr: run.stderr.slice(0, 400), process: processReceipt(run) };
 }
 
 function aggregateStatuses(statuses) {
@@ -801,30 +802,42 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
 }
 
 // Persist the runner's final decision after independent validation has finished.
-function recordMaterialPause(workDir, evidence) {
+function recordTerminalDecision(workDir, evidence, states, reason) {
   const { quality, statusReport } = evidence;
-  const states = { executionStatus: 'WAITING_MATERIAL', completionStatus: 'NEEDS_MATERIAL' };
   evidence.lifecycle = finalizeWorkspaceLifecycle(workDir, {
-    ...evidence.lifecycle, ...states, reason: 'waiting_material',
+    ...evidence.lifecycle, ...states, reason,
     executionEvidence: { ...evidence.lifecycle.executionEvidence, status: states.executionStatus },
     qualityEvidence: { ...evidence.lifecycle.qualityEvidence, completionStatus: states.completionStatus, completionEligible: false },
   });
-  if (evidence.problemSpec) {
+  if (states.executionStatus === 'WAITING_MATERIAL' && evidence.problemSpec) {
     Object.assign(evidence.problemSpec.lifecycle, { phase: evidence.lifecycle.phase, executionStatus: states.executionStatus });
     writeProblemSpec(workDir, evidence.problemSpec);
   }
-  Object.assign(statusReport, states, { completionEligible: false, finalStatus: evidence.lifecycle.finalStatus });
+  Object.assign(statusReport, states, { completionEligible: false, completionReason: reason, finalStatus: evidence.lifecycle.finalStatus });
   Object.assign(quality.statusDimensions, states);
-  quality.executionStatus = 'waiting_material';
+  quality.executionStatus = states.executionStatus.toLowerCase();
   quality.executionState = states.executionStatus;
   for (const [name, value] of [['status-report', statusReport], ['quality-report', quality]]) {
     fs.writeFileSync(path.join(workDir, '求解', name + '.json'), JSON.stringify(value, null, 2) + '\n', 'utf8');
   }
 }
 
+function recordMaterialPause(workDir, evidence) {
+  recordTerminalDecision(workDir, evidence, {
+    executionStatus: 'WAITING_MATERIAL', completionStatus: 'NEEDS_MATERIAL',
+  }, 'waiting_material');
+}
+
+function recordReviewHandoff(workDir, evidence) {
+  recordTerminalDecision(workDir, evidence, {
+    executionStatus: 'COMPLETED', completionStatus: 'PARTIAL',
+  }, 'HUMAN_REVIEW_AFTER_BEST_EFFORT');
+}
+
 module.exports = {
   runModelingPostRun,
   recordMaterialPause,
+  recordReviewHandoff,
   questionDirs,
   inspectPlotUsage,
   parseSubprocessJsonReport,
