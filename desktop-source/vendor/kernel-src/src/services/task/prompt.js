@@ -239,7 +239,7 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
       + '首轮求解队列按题目题号顺序覆盖所有问题，并把每问状态写入 求解/求解计划.md，状态使用 PENDING、FIRST_PASS_PASS、FIRST_PASS_FAIL、FIRST_PASS_ANALYTIC 或 FIRST_PASS_UNKNOWN。\n'
       + '另维护机器可读文件 求解/question-first-pass.json，格式为 {schemaVersion:"modeling-v3.question-first-pass.1",questions:[{question,firstPassStatus,reason,missingInputs:[],analytic:{method,artifactPath}}]}。只有求解运行回执证明退出码为0且输出文件存在时才能记 FIRST_PASS_PASS；FIRST_PASS_FAIL 必须有真实非零退出码回执，不得仅写一句失败原因。纯解析推导可以记 FIRST_PASS_ANALYTIC，但必须有方法说明和题目目录内非空推导产物；它只证明做过首轮推导，不代表科学验证通过。没有关键输入、无法做出有依据的数值解时可记 FIRST_PASS_UNKNOWN，并在 missingInputs 每项写明 description、source、sourceType、acquisitionStatus 和 impact。公开数据应按联网检索策略先行研究，有条件检索却未尝试时不得等待用户补充。确实无法获取时在 missingInputs 同步记录检索结果或工具限制。首轮覆盖状态只表示该问题已尝试或明确记录了材料缺口，不代表科学验证通过。\n'
       + '第一轮按题号遍历所有问题。脚本报错、输出缺失、验证未通过或资料不足时，记录错误、已保留产物和 FAIL/UNKNOWN 后继续下一题；不要在全部问题首轮尝试前重复修当前题，也不要让单题科学验证失败阻断其余问题。\n'
-      + '全部问题的首轮都已尝试后，再按失败清单进入修复轮，逐题修复和复核。首次修复前将失败回执另存到该题的 结果/first-pass-receipt.json，不覆盖已有首轮回执。更新 run-manifest.json 和 finalStatus，保留真实首轮记录。缺少关键输入或证据时保留 UNKNOWN/REVIEW_REQUIRED，不得填造数据或把验证状态改成 PASS。',
+      + '全部问题的首轮都已尝试后，再按失败清单进入修复轮，逐题修复和复核。首次修复前将失败回执另存到该题的 结果/first-pass-receipt.json，不覆盖已有首轮回执。更新 run-manifest.json 和 finalStatus，保留真实首轮记录。补齐材料后在同题 inputRequirements 中保留原 id 和 sourceType，标为 RESOLVED、blocking=false，source 写实际使用的工作区文件路径，并在本轮回执 inputs 中记录该文件及哈希。缺少关键输入或证据时保留 UNKNOWN/REVIEW_REQUIRED，不得填造数据或把验证状态改成 PASS。',
     '## 用户指令', prompt,
   ].filter(Boolean).join('\n');
 }

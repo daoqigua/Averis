@@ -529,3 +529,181 @@ test('public inputs require an actual search record or a documented restriction 
     }
   }
 });
+
+function receiptWorkspace(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-resume-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = (name, value) => {
+    writeJson(path.join(dir, name), value);
+    return { path: name, sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex') };
+  };
+  file('题目/problem-spec.json', { schemaVersion: 'modeling-v3.problem-spec.2', questions: [{ id: '问题一', index: 1 }] });
+  const input = file('数据/input.json', { temperature: 24 });
+  const manifest = {
+    schemaVersion: 'modeling-v3.run-manifest.1', taskId: 'fixture', question: '问题一',
+    solver: { id: 'local', kind: 'python', version: '1', command: 'python solve.py', exitCode: 0 },
+    parametersSha256: input.sha256, inputs: [input], outputs: [file('求解/问题一/结果/out.json', { value: 1 })],
+  };
+  const model = {
+    id: 'm1', question: '问题一', family: 'optimization',
+    assumptions: [{ assumptionDescription: 'fixed sampling', sourceType: 'problem', validationMethod: 'Check baseline', justification: 'given' }],
+    parameters: [{ name: 'target', value: 1, sourceType: 'problem', source: 'question', justification: 'given target' }],
+    structure: { quantities: { decisionVariableCount: 1, objective: 'minimize count', constraintCount: 1 } },
+    dataInputs: ['题面'], evidence: { status: 'AVAILABLE', caseIds: ['c1'] },
+  };
+  const receipt = () => file('求解/问题一/结果/run-manifest.json', manifest);
+  const plan = inputs => file('求解/model-plan.json', { schemaVersion: 'modeling-v3.model-plan.1', models: [{ ...model, inputRequirements: inputs }] });
+  return { dir, file, manifest, receipt, plan };
+}
+
+for (const sourceType of ['required_attachment', 'public_source']) {
+  test('only a matching plan and verified solver input clear a historical ' + sourceType, t => {
+    const { assessMethodContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
+    const { dir, file, manifest, receipt, plan } = receiptWorkspace(t);
+    const old = {
+      id: 'annual', description: '年度温度', sourceType, source: sourceType === 'public_source' ? '气象年报' : '数据/input.json',
+      acquisitionStatus: sourceType === 'public_source' ? 'NETWORK_DISABLED' : 'ATTACHMENT_MISSING',
+      impact: '无法标定', status: 'MISSING', blocking: true,
+    };
+    const state = file('求解/question-first-pass.json', {
+      schemaVersion: 'modeling-v3.question-first-pass.1',
+      questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_UNKNOWN', finalStatus: 'PASS', missingInputs: [old] }],
+    });
+    const current = { ...old, source: '数据/input.json', status: 'RESOLVED', blocking: false, acquisitionStatus: 'AVAILABLE' };
+    const eligible = () => completionEligibility([assessMethodContract(dir), assessSolverReceipts(dir)], dir).eligible;
+    plan([current]);
+    assert.equal(eligible(), false);
+    receipt();
+    assert.equal(eligible(), true);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, state.path))).questions[0].firstPassStatus, 'FIRST_PASS_UNKNOWN');
+    for (const other of [old, { ...current, id: 'different' }, { ...current, source: '数据/other.json' }]) {
+      plan([other]);
+      assert.equal(eligible(), false);
+    }
+    plan([current]);
+    manifest.question = '问题二';
+    receipt();
+    assert.equal(eligible(), false);
+    manifest.question = '问题一';
+    manifest.inputs[0].sha256 = '0'.repeat(64);
+    receipt();
+    assert.equal(eligible(), false);
+  });
+}
+
+test('post-run records per-question solver evidence and synchronizes the material pause', async t => {
+  const { runModelingPostRun, recordMaterialPause } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
+  const { dir, manifest, receipt, plan } = receiptWorkspace(t);
+  fs.writeFileSync(path.join(dir, '题目/题目内容.txt'), '[AVERIS_GENERATED_SUMMARY_V1]\n问题一：计算最小值。\n问题二：计算最大值。');
+  fs.writeFileSync(path.join(dir, '题目/输入.txt'), '问题一：计算最小值。\n问题二：计算最大值。');
+  plan([]);
+  const spec = () => JSON.parse(fs.readFileSync(path.join(dir, '题目/problem-spec.json')));
+  const run = () => runModelingPostRun(dir, null, { contractVersion: 1, finalize: true });
+  const evidence = await run();
+  assert.deepEqual(spec().questions.map(q => q.solutionStatus), ['UNKNOWN', 'UNKNOWN']);
+  recordMaterialPause(dir, evidence);
+  assert.equal(spec().lifecycle.phase, 'BLOCKED');
+  assert.equal(spec().lifecycle.executionStatus, 'WAITING_MATERIAL');
+  manifest.solver.exitCode = 7;
+  receipt();
+  await run();
+  assert.deepEqual(spec().questions.map(q => q.solutionStatus), ['FAIL', 'UNKNOWN']);
+  manifest.solver.exitCode = 0;
+  receipt();
+  await run();
+  assert.deepEqual(spec().questions.map(q => q.solutionStatus), ['PASS', 'UNKNOWN']);
+  assert.notEqual(spec().questions[0].validationStatus, 'PASS');
+  manifest.question = '问题二';
+  receipt();
+  await run();
+  assert.notEqual(spec().questions[0].solutionStatus, 'PASS');
+});
+
+test('solver receipts recognize a declared question id or its mapped directory', t => {
+  const { dir, file, manifest, receipt } = receiptWorkspace(t);
+  file('题目/problem-spec.json', { schemaVersion: 'modeling-v3.problem-spec.2', questions: [{ id: 'Q1', index: 1 }] });
+  for (const label of ['Q1', '问题一', 'Q2']) {
+    manifest.question = label;
+    receipt();
+    assert.equal(assessSolverReceipts(dir).status, label === 'Q2' ? 'REVIEW_REQUIRED' : 'PASS');
+  }
+});
+
+test('recorded analytical derivations establish a solution independently of scientific validation', async t => {
+  const { runModelingPostRun } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
+  const { dir, file } = receiptWorkspace(t);
+  fs.writeFileSync(path.join(dir, '题目/题目内容.txt'), '问题一：解析推导。');
+  const artifactPath = '求解/问题一/结果/推导.md';
+  file('求解/model-plan.json', { schemaVersion: 'modeling-v3.model-plan.1', models: [{ question: '问题一', solutionMode: 'analytical' }] });
+  file('求解/question-first-pass.json', {
+    schemaVersion: 'modeling-v3.question-first-pass.1',
+    questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_ANALYTIC', analytic: { method: '守恒关系', artifactPath } }],
+  });
+  for (const [content, expected] of [['', 'UNKNOWN'], ['依据守恒关系推导。', 'PASS']]) {
+    fs.writeFileSync(path.join(dir, artifactPath), content);
+    const result = await runModelingPostRun(dir, null, { contractVersion: 1 });
+    assert.equal(result.problemSpec.questions[0].solutionStatus, expected);
+    assert.notEqual(result.problemSpec.questions[0].validationStatus, 'PASS');
+  }
+});
+
+test('a complete topic needs no auxiliary data file and a missing topic still blocks', t => {
+  const { buildProblemSpec, writeProblemSpec } = require(path.join(kernel, 'src/services/modeling-v3/problem-spec'));
+  const { assessProblemContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-topic-only-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, '题目'));
+  fs.mkdirSync(path.join(dir, '数据'));
+  const topic = '问题一：求不小于 24 的最小整数。';
+  fs.writeFileSync(path.join(dir, '题目/题目内容.txt'), '[AVERIS_GENERATED_SUMMARY_V1]\n' + topic);
+  assert.equal(buildProblemSpec(dir).summaryStatus, 'UNKNOWN');
+  fs.writeFileSync(path.join(dir, '题目/输入.txt'), topic);
+  const spec = buildProblemSpec(dir);
+  assert.equal(spec.summaryStatus, 'PASS');
+  assert.equal(spec.sources.some(item => item.kind === 'data'), false);
+  writeProblemSpec(dir, spec);
+  assert.equal(assessProblemContract(dir).status, 'PASS');
+});
+
+for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['numbered', 6], ['casing', 6]]) {
+  test('active manuscript counts the displayed charts for ' + name, async t => {
+    const sharp = require(path.join(kernel, 'node_modules/sharp'));
+    const { runModelingPostRun } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'Averis-CaseProbe-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const figures = path.join(dir, '求解/问题一/图片');
+    fs.mkdirSync(figures, { recursive: true });
+    writeJson(path.join(dir, '论文/paper-consistency-input.json'), {});
+    const refs = [];
+    for (let i = 1; i <= 6; i++) {
+      const pixels = Buffer.alloc(64 * 64 * 3, 255);
+      pixels.fill(0, 0, 64 * 3 * i);
+      await sharp(pixels, { raw: { width: 64, height: 64, channels: 3 } }).png().toFile(path.join(figures, i + '.png'));
+      refs.push('\\includegraphics[width=25pt]{../求解/问题一/图片/' + i + '.png}');
+    }
+    const all = refs.join('\n');
+    let body = all;
+    if (name === 'hidden') {
+      body = [
+        '\\iffalse\\iftrue', refs[0], '\\fi\\else\\iftrue text\\else', refs[1], '\\fi\\fi',
+        '\\verb|' + refs[2] + '|', '\\begin{verbatim}', refs[3], '\\end{verbatim}',
+        '% ' + refs[4], '\\end{document}', refs[5],
+      ].join('\n');
+    } else if (name === 'chapter' || name === 'numbered') {
+      const chapter = name === 'chapter' ? 'chapters/one' : '1.Introduction';
+      const file = path.join(dir, '论文', chapter + '.tex');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, all);
+      body = '\\input{' + chapter + '}';
+    } else if (name === 'spaced') {
+      body = all.replaceAll(']{', '] {');
+    }
+    fs.writeFileSync(path.join(dir, '论文/论文.tex'), '\\begin{document}\n' + body + (name === 'hidden' ? '' : '\n\\end{document}'));
+    const folder = name === 'casing' && process.platform === 'win32' ? dir.replace('CaseProbe', 'caseprobe') : dir;
+    const result = await runModelingPostRun(folder, null, { contractVersion: 1, finalize: false });
+    assert.equal(result.plotUsage.questions[0].includedDistinctCount, expected);
+    assert.equal(result.generalCapabilities.capabilities.find(item => item.id === 'paper_figures').status,
+      expected ? 'PASS' : 'REVIEW_REQUIRED');
+    assert.equal(result.paper.status, expected ? 'PASS' : 'REVIEW_REQUIRED');
+  });
+}

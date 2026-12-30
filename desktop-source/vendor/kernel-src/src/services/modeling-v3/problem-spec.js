@@ -123,7 +123,6 @@ function buildProblemSpec(workDir, options = {}) {
   if (dirs.length && JSON.stringify([...new Set(dirs)].sort())!==JSON.stringify([...canonicalQuestionIds].sort())) unresolved.push('题目主问题与求解目录不一致');
   if (options.extractionComplete===false || /无法提取|解析失败|扫描|提取不完整/.test(topicSummary)) unresolved.push('题目提取完整性不足');
   if (!sources.some(x => x.kind === 'topic')) unresolved.push('题目目录没有可识别的源文件');
-  if (!sources.some(x => x.kind === 'data')) unresolved.push('数据目录没有可识别的附件，不能自动当作真实数据');
   if (!topicSummary.trim()) unresolved.push('题目文本摘要缺失或为空，可能需要人工检查扫描版/公式');
   if (/\[DOCX_PARSE_FAILED\]|\[EMPTY_OR_IMAGE_ONLY_DOCX\]/.test(dataSummary)) unresolved.push('数据目录 DOCX 提取不完整，图片/公式或损坏文件需要人工复核');
   if (sources.some(x => ['.png', '.jpg', '.jpeg', '.tif', '.tiff'].includes(x.extension))) unresolved.push('题目包含图片或扫描页，公式/文字完整性需要人工复核');
@@ -164,7 +163,7 @@ function buildProblemSpec(workDir, options = {}) {
       ...question,
       status: modelPlanStatus,
       modelPlanStatus,
-      solutionStatus: options.solutionComplete === true && models.length ? 'PASS' : 'UNKNOWN',
+      solutionStatus: 'UNKNOWN',
       validationStatus,
       modelFamilies: models.length ? [...new Set(models.map(x => x.family).filter(Boolean))] : question.modelFamilies,
     };

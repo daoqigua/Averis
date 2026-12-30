@@ -54,8 +54,7 @@ function buildQuestionFirstPassContinuationPrompt(queue) {
   ].join('\n');
 }
 
-function summarizeGaps(report, limit = 8) {
-  const gaps = blockingGaps(report);
+function summarizeGaps(report, limit = 8, gaps = blockingGaps(report)) {
   return gaps.slice(0, limit).map(item => {
     if (item.detail) return '- ' + item.capabilityId + ' ' + item.detail;
     const capability = (report.capabilities || []).find(entry => entry.id === item.capabilityId);
@@ -64,8 +63,7 @@ function summarizeGaps(report, limit = 8) {
   }).join('\n');
 }
 
-function buildCapabilityContinuationPrompt(report, attempt = 1, maxAttempts = 5) {
-  const gaps = blockingGaps(report);
+function buildCapabilityContinuationPrompt(report, attempt = 1, maxAttempts = 5, gaps = blockingGaps(report)) {
   if (!gaps.length) return '';
   const guidance = gaps
     .map(item => REPAIR_GUIDANCE[item.capabilityId])
@@ -84,7 +82,7 @@ function buildCapabilityContinuationPrompt(report, attempt = 1, maxAttempts = 5)
     `⚠️ 执行尚未通过软件的完成前证据门（第 ${attempt}/${maxAttempts} 次自动返工）。`,
     '',
     '系统已在当前工作区真实运行本地验证并生成以下缺口；这些不是“建议”，而是完成前必须补齐的证据：',
-    summarizeGaps(report),
+    summarizeGaps(report, 8, gaps),
     '',
     '请直接修复并重新运行受影响的求解/验证/论文步骤：',
     guidance,

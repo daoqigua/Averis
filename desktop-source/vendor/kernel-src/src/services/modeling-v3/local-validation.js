@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { buildProblemSpec, writeProblemSpec } = require('./problem-spec');
 const { buildWorkbookCase } = require('./workbook-contract');
 const { assessModelingCore, caseIdOf } = require('./modeling-core');
 const {
@@ -393,6 +394,11 @@ async function runQuestionValidation(workDir, questionDir, context) {
   };
 }
 
+function figurePathKey(file) {
+  const absolute = path.resolve(file);
+  return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+}
+
 async function inspectPlotUsage(questionDir, includedFigures = new Set()) {
   const scripts = [];
   const walk = dir => {
@@ -416,7 +422,7 @@ async function inspectPlotUsage(questionDir, includedFigures = new Set()) {
   const distinct = new Set();
   for (const { name } of figures) {
     const file = path.join(figureDir, name);
-    if (!includedFigures.has(path.resolve(file)) || /流程图|flow[-_ ]?chart/i.test(name)) continue;
+    if (!includedFigures.has(figurePathKey(file)) || /流程图|flow[-_ ]?chart/i.test(name)) continue;
     try {
       const { data, info } = await require('sharp')(file).flatten({ background: 'white' })
         .resize(512, 512, { fit: 'inside', withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
@@ -460,7 +466,7 @@ async function runPaperValidation(workDir, context, includedFigures) {
   fs.writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
   for (const check of report.results || []) {
     if (check.status === 'PASS' && check.id?.startsWith('included_figure:') && typeof check.details === 'string') {
-      includedFigures.add(path.resolve(check.details));
+      includedFigures.add(figurePathKey(check.details));
     }
   }
   return { status: report.status || 'UNKNOWN', reportPath, executedCaseCount: report.executedCaseCount || 0, verifiedCaseCount: report.verifiedCaseCount || 0, coverage: report.coverage || 0, errors: report.errors || [], stderr: run.stderr.slice(0, 400), process: processReceipt(run) };
@@ -547,12 +553,10 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
       };
     }
   }
-  const { buildProblemSpec, writeProblemSpec } = require('./problem-spec');
   const core = assessModelingCore(workDir);
   const currentSpec = buildProblemSpec(workDir, {
     taskId,
     modelPlanReport: core.modelPlan,
-    solutionComplete: true,
     questionValidation: validation.questions,
   });
   let originalSpec;
@@ -765,19 +769,24 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
   } else {
     try { fs.rmSync(path.join(workDir, '求解', 'status-report.json'), { force: true }); } catch {}
   }
-  try {
-    writeProblemSpec(workDir, buildProblemSpec(workDir, {
-      taskId,
-      modelPlanReport: core.modelPlan,
-      solutionComplete: true,
-      questionValidation: validation.questions,
-      lifecycle,
-    }));
-  } catch (error) { console.warn('[postRun] ProblemSpec 回写失败:', error.message); }
+  const receipts = generalCapabilities.capabilities.find(item => item.id === 'solver_receipt').evidence.questions;
+  for (const question of currentSpec.questions) {
+    const directory = questionFirstPass.questions.find(item => item.question === question.id)?.questionDirectory || question.id;
+    const receipt = receipts.find(item => item.question === directory);
+    if (receipt?.status === 'PASS' || receipt?.reason === 'ANALYTIC_METHOD_NO_EXECUTABLE_SOLVER_REQUIRED') {
+      question.solutionStatus = 'PASS';
+    } else if (receipt?.status === 'FAIL') {
+      question.solutionStatus = 'FAIL';
+    }
+  }
+  Object.assign(currentSpec.lifecycle, { phase: lifecycle.phase, executionStatus: lifecycle.executionStatus, qualityStatus: lifecycle.qualityStatus });
+  try { writeProblemSpec(workDir, currentSpec); }
+  catch (error) { console.warn('[postRun] ProblemSpec 回写失败:', error.message); }
   return {
     validation,
     paper,
     paperQuality,
+    problemSpec: currentSpec,
     generalCapabilities,
     generalCapabilityReportPath,
     questionFirstPass,
@@ -800,6 +809,10 @@ function recordMaterialPause(workDir, evidence) {
     executionEvidence: { ...evidence.lifecycle.executionEvidence, status: states.executionStatus },
     qualityEvidence: { ...evidence.lifecycle.qualityEvidence, completionStatus: states.completionStatus, completionEligible: false },
   });
+  if (evidence.problemSpec) {
+    Object.assign(evidence.problemSpec.lifecycle, { phase: evidence.lifecycle.phase, executionStatus: states.executionStatus });
+    writeProblemSpec(workDir, evidence.problemSpec);
+  }
   Object.assign(statusReport, states, { completionEligible: false, finalStatus: evidence.lifecycle.finalStatus });
   Object.assign(quality.statusDimensions, states);
   quality.executionStatus = 'waiting_material';

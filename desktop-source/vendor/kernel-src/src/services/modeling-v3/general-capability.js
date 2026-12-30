@@ -353,6 +353,12 @@ function assessMethodContract(workDir) {
       ])],
     })),
     inputRequirements: unresolvedModelInputs(plan.models),
+    resolvedInputs: plan.models.flatMap(model => (Array.isArray(model?.inputRequirements) ? model.inputRequirements : [])
+      .filter(item => item?.blocking !== true && ['AVAILABLE', 'RESOLVED', 'PASS'].includes(text(item?.status).toUpperCase()))
+      .map(item => ({
+        question: model.question, id: text(item.id), sourceType: text(item.sourceType).toLowerCase(),
+        description: text(item.description || item.name || item.material), source: text(item.source || item.neededSource),
+      }))),
     errors: plan.errors || [],
   };
   if (plan.status === 'FAIL') {
@@ -662,7 +668,7 @@ function outputIsAssociatedWithQuestion(workDir, questionDir, manifest, output) 
   return Boolean(declaredQuestion && [text(manifest?.question), path.basename(questionDir)].includes(declaredQuestion));
 }
 
-function assessRunManifest(workDir, questionDir) {
+function assessRunManifest(workDir, questionDir, questionId) {
   const question = path.basename(questionDir);
   const file = path.join(questionDir, '结果', 'run-manifest.json');
   if (!fs.existsSync(file)) {
@@ -687,7 +693,11 @@ function assessRunManifest(workDir, questionDir) {
   const inputs = Array.isArray(manifest.inputs) ? manifest.inputs : [];
   const outputs = Array.isArray(manifest.outputs) ? manifest.outputs : [];
   if (!nonEmpty(manifest.taskId)) problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_TASK_ID_MISSING' });
-  if (!nonEmpty(manifest.question)) problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_QUESTION_MISSING' });
+  if (!nonEmpty(manifest.question)) {
+    problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_QUESTION_MISSING' });
+  } else if (![question, questionId].includes(text(manifest.question))) {
+    problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_QUESTION_MISMATCH' });
+  }
   if (!nonEmpty(solver.id) || !nonEmpty(solver.kind) || !nonEmpty(solver.version)) {
     problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_SOLVER_IDENTITY_MISSING' });
   }
@@ -731,6 +741,7 @@ function assessRunManifest(workDir, questionDir) {
       exitCode,
     },
     inputCount: inputs.length,
+    verifiedInputs: inputChecks.filter(item => item.status === 'PASS').map(item => item.entry.resolvedPath),
     outputCount: outputs.length,
     problems,
   };
@@ -760,7 +771,7 @@ function assessSolverReceipts(workDir) {
         analytic: firstPass.analytic,
       };
     }
-    return assessRunManifest(workDir, dir);
+    return assessRunManifest(workDir, dir, firstPass?.question);
   });
   if (!questions.length) {
     return capability(
@@ -1187,9 +1198,20 @@ function completionEligibility(capabilities, workDir = '') {
     ? expectedQuestionEntries(workDir).map(item => [item.question, item.questionDirectory])
     : []);
   const questionDirectory = question => directoryById.get(text(question)) || text(question);
+  const receipts = capabilities.find(item => item.id === 'solver_receipt')?.evidence?.questions || [];
+  const resolvedInputs = (method?.evidence?.resolvedInputs || []).filter(item => {
+    const receipt = receipts.find(row => row.question === questionDirectory(item.question));
+    const file = resolveWorkspaceFile(workDir, item.source);
+    return file && receipt?.status === 'PASS' && receipt.verifiedInputs?.includes(relativePath(workDir, file));
+  });
   const firstPassInputs = workDir ? assessQuestionFirstPass(workDir).questions
     .filter(item => item.firstPassStatus === 'FIRST_PASS_UNKNOWN')
-    .flatMap(item => item.missingInputs.map(input => ({ ...input, question: item.question, status: 'MISSING' }))) : [];
+    .flatMap(item => item.missingInputs.map(input => ({ ...input, question: item.question, status: 'MISSING' })))
+    .filter(input => !resolvedInputs.some(current =>
+      questionDirectory(current.question) === questionDirectory(input.question)
+      && current.sourceType === text(input.sourceType).toLowerCase()
+      && (current.id && text(input.id) ? current.id === text(input.id)
+        : current.description === text(input.description || input.name || input.material)))) : [];
   const inputRequirements = [
     ...(Array.isArray(method?.evidence?.inputRequirements) ? method.evidence.inputRequirements : []),
     ...firstPassInputs,

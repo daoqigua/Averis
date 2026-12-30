@@ -582,3 +582,74 @@ test('reopening a project preserves incomplete delivery and the material pause i
   assert.equal(report('status-report.json').completionStatus, 'NEEDS_MATERIAL');
   assert.equal(report('quality-report.json').statusDimensions.completionStatus, 'NEEDS_MATERIAL');
 });
+
+test('resuming and completing a solve clear previous material requests on disk', t => {
+  const create = require(path.join(kernel, 'src/core/workspace')).create;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-material-resume-'));
+  const open = () => create(root, 'projects', {});
+  const store = open();
+  t.after(() => {
+    store.stopCheckpoint();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const dir = path.join(root, 'workspace', 'Alpha_2026-12-22_12-00-00');
+  fs.mkdirSync(dir, { recursive: true });
+  const pause = () => store.writeWsState(dir, {
+    status: 'waiting_material', completionStatus: 'NEEDS_MATERIAL', missingItems: ['统计年鉴'],
+  }, 'solve');
+  const read = () => open().readWsState(dir, 'solve');
+  pause();
+  assert.deepEqual(read().missingItems, ['统计年鉴']);
+  store.markTaskStarted(dir);
+  assert.equal(read().status, 'running');
+  assert.equal(read().completionStatus, undefined);
+  assert.equal(read().missingItems, undefined);
+  pause();
+  store.markTaskCompleted(dir);
+  assert.equal(read().status, 'completed');
+  assert.equal(read().completionStatus, undefined);
+  assert.equal(read().missingItems, undefined);
+});
+
+test('structured material requests replace bare duplicates and preserve other questions and items', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-material-labels-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const messages = () => {
+    const result = materialMessages();
+    result[1].message.content[0].text = result[1].message.content[0].text.replace('["统计年鉴"]', '["统计年鉴","逐月实测值"]');
+    return result;
+  };
+  const fixture = createRunnerFixture(dir, messages, () => {
+    const evidence = makeEvidence({ waitingForMaterial: true });
+    evidence.generalCapabilities.inputBlockedGaps[0].requirements = [
+      { question: '问题一', description: '统计年鉴', source: '国家统计局', sourceType: 'public_source' },
+      { question: '问题二', description: '统计年鉴', source: '地方档案' },
+    ];
+    return evidence;
+  }, true);
+  await fixture.run();
+  assert.deepEqual(Array.from(fixture.wsState.missingItems), [
+    '问题一 · 公开资料 · 统计年鉴 · 国家统计局', '问题二 · 统计年鉴 · 地方档案', '逐月实测值',
+  ]);
+});
+
+test('the repair prompt reuses the gaps filtered for a model material request', async t => {
+  for (const marker of [true, false]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-material-repair-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+    const fixture = createRunnerFixture(dir, marker ? materialMessages : () => resultMessages('control'), () => {
+      const evidence = makeEvidence({ repairGap: true });
+      evidence.generalCapabilities.repairableGaps.push({
+        capabilityId: 'paper_figures', status: 'REVIEW_REQUIRED', reason: 'PAPER_FIGURES_INSUFFICIENT', detail: '问题一 已引用 3 张，缺 3 张',
+      });
+      return evidence;
+    }, true);
+    await fixture.run();
+    const prompt = fixture.queryCalls[1].prompt;
+    assert.match(prompt, /method_contract/);
+    assert.equal(prompt.includes('paper_figures'), !marker);
+    assert.equal(prompt.includes('缺 3 张'), !marker);
+  }
+});

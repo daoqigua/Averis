@@ -214,6 +214,10 @@ function create(rootDir, projectsDirName, rulesLib, options = {}) {
           const inc = Number(updates.progress) || 0;
           if (inc < cur) delete updates.progress;
         }
+        if (updates?.status === 'running' || updates?.status === 'completed') {
+          if (state.completionStatus === 'NEEDS_MATERIAL') delete state.completionStatus;
+          delete state.missingItems;
+        }
         Object.assign(state, updates, { _updated: new Date().toISOString() });
         // 原子写 —— 先写临时文件再 rename，避免中途崩溃留下半截/损坏的 .parse-ws.json
         //   （否则 readWsState 返回 null，"继续"失效、任务卡"未完成"）。写前备份旧文件供恢复。

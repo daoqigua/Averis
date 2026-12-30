@@ -1027,7 +1027,7 @@ function createRunner(ctx) {
           }
           const hasGateGaps = gate?.gaps?.length > 0;
           if (incomplete || hasGateGaps) {
-            const detail = incomplete || summarizeGaps(gate.report);
+            const detail = incomplete || summarizeGaps(gate.report, 8, gate.gaps);
             const questionFirstPass = contractEnforcedAtStart ? assessQuestionFirstPass(workDir) : null;
             const hasFirstPassGaps = questionFirstPass?.expectedQuestionCount > 0 && !questionFirstPass.complete;
             const repairIds = new Set((gate?.gaps || []).map(item => item.capabilityId));
@@ -1080,7 +1080,7 @@ function createRunner(ctx) {
               continuationPrompt = hasFirstPassGaps
                 ? buildQuestionFirstPassContinuationPrompt(questionFirstPass)
                 : hasGateGaps
-                ? buildCapabilityContinuationPrompt(gate.report, _continuationCount, MAX_CONTINUATIONS)
+                ? buildCapabilityContinuationPrompt(gate.report, _continuationCount, MAX_CONTINUATIONS, gate.gaps)
                 : '';
               writeReworkGuard(workDir, {
                 signature: gateSignature,
@@ -1219,8 +1219,11 @@ function createRunner(ctx) {
           : contractBlocked
             ? 'INCOMPLETE'
             : (postRunEvidence.lifecycle?.completionStatus || 'COMPLETE');
+        const materialLabel = value => String(value || '').trim().replace(/\s+/g, ' ');
+        const describedMaterials = new Set(missingUserInputs.flatMap(item =>
+          (item.requirements || []).map(requirement => materialLabel(requirement.description))));
         const agentMissingItems = !isModify && !isDiscussion && completionStatus !== 'TEAM_REVIEW_PENDING'
-          ? requestedMaterial : [];
+          ? requestedMaterial.filter(item => !describedMaterials.has(materialLabel(item))) : [];
         const blockedReason = [
           agentMissingItems.length ? 'Agent 请求补充材料：' + agentMissingItems.join('、') : '',
           preFinishBaseIncomplete === missingPdf ? missingPdf : preFinishBaseIncomplete ? '基础交付缺失：' + preFinishBaseIncomplete : '',

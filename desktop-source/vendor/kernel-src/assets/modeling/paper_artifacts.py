@@ -11,26 +11,104 @@ def logical_range(ws, header_rows=1):
             if i>header_rows:data_rows+=1
     return {'dataRows':data_rows,'columns':columns,'lastRow':last,'headerRows':header_rows,'physicalRows':ws.max_row}
 
-def active_tex(root,main):
-    root=Path(root).resolve();visited=set();texts=[];figures=set();missing=[]
-    def walk(file):
-        file=file.resolve();file.relative_to(root)
-        if file in visited:return
+_TOKENS = re.compile(
+    r'\\begin\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\{(?P=env)\}'
+    r'|\\verb\*?(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)'
+    r'|\\(?:iftrue|iffalse|else|fi|endinput)(?![a-zA-Z@])|\\.|%[^\n]*(?:\n[ \t]*)?', re.S)
+_REFERENCES = re.compile(
+    r'\\\\|\\end\s*\{document\}'
+    r'|\\includegraphics\*?\s*(?:\[[^]]*\]\s*)?\{(?P<figure>[^}]+)\}'
+    r'|\\(?:input|include)\s*\{(?P<chapter>[^}]+)\}|\\input\s+(?P<unbraced>"[^"\n]+"|[^\s{}\\"]+)')
+
+
+def active_source(text):
+    """Keep static branches and escape sequences, omit comments and literal examples."""
+    parts, branches = [], []
+    start, end = 0, len(text)
+    for match in _TOKENS.finditer(text):
+        if match.start() >= end:
+            break
+        active = all(branches)
+        if active:
+            parts.append(text[start:match.start()])
+        start = match.end()
+        token = match[0]
+        if token in (r'\iftrue', r'\iffalse'):
+            branches.append(token == r'\iftrue')
+        elif branches and token == r'\else':
+            branches[-1] = not branches[-1]
+        elif branches and token == r'\fi':
+            branches.pop()
+        elif active and token == r'\endinput':
+            newline = text.find('\n', start)
+            if newline >= 0:
+                end = newline + 1
+        elif active and not (token.startswith('%') or match['env'] or match['sep']):
+            parts.append(token)
+    if branches:
+        raise ValueError('请检查论文中的条件分支是否完整')
+    return ''.join(parts) + text[start:end]
+
+
+def active_tex(root, main):
+    root = Path(root).resolve()
+    main = (root / main).resolve()
+    visited, figures, texts, missing = set(), set(), [], []
+    selected = None
+
+    def walk(file, in_body=True):
+        nonlocal selected
+        file = file.resolve()
+        file.relative_to(root)
+        if file in visited:
+            return
         visited.add(file)
-        if not file.exists():missing.append(str(file));return
-        text=re.sub(r'(?<!\\)%[^\n]*','',file.read_text(encoding='utf-8-sig'));texts.append(text)
-        for name in re.findall(r'\\(?:input|include)\{([^}]+)\}',text):
-            p=file.parent/name
-            if not p.suffix:p=p.with_suffix('.tex')
-            walk(p)
-        for name in re.findall(r'\\includegraphics(?:\[[^]]*\])?\{([^}]+)\}',text):
-            p=(file.parent/name).resolve()
-            if not p.suffix:p=p.with_suffix('.png')
-            try: p.relative_to(root);figures.add(str(p))
-            except ValueError: missing.append(str(p))
-    walk(root/main)
-    text='\n'.join(texts);labels=set(re.findall(r'\\label\{([^}]+)\}',text));refs=set(re.findall(r'\\(?:ref|eqref|autoref)\{([^}]+)\}',text))
-    return {'text':text,'figures':sorted(figures),'missingIncludes':missing,'missingLabels':sorted(refs-labels),'labels':sorted(labels),'files':sorted(map(str,visited))}
+        if not file.is_file():
+            missing.append(str(file))
+            return
+        text = active_source(file.read_text(encoding='utf-8-sig'))
+        body_start = 0
+        if file == main:
+            begin = re.search(r'\\begin\s*\{document\}', text)
+            body_start = begin.end() if begin else 0
+            only = re.findall(r'\\includeonly\s*\{([^}]*)\}', text[:body_start])
+            if only:
+                selected = {name.strip().removesuffix('.tex') for name in only[-1].split(',')}
+        for match in _REFERENCES.finditer(text):
+            if match[0] == r'\\':
+                continue
+            if match[0].startswith(r'\end'):
+                texts.append(text[:match.start()])
+                return True
+            visible = in_body and match.start() >= body_start
+            if match['figure']:
+                if not visible:
+                    continue
+                p = (main.parent / match['figure'].strip().strip('"')).resolve()
+                if not p.suffix:
+                    p = p.with_suffix('.png')
+                if p.is_relative_to(root):
+                    figures.add(p)
+                else:
+                    missing.append(str(p))
+                continue
+            name = (match['chapter'] or match['unbraced']).strip().strip('"')
+            if selected is not None and match[0].startswith(r'\include') and name.removesuffix('.tex') not in selected:
+                continue
+            chapter = main.parent / name
+            if not name.endswith('.tex') and not chapter.is_file():
+                chapter = Path(str(chapter) + '.tex')
+            if walk(chapter, visible):
+                texts.append(text[:match.start()])
+                return True
+        texts.append(text)
+
+    walk(main)
+    text = '\n'.join(texts)
+    labels = set(re.findall(r'\\label\{([^}]+)\}', text))
+    refs = set(re.findall(r'\\(?:ref|eqref|autoref)\{([^}]+)\}', text))
+    return {'text': text, 'figures': sorted(map(str, figures)), 'missingIncludes': missing,
+            'missingLabels': sorted(refs-labels), 'labels': sorted(labels), 'files': sorted(map(str, visited))}
 
 def review(root,payload):
     from modeling_checks import source_path,resolve_source
@@ -41,8 +119,9 @@ def review(root,payload):
     graph=active_tex(root,main);add('active_tex_includes','FAIL' if graph['missingIncludes'] else 'PASS',graph['missingIncludes']);add('cross_references','FAIL' if graph['missingLabels'] else 'PASS',graph['missingLabels'])
     for p in graph['figures']:add('included_figure:'+str(Path(p).relative_to(root)),'PASS' if Path(p).is_file() else 'FAIL',p)
     # Unused analysis figures are review items, never silently inserted into the paper.
+    included = set(map(Path, graph['figures']))
     for p in Path(root).glob('求解/**/图片/*.png'):
-        if str(p.resolve()) not in graph['figures']:add('unused_figure:'+str(p.relative_to(root)),'REVIEW_REQUIRED','generated but absent from active LaTeX graph')
+        if p.resolve() not in included:add('unused_figure:'+str(p.relative_to(root)),'REVIEW_REQUIRED','generated but absent from active LaTeX graph')
     for binding in payload.get('bindings',[]):
         try:
             value=float(resolve_source(root,binding));symbol=binding['macro'];m=re.search(r'\\(?:newcommand|renewcommand)\{\\'+re.escape(symbol)+r'\}\{([^}]+)\}',graph['text'])
