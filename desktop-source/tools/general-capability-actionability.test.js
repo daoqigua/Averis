@@ -583,6 +583,12 @@ for (const sourceType of ['required_attachment', 'public_source']) {
     assert.equal(eligible(), false);
     receipt();
     assert.equal(eligible(), true);
+    file('求解/task-provenance.json', { taskId: 'resumed' });
+    assert.equal(eligible(), false);
+    assert.equal(assessSolverReceipts(dir).evidence.questions[0].reason, 'RUN_MANIFEST_TASK_ID_MISMATCH');
+    manifest.taskId = 'resumed';
+    receipt();
+    assert.equal(eligible(), true);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, state.path))).questions[0].firstPassStatus, 'FIRST_PASS_UNKNOWN');
     for (const other of [old, { ...current, id: 'different' }, { ...current, source: '数据/other.json' }]) {
       plan([other]);
@@ -675,6 +681,8 @@ test('a complete topic needs no auxiliary data file and a missing topic still bl
 
 for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['numbered', 6], ['casing', 6],
   ['literal', 0], ['draft', 0], ['package-draft', 0], ['final', 6], ['after-end', 6], ['stored-box', 0],
+  ['demo', 0], ['gin-draft', 0], ['phantom', 0], ['save-box', 0], ['letter-verb', 0], ['comment-env', 0],
+  ['gin-final', 6], ['local-path', 6], ['local-draft', 6], ['use-box', 6], ['use-save-box', 6],
   ['graphics-dir', 6], ['jpeg', 6], ['dotted', 6], ['double-option', 6], ['continued-input', 6]]) {
   test('active manuscript counts the displayed charts for ' + name, async t => {
     const sharp = require(path.join(kernel, 'node_modules/sharp'));
@@ -692,7 +700,7 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
       const jpeg = name === 'jpeg';
       const image = sharp(pixels, { raw: { width: 64, height: 64, channels: 3 } });
       await (jpeg ? image.jpeg() : image.png()).toFile(path.join(figures, stem + (jpeg ? '.jpg' : '.png')));
-      const folder = name === 'graphics-dir' ? '' : '../求解/问题一/图片/';
+      const folder = ['graphics-dir', 'local-path'].includes(name) ? '' : '../求解/问题一/图片/';
       const target = folder + stem + (jpeg || name === 'dotted' ? '' : '.png');
       refs.push('\\includegraphics[width=25pt]{' + target + '}');
     }
@@ -706,6 +714,17 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
       body = '\\input% comment\n Charts.tex';
     }
     if (name === 'literal') body = '\\verb |' + refs[0] + '|\n\\begin {verbatim}\n' + all + '\n\\end{verbatim}';
+    if (name === 'local-path') preamble = '\\graphicspath{{../求解/问题一/图片/}}\n{\\graphicspath{{other/}}}\n';
+    if (name === 'local-draft') body = '{\\setkeys{Gin}{draft}' + all + '}\n' + all;
+    if (name === 'gin-final') preamble = '\\usepackage[draft]{graphicx}\n\\setkeys{Gin}{draft=false}\n';
+    if (name === 'use-box') body = '\\setbox0=\\hbox{' + all + '}\\box0';
+    if (name === 'use-save-box') body = '\\newsavebox{\\store}\\sbox{\\store}{' + all + '}\\usebox{\\store}';
+    if (name === 'demo') preamble = '\\usepackage[demo]{graphicx}\n';
+    if (name === 'gin-draft') body = '{\\setkeys{Gin}{draft}\n' + all + '}';
+    if (name === 'phantom') body = '\\phantom{' + all + '}';
+    if (name === 'save-box') body = '\\newsavebox{\\store}\\sbox{\\store}{' + all + '}';
+    if (name === 'letter-verb') body = refs.map(ref => '\\verb X' + ref + 'X').join('\n');
+    if (name === 'comment-env') body = '\\begin% comment\n{verbatim}\n' + all + '\n\\end{verbatim}';
     if (name === 'stored-box') body = '\\setbox0=\\hbox{' + all + '}';
     if (name === 'draft') body = all.replaceAll('[width', '[draft,width');
     if (name === 'package-draft' || name === 'final') preamble = '\\usepackage[draft]{graphicx}\n';
@@ -746,10 +765,14 @@ test('an analytical first pass does not waive a second computational or mixed mo
     schemaVersion: 'modeling-v3.question-first-pass.1',
     questions: [{ question: '问题一', firstPassStatus: 'FIRST_PASS_ANALYTIC', analytic: { method: '推导下界', artifactPath } }],
   });
-  for (const [mode, exitCode, expected] of [['computational', null, 'UNKNOWN'], ['mixed', 7, 'FAIL'], ['computational', 0, 'PASS']]) {
+  for (const [question, mode, exitCode, expected] of [
+    ['问题一', 'computational', null, 'UNKNOWN'], ['问题1', 'computational', null, 'UNKNOWN'],
+    ['问题一', 'mixed', 7, 'FAIL'], ['问题1', 'computational', 7, 'FAIL'], ['第 1 问', 'mixed', 7, 'FAIL'],
+    ['问题一', 'computational', 0, 'PASS'], ['问题1', 'mixed', 0, 'PASS'],
+  ]) {
     file('求解/model-plan.json', { schemaVersion: 'modeling-v3.model-plan.1', models: [
       { id: 'a', question: '问题一', solutionMode: 'analytical' },
-      { id: 'b', question: '问题一', solutionMode: mode },
+      { id: 'b', question, solutionMode: mode },
     ] });
     if (exitCode !== null) {
       manifest.solver.exitCode = exitCode;
@@ -766,8 +789,12 @@ test('a hash cannot make an empty solver output count as evidence', t => {
   const { assessQuestionFirstPass } = require(path.join(kernel, 'src/services/modeling-v3/question-progress'));
   const { dir, manifest, receipt } = receiptWorkspace(t);
   for (const [ext, data, accepted] of [['csv', '', false], ['csv', '\uFEFF \n\t', false], ['json', '  ', false],
-    ['txt', '\u3000'.repeat(4096), false], ['txt', '0', true], ['csv', 'value\n0\n', true], ['xlsx', '', false]]) {
-    const output = '求解/问题一/结果/result.' + ext;
+    ['txt', '\u3000'.repeat(4096), false], ['txt', '0', true], ['csv', 'value\n0\n', true], ['xlsx', '', false],
+    ...['out', 'dat', 'text', 'markdown', 'rst', ''].map(ext => [ext, ' \n\t', false]),
+    ['csv', Buffer.from('\ufeff \n\t', 'utf16le'), false], ['csv', Buffer.from(' \n\t', 'utf16le'), false],
+    ['out', Buffer.from('\ufeff \u3000', 'utf16le').swap16(), false], ['dat', Buffer.from('0', 'utf16le'), true],
+    ['xlsx', Buffer.from('504b0304', 'hex'), true]]) {
+    const output = '求解/问题一/结果/result' + (ext ? '.' + ext : '');
     fs.writeFileSync(path.join(dir, output), data);
     manifest.outputs = [{ path: output, sha256: crypto.createHash('sha256').update(data).digest('hex') }];
     receipt();

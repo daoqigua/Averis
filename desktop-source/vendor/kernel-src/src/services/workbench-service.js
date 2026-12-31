@@ -205,7 +205,7 @@ function createStore(root, options = {}) {
     if(type==='error'||(type==='state'&&payload.status==='error'))current.status='failed';
     if(type==='state'&&payload.status==='waiting_material'&&current.status!=='failed')current.status='waiting_material';
     if(type==='state'&&['stopped','waiting_user'].includes(payload.status)&&current.status!=='failed')current.status=payload.completionStatus==='TEAM_REVIEW_PENDING'?'waiting_user':'stopped';
-    if(type==='state'&&payload.status==='waiting_material'){current.missingItems=Array.isArray(payload.missingItems)?payload.missingItems.filter(x=>typeof x==='string').map(x=>x.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').replace(/\s+/g,' ').trim().slice(0,240)).filter(Boolean):[];current.completionStatus='NEEDS_MATERIAL';}
+    if(type==='state'&&payload.status==='waiting_material'){current.missingItems=Array.isArray(payload.missingItems)?payload.missingItems.filter(x=>typeof x==='string').map(x=>x.replace(/[\u0000-\u001f\u007f-\u009f]/g,' ').replace(/\s+/g,' ').trim()).filter(Boolean):[];current.completionStatus='NEEDS_MATERIAL';}
     current.updatedAt=new Date().toISOString();
     for(const key of ['completionStatus','qualityStatus','scientificValidationStatus','phase'])if(payload[key]!=null)current[key]=payload[key];
     if(type==='state'||type==='done'||type==='error'||type==='phase') {

@@ -91,6 +91,11 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   assert.match(conditional,/Current\s+Next\s*Yes/);
   assert.doesNotMatch(conditional,/No|missing/);
   assert.match(expand('\\iffalse\\endinput\\fi\\verb|\\endinput| visible'),/\\verb\|\\endinput\| visible\s+End/);
+  fs.writeFileSync(path.join(base,'last.tex'),'Last page\\end{document}\\input{missing}');
+  fs.writeFileSync(path.join(base,'actual'),'No extension');
+  fs.writeFileSync(path.join(base,'chapter.ltx'),'Explicit extension');
+  assert.equal(expand('\\input{last}\\input{missing}').trim(),'Last page');
+  assert.match(expand('\\input{actual}\\input{chapter.ltx}'),/No extensionExplicit extension/);
   fs.writeFileSync(path.join(base,'loop.tex'),'\\input{loop}');
   assert.throws(()=>expand('\\input{loop}'),/loop.tex/);
 });
@@ -103,8 +108,13 @@ test('Word accepts legal environment spacing, keeps verbatim input examples and 
   }).toString();
   assert.match(body('\\begin {document}First\\end {document}'), /First/);
   assert.match(body('\\begin{document}Last\\end{document}\n\\iffalse'), /Last/);
-  for (const literal of ['\\verb |\\input{ghost}|', '\\begin {verbatim}\n\\input{ghost}\n\\end{verbatim}']) {
+  assert.match(body('\\begin{document}Last\\end% comment\n{document}\n\\iffalse'), /Last/);
+  assert.match(body('\\begin{document}\\verb X\\end{document}X tail\\end{document}'), /\\verb\|\\end\{document\}\| tail/);
+  for (const literal of ['\\verb X\\input{ghost}X', '\\verb\n|\\input{ghost}|',
+    '\\begin% note\n{verbatim}\n\\input{ghost}\n\\end{verbatim}', '\\verb |\\input{ghost}|', '\\begin {verbatim}\n\\input{ghost}\n\\end{verbatim}']) {
     assert.match(body('\\begin{document}\n' + literal + '\n\\end{document}'), /\\input\{ghost\}/);
   }
+  const starred = body('\\begin{document}\\begin {verbatim*}\n\\input{ghost}\n\\end{verbatim*}\\end{document}');
+  assert.match(starred, /\\begin\{verbatim\}\s+\\input\{ghost\}\s+\\end\{verbatim\}/);
   assert.throws(() => body('\\begin{document}\\iffalse X\\end{document}'));
 });

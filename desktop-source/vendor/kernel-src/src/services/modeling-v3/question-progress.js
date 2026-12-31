@@ -2,7 +2,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { StringDecoder } = require('node:string_decoder');
 
 const SCHEMA_VERSION = 'modeling-v3.question-first-pass.1';
 const STATE_FILE = 'question-first-pass.json';
@@ -69,6 +68,17 @@ function questionDirectoryOrder(name) {
   if (match) return /^\d+$/.test(match[1]) ? Number(match[1]) : CHINESE_QUESTION_NUMBERS.get(match[1]) || Number.MAX_SAFE_INTEGER;
   const customId = String(name || '').match(/^q(?:uestion)?[-_\s]*(\d+)$/i);
   return customId ? Number(customId[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+function questionKey(value) {
+  const label = String(value || '').trim();
+  const order = questionDirectoryOrder(label.replace(/^第\s*(\S+)\s*问$/, '问题$1').replace(/^问题\s+/, '问题'));
+  return order === Number.MAX_SAFE_INTEGER ? label : '问题' + order;
+}
+
+function modelQuestions(model) {
+  return [model?.question, ...(Array.isArray(model?.questions) ? model.questions : [])]
+    .filter(id => typeof id === 'string' && id.trim()).map(questionKey);
 }
 
 function existingQuestionDirectories(workDir) {
@@ -247,16 +257,21 @@ function readQuestionReceipt(workDir, questionDir, question, filename = 'run-man
 
 function hasEvidenceContent(file) {
   if (!fs.statSync(file).size) return false;
-  if (!/\.(?:csv|tsv|txt|jsonl?|md|tex|log|xml|html?)$/i.test(file)) return true;
   const fd = fs.openSync(file, 'r');
   try {
     const chunk = Buffer.alloc(8192);
-    const decoder = new StringDecoder('utf8');
+    let decoder;
     let bytes;
     while ((bytes = fs.readSync(fd, chunk, 0, chunk.length, null))) {
-      if (decoder.write(chunk.subarray(0, bytes)).trim()) return true;
+      if (!decoder) {
+        const prefix = chunk.subarray(0, 2).toString('hex');
+        const encoding = prefix === 'fffe' || (bytes >= 2 && chunk[1] === 0) ? 'utf-16le'
+          : prefix === 'feff' || chunk[0] === 0 ? 'utf-16be' : 'utf-8';
+        decoder = new TextDecoder(encoding);
+      }
+      if (decoder.decode(chunk.subarray(0, bytes), { stream: true }).trim()) return true;
     }
-    return Boolean(decoder.end().trim());
+    return Boolean(decoder?.decode().trim());
   } finally {
     fs.closeSync(fd);
   }
@@ -331,7 +346,7 @@ function validateRecord(workDir, question, questionDirectory, record) {
   if (status === 'FIRST_PASS_ANALYTIC') {
     const plan = readJson(path.join(workDir, '求解', 'model-plan.json'));
     const analyticalModelDeclared = Array.isArray(plan?.models) && plan.models.some(item => (
-      String(item?.question || '').trim() === question
+      modelQuestions(item).some(id => id === questionKey(question) || id === questionKey(questionDirectory))
       && String(item?.solutionMode || '').trim().toLowerCase() === 'analytical'
     ));
     if (!analyticalModelDeclared) {
@@ -399,6 +414,8 @@ module.exports = {
   FIRST_PASS_STATUSES,
   expectedQuestions,
   expectedQuestionEntries,
+  modelQuestions,
+  questionKey,
   solverExitCode,
   hasEvidenceContent,
   assessQuestionFirstPass,

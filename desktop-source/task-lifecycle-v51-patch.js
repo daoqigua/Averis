@@ -106,13 +106,18 @@ function createLaunchDeduper(options = {}) {
 function createNeedsDataTracker() {
   const MARKER = 'AVERIS_NEEDS_DATA_V1';
   const MAX_TEXT_BYTES = 8192;
-  const MAX_JSON_BYTES = 4096;
-  const MAX_ITEM_CHARS = 240;
   let text = '';
   let textBytes = 0;
   let overflow = false;
+  let markerSeen = false, tail = '';
   function append(value) {
     if (typeof value !== 'string' || !value) return;
+    if (!markerSeen) {
+      const part = tail + value;
+      markerSeen = /(?:^|\n)[ \t]*AVERIS_NEEDS_DATA_V1[ \t]*\r?\n/.test(part);
+      tail = part.slice(-MARKER.length - 2);
+    }
+    if (overflow) return;
     const valueBytes = Buffer.byteLength(value, 'utf8');
     if (textBytes + valueBytes > MAX_TEXT_BYTES) {
       overflow = true;
@@ -122,7 +127,7 @@ function createNeedsDataTracker() {
     textBytes += valueBytes;
   }
   function sanitize(value) {
-    return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_ITEM_CHARS);
+    return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function parseFinal() {
     if (overflow || !text || textBytes > MAX_TEXT_BYTES) return null;
@@ -130,7 +135,7 @@ function createNeedsDataTracker() {
     const matches = [...text.matchAll(re)];
     if (matches.length !== 1) return null;
     const raw = matches[0][1].trim();
-    if (!raw || Buffer.byteLength(raw, 'utf8') > MAX_JSON_BYTES) return null;
+    if (!raw) return null;
     let value;
     try { value = JSON.parse(raw); } catch { return null; }
     if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 || !Array.isArray(value.missingItems)) return null;
@@ -146,7 +151,8 @@ function createNeedsDataTracker() {
     return items.length ? items : null;
   }
   return {
-    startAssistantTurn() { text = ''; textBytes = 0; overflow = false; },
+    startAssistantTurn() { text = ''; textBytes = 0; overflow = false; markerSeen = false; tail = ''; },
+    oversizedRequest() { return overflow && markerSeen; },
     appendStreamText(blockType, value) { if (blockType === 'text') append(value); },
     appendBatchedText(block) { if (block && block.type === 'text') append(block.text); },
     parseFinal,
@@ -211,7 +217,7 @@ function patchTaskService(source) {
   if (!source.includes(needsDataPromptMarker)) {
     const buildPromptMark = "  _mark('buildPrompt');";
     source = addAfter(source, needsDataPromptMarker, buildPromptMark,
-      `\n  const finalPromptWithNeedsData = (!isModify && userCfg.discussionMode !== true) ? finalPrompt + '\\n\\n' + 'If and only if essential real-world materials are missing after you have completed all work possible, do not invent them. End your final visible answer with this exact marker on its own line, followed by one JSON object on the next line. Use version 1 and a missingItems array of concise strings; include no extra JSON fields. Do not emit the marker when no materials are missing.\\nAVERIS_NEEDS_DATA_V1\\n{"version":1,"missingItems":["brief material description"]}' : finalPrompt; ${needsDataPromptMarker}`,
+      `\n  const finalPromptWithNeedsData = (!isModify && userCfg.discussionMode !== true) ? finalPrompt + '\\n\\n' + 'If and only if essential real-world materials are missing after you have completed all work possible, do not invent them. End your final visible answer with this exact marker on its own line, followed by one JSON object on the next line. Use version 1 and a missingItems array of concise strings. Include no extra JSON fields. Keep the entire final answer within 8192 UTF-8 bytes or record the full list as model-plan inputRequirements. Do not emit the marker when no materials are missing.\\nAVERIS_NEEDS_DATA_V1\\n{"version":1,"missingItems":["brief material description"]}' : finalPrompt; ${needsDataPromptMarker}`,
       'model-side missing-material protocol');
   }
   const promptFallbackMarker = '/* averis-task-lifecycle-v51-prompt-fallback-v1 */';

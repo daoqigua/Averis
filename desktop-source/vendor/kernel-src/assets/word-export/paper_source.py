@@ -6,9 +6,9 @@ import re
 # Protect literal examples before interpreting comments, document delimiters
 # and chapter commands. Keep escaped characters together, including \\ and \%.
 _TOKENS = re.compile(
-    r'\\begin\s*\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\s*\{(?P=env)\}'
-    r'|\\verb\*?[ \t]*(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)'
-    r'|\\end\s*\{document\}|\\input(?=[%"])'
+    r'\\begin(?:\s|%[^\n]*\n)*\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\s*\{(?P=env)\}'
+    r'|\\verb(?![a-zA-Z])\*?\s*(?P<sep>\S)[^\r\n]*?(?P=sep)'
+    r'|\\end(?:\s|%[^\n]*\n)*\{document\}|\\input(?=[%"])'
     r'|\\(?:iftrue|iffalse|else|fi|endinput)(?![a-zA-Z@])|\\.|%[^\n]*(?:\n[ \t]*)?', re.S)
 _LITERAL = re.compile(r'\x00(\d+)\x00')
 
@@ -43,7 +43,7 @@ def document_body(main_tex, paper, literals=None):
             elif not active or token.startswith('%'):
                 continue
             elif token.startswith(r'\end') and token != r'\endinput':
-                return ''.join(parts) + token
+                return ''.join(parts) + r'\end{document}'
             elif token == r'\input':
                 # Keep a filename boundary when a quote or a removed comment follows the command.
                 parts.append(token + ' ')
@@ -57,9 +57,16 @@ def document_body(main_tex, paper, literals=None):
             elif m.group('env') or m.group('sep'):
                 # Pandoc needs the delimiters adjacent to the command.
                 if m.group('sep'):
-                    token = re.sub(r'^(\\verb\*?)[ \t]+', r'\1', token)
+                    value = token[m.end('sep') - m.start():-1]
+                    sep = m['sep']
+                    if sep.isalpha():
+                        sep = next((c for c in '|!+/:;@#?~^' if c not in value), sep)
+                    token = (r'\verb*' if token.startswith(r'\verb*') else r'\verb') + sep + value + sep
+                elif m['env'] == 'verbatim*':
+                    # Pandoc drops the starred environment. Keep the example as a literal block.
+                    token = r'\begin{verbatim}' + text[m.end('env') + 1:start].rsplit(r'\end', 1)[0] + r'\end{verbatim}'
                 else:
-                    token = re.sub(r'^\\begin\s+', r'\\begin', token)
+                    token = r'\begin' + token[m.start('env') - m.start() - 1:]
                     token = re.sub(r'\\end\s+(?=\{[^{}]+\}$)', r'\\end', token)
                 parts.append('\x00%d\x00' % len(codes))
                 codes.append(token)
@@ -70,14 +77,18 @@ def document_body(main_tex, paper, literals=None):
         return ''.join(parts) + text[start:end]
 
     main = prepare(main_tex)
-    body = re.search(r'\\begin\s*\{document\}(.*?)\\end\s*\{document\}', main, re.S)
+    body = re.search(r'\\begin\s*\{document\}', main)
     if not body:
         raise ValueError('主稿缺少完整的 document 环境')
     only = re.findall(r'\\includeonly\s*\{([^}]*)\}', main[:body.start()])
     # LaTeX compares chapter names before filesystem resolution, including ./ prefixes.
     selected = {n.strip().removesuffix('.tex') for n in only[-1].split(',')} if only else None
 
+    ended = False
+    commands = re.compile(r'\\\\|\\end\{document\}|\\(?:(?:input|include)\s*\{([^}]+)\}|input\s+("[^"\n]+"|[^\s{}\\"]+))')
+
     def expand(text, stack=()):
+        nonlocal ended
         def include(match):
             if match[0] == r'\\':
                 return match[0]  # A line break consumes both backslashes.
@@ -86,7 +97,9 @@ def document_body(main_tex, paper, literals=None):
                 name = name[1:-1]
             if selected is not None and match[0].startswith(r'\include') and name.removesuffix('.tex') not in selected:
                 return ''
-            filename = os.path.realpath(os.path.join(root, name if name.endswith('.tex') else name + '.tex'))
+            filename = os.path.realpath(os.path.join(root, name))
+            if not name.endswith('.tex') and not os.path.isfile(filename):
+                filename = os.path.realpath(os.path.join(root, name + '.tex'))
             if os.path.commonpath([root, filename]) != root:
                 raise ValueError('章节超出论文目录: ' + name)
             if filename in stack:
@@ -96,7 +109,19 @@ def document_body(main_tex, paper, literals=None):
             with open(filename, encoding='utf-8') as source:
                 return expand(prepare(source.read()), stack + (filename,))
 
-        return re.sub(r'\\\\|\\(?:(?:input|include)\s*\{([^}]+)\}|input\s+("[^"\n]+"|[^\s{}\\"]+))', include, text)
+        parts, start = [], 0
+        for match in commands.finditer(text):
+            parts.append(text[start:match.start()])
+            if match[0] == r'\end{document}':
+                ended = True
+            else:
+                parts.append(include(match))
+            if ended:
+                return ''.join(parts)
+            start = match.end()
+        return ''.join(parts) + text[start:]
 
-    text = expand(body.group(1))
+    text = expand(main[body.end():])
+    if not ended:
+        raise ValueError('主稿缺少完整的 document 环境')
     return restore_literals(text, codes) if literals is None else text

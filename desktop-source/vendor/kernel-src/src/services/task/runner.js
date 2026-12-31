@@ -473,6 +473,7 @@ function createRunner(ctx) {
         send('text', { content: '\n> 正在运行完成前证据门（本地验证、工作簿契约、论文追溯与通用能力检查）...\n\n' });
         const evidence = await runModelingPostRun(workspaceDir, pythonEnv, {
           finalize: false,
+          taskId: taskLogId,
           contractVersion: 1,
         });
         const report = evidence?.generalCapabilities || null;
@@ -1009,7 +1010,9 @@ function createRunner(ctx) {
         }
 
         // 假完成检测：先检查论文/求解基础产物，再对新任务运行真实完成前证据门。
-        const requestedMaterial = typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) ? needsMaterialItems : [];
+        const requestedMaterial = typeof _needsDataTracker !== 'undefined' && _needsDataTracker.oversizedRequest()
+          ? ['补件清单过长，未能读取。请继续求解并要求模型将完整清单写入模型计划，或缩短补件说明。']
+          : typeof needsMaterialItems !== 'undefined' && Array.isArray(needsMaterialItems) ? needsMaterialItems : [];
         // 关键点：能力门必须在 Agent 结束前运行；否则报告只能在“已完成”之后追认，无法促成修复。
         if (!isSurvey && !isDiscussion && !isModify && hasProject) {
           let incomplete = checkTaskCompletion(workDir);
@@ -1177,6 +1180,7 @@ function createRunner(ctx) {
         try {
           postRunEvidence = await runModelingPostRun(workDir, pythonEnv, {
             finalize: true,
+            taskId: taskLogId,
             contractVersion: contractEnforcedAtStart ? 1 : 0,
           });
         }
@@ -1226,16 +1230,25 @@ function createRunner(ctx) {
           : contractBlocked
             ? 'INCOMPLETE'
             : (postRunEvidence.lifecycle?.completionStatus || 'COMPLETE');
-        const materialLabel = value => String(value || '').trim().replace(/\s+/g, ' ').replace(/\s*·\s*/g, '·');
-        const describedMaterials = new Set();
+        const materialLabel = value => value.trim().replace(/\s+/g, ' ').replace(/\s*·\s*/g, '·')
+          .replace(/^(问题[一二三四五六七八九十百\d]+|公开资料)\s*[:：]\s*/, '$1·');
+        const requested = [], describedMaterials = new Set();
         for (const item of missingUserInputs) {
           for (const requirement of item.requirements || []) {
             const question = requirement.question || item.questions?.join('、');
             const type = requirement.sourceType === 'public_source' ? '公开资料' : '';
-            for (const prefix of [[], [question], [question, type]]) {
-              const label = [...prefix, requirement.description].filter(Boolean);
-              describedMaterials.add(materialLabel(label.join('·')));
-              if (requirement.source) describedMaterials.add(materialLabel([...label, requirement.source].join('·')));
+            requested.push([question, type, requirement.description, requirement.source].filter(Boolean).join(' · '));
+            const first = postRunEvidence.questionFirstPass?.questions?.find(row =>
+              (row.questionDirectory || row.question) === question);
+            const previous = requirement.id && first?.missingInputs?.find(input =>
+              input.id === requirement.id && input.sourceType === requirement.sourceType);
+            for (const entry of [requirement, previous].filter(Boolean)) {
+              for (const prefix of [[], [question], [type], [question, type]]) {
+                const label = [...prefix, entry.description || entry.name || entry.material].filter(Boolean);
+                describedMaterials.add(materialLabel(label.join('·')));
+                const source = entry.source || entry.neededSource || entry.sourceReference;
+                if (source) describedMaterials.add(materialLabel([...label, source].join('·')));
+              }
             }
           }
         }
@@ -1277,8 +1290,6 @@ function createRunner(ctx) {
         }
         const finalStatus = postRunEvidence.lifecycle?.finalStatus || 'UNKNOWN';
         const terminalCompletionStatus = waitingForMaterial ? 'NEEDS_MATERIAL' : completionStatus;
-        const requested = missingUserInputs.flatMap(item => (item.requirements || []).map(requirement =>
-          [requirement.question || item.questions?.join('、'), requirement.sourceType === 'public_source' ? '公开资料' : '', requirement.description, requirement.source].filter(Boolean).join(' · ')));
         const missingMaterialItems = [...new Set([...requested, ...agentMissingItems])];
         finish(!contractBlocked, waitingForMaterial ? 'waiting_material' : '');
         try {

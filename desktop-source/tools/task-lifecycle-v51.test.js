@@ -146,6 +146,23 @@ test('needs-data tracker only trusts final visible assistant text and bounds san
   assert.equal(tracker.parseFinal(), null, 'an otherwise valid marker is rejected after collection overflow');
 });
 
+test('the final material request keeps all sources within the visible answer budget and flags oversize requests', () => {
+  const tracker = patch.createNeedsDataTracker();
+  const items = Array.from({ length: 40 }, (_, i) => '问题一 · 公开资料 · 县区编号' + i + '的逐月气温和降雨日数统计记录 · 各县区气象局年报月度表');
+  items.push('项目'.repeat(125) + '甲', '项目'.repeat(125) + '乙');
+  const marker = 'AVERIS_NEEDS_DATA_V1\n' + JSON.stringify({ version: 1, missingItems: items });
+  tracker.appendBatchedText({ type: 'text', text: marker });
+  assert.deepEqual(tracker.parseFinal(), items);
+  tracker.startAssistantTurn();
+  tracker.appendStreamText('text', 'AVERIS_NEEDS_');
+  tracker.appendStreamText('text', 'DATA_V1\n' + 'x'.repeat(9000));
+  assert.equal(tracker.parseFinal(), null);
+  assert.equal(tracker.oversizedRequest(), true);
+  tracker.startAssistantTurn();
+  tracker.appendStreamText('text', 'x'.repeat(9000));
+  assert.equal(tracker.oversizedRequest(), false);
+});
+
 function launchHandler() {
   const kernel = makeKernelFixture();
   patch.install(kernel);
@@ -532,7 +549,7 @@ test('workbench persists waiting_material distinctly and replays bounded lifecyc
   assert.deepEqual(snapshot.run.missingItems[0], 'raw material');
   const reopened = workbench.createStore(storage, { projectAllowed: candidate => candidate === project });
   assert.deepEqual(reopened.dispatch('runSnapshot', { path: project }).run.missingItems.slice(2), extra);
-  assert.ok(snapshot.run.missingItems.every(item => item.length <= 240));
+  assert.equal(reopened.dispatch('runSnapshot', { path: project }).run.missingItems[1], 'z'.repeat(400));
   assert.ok(snapshot.events.length <= 100);
   assert.deepEqual(Object.keys(snapshot.events[0]).sort(), ['at', 'phase', 'runId', 'sequence', 'status', 'type']);
   assert.ok(snapshot.events.every(event => !('input' in event) && !('params' in event) && !('thinking' in event)));

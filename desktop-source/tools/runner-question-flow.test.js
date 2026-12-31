@@ -617,20 +617,23 @@ test('structured material requests replace bare duplicates and preserve other qu
   prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
   const messages = () => {
     const result = materialMessages();
-    result[1].message.content[0].text = result[1].message.content[0].text.replace('["统计年鉴"]', '["统计年鉴","问题一 · 统计年鉴","问题一·公开资料·统计年鉴","问题三 · 统计年鉴","逐月实测值"]');
+    result[1].message.content[0].text = result[1].message.content[0].text.replace('["统计年鉴"]', '["统计年鉴","问题一 · 统计年鉴","问题一·公开资料·统计年鉴","问题一：统计年鉴","公开资料 · 统计年鉴","问题一 · 公开资料 · 统计年鉴 · 旧版年报","问题三 · 统计年鉴","逐月实测值","问题一 · 公开资料 · 统计年鉴 · 其他来源"]');
     return result;
   };
   const fixture = createRunnerFixture(dir, messages, () => {
     const evidence = makeEvidence({ waitingForMaterial: true });
     evidence.generalCapabilities.inputBlockedGaps[0].requirements = [
-      { question: '问题一', description: '统计年鉴', source: '国家统计局', sourceType: 'public_source' },
+      { id: 'stats', question: '问题一', description: '统计年鉴', source: '国家统计局', sourceType: 'public_source' },
       { question: '问题二', description: '统计年鉴', source: '地方档案' },
     ];
+    evidence.questionFirstPass = { questions: [{ question: '问题一', missingInputs: [
+      { id: 'stats', description: '统计年鉴', sourceType: 'public_source', source: '旧版年报' },
+    ] }] };
     return evidence;
   }, true);
   await fixture.run();
   assert.deepEqual(Array.from(fixture.wsState.missingItems), [
-    '问题一 · 公开资料 · 统计年鉴 · 国家统计局', '问题二 · 统计年鉴 · 地方档案', '问题三 · 统计年鉴', '逐月实测值',
+    '问题一 · 公开资料 · 统计年鉴 · 国家统计局', '问题二 · 统计年鉴 · 地方档案', '问题三 · 统计年鉴', '逐月实测值', '问题一 · 公开资料 · 统计年鉴 · 其他来源',
   ]);
 });
 

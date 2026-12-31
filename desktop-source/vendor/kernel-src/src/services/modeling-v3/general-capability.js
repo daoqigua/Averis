@@ -14,7 +14,7 @@ const { assessBenchmarkReconciliation } = require('./benchmark-reconciliation');
 const { assessMetricContract } = require('./metric-definitions');
 const { assessInterpretations } = require('./interpretation-audit');
 const { resolveWorkbookTemplate, findDeliverablePath } = require('./workbook-contract');
-const { assessQuestionFirstPass, expectedQuestionEntries, solverExitCode, hasEvidenceContent } = require('./question-progress');
+const { assessQuestionFirstPass, expectedQuestionEntries, modelQuestions, questionKey, solverExitCode, hasEvidenceContent } = require('./question-progress');
 
 const SCHEMA_VERSION = 'modeling-v3.general-capability.1';
 const CAPABILITY_STATUSES = new Set(['PASS', 'FAIL', 'UNKNOWN', 'REVIEW_REQUIRED', 'NOT_APPLICABLE']);
@@ -327,14 +327,8 @@ function assessMethodContract(workDir) {
   const questionIds = (Array.isArray(spec?.questions) ? spec.questions : [])
     .map(item => text(item?.id))
     .filter(Boolean);
-  const modeledQuestions = new Set();
-  for (const model of plan.models) {
-    if (nonEmpty(model?.question)) modeledQuestions.add(text(model.question));
-    for (const question of Array.isArray(model?.questions) ? model.questions : []) {
-      if (nonEmpty(question)) modeledQuestions.add(text(question));
-    }
-  }
-  const missingQuestions = questionIds.filter(question => !modeledQuestions.has(question));
+  const modeledQuestions = new Set(plan.models.flatMap(modelQuestions));
+  const missingQuestions = questionIds.filter(question => !modeledQuestions.has(questionKey(question)));
   const evidence = {
     path: '求解/model-plan.json',
     modelCount: plan.models.length,
@@ -672,7 +666,7 @@ function outputIsAssociatedWithQuestion(workDir, questionDir, manifest, output) 
   return Boolean(declaredQuestion && [text(manifest?.question), path.basename(questionDir)].includes(declaredQuestion));
 }
 
-function assessRunManifest(workDir, questionDir, questionId) {
+function assessRunManifest(workDir, questionDir, questionId, taskId) {
   const question = path.basename(questionDir);
   const file = path.join(questionDir, '结果', 'run-manifest.json');
   if (!fs.existsSync(file)) {
@@ -697,6 +691,9 @@ function assessRunManifest(workDir, questionDir, questionId) {
   const inputs = Array.isArray(manifest.inputs) ? manifest.inputs : [];
   const outputs = Array.isArray(manifest.outputs) ? manifest.outputs : [];
   if (!nonEmpty(manifest.taskId)) problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_TASK_ID_MISSING' });
+  else if (taskId && text(manifest.taskId) !== taskId) {
+    problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_TASK_ID_MISMATCH' });
+  }
   if (!nonEmpty(manifest.question)) {
     problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_QUESTION_MISSING' });
   } else if (![question, questionId].includes(text(manifest.question))) {
@@ -751,7 +748,8 @@ function assessRunManifest(workDir, questionDir, questionId) {
   };
 }
 
-function assessSolverReceipts(workDir) {
+function assessSolverReceipts(workDir, activeTaskId) {
+  const taskId = text(activeTaskId) || text(readJson(path.join(workDir, '求解', 'task-provenance.json'))?.taskId);
   const planModels = readModelPlan(workDir).models;
   const firstPassByDirectory = new Map(assessQuestionFirstPass(workDir).questions
     .map(item => [item.questionDirectory, item]));
@@ -762,9 +760,8 @@ function assessSolverReceipts(workDir) {
   const questions = dirs.map(dir => {
     const questionDirectory = path.basename(dir);
     const firstPass = firstPassByDirectory.get(questionDirectory);
-    const models = planModels.filter(model =>
-      [model?.question, ...(Array.isArray(model?.questions) ? model.questions : [])]
-        .some(id => [firstPass?.question, questionDirectory].includes(text(id))));
+    const labels = [firstPass?.question, questionDirectory].map(questionKey);
+    const models = planModels.filter(model => modelQuestions(model).some(id => labels.includes(id)));
     if (firstPass?.firstPassStatus === 'FIRST_PASS_ANALYTIC' && models.length
       && models.every(model => text(model.solutionMode).toLowerCase() === 'analytical')) {
       return {
@@ -774,7 +771,7 @@ function assessSolverReceipts(workDir) {
         analytic: firstPass.analytic,
       };
     }
-    return assessRunManifest(workDir, dir, firstPass?.question);
+    return assessRunManifest(workDir, dir, firstPass?.question, taskId);
   });
   if (!questions.length) {
     return capability(
@@ -1198,9 +1195,9 @@ function caseIndependence(entry, audit) {
 function completionEligibility(capabilities, workDir = '') {
   const method = capabilities.find(item => item.id === 'method_contract');
   const directoryById = new Map(workDir
-    ? expectedQuestionEntries(workDir).map(item => [item.question, item.questionDirectory])
+    ? expectedQuestionEntries(workDir).map(item => [questionKey(item.question), item.questionDirectory])
     : []);
-  const questionDirectory = question => directoryById.get(text(question)) || text(question);
+  const questionDirectory = question => directoryById.get(questionKey(question)) || text(question);
   const receipts = capabilities.find(item => item.id === 'solver_receipt')?.evidence?.questions || [];
   const history = workDir ? assessQuestionFirstPass(workDir).questions
     .filter(item => item.firstPassStatus === 'FIRST_PASS_UNKNOWN')
@@ -1359,7 +1356,7 @@ function assessGeneralCapabilities(workDir, options = {}) {
     assessMethodContract(workDir),
     assessDeliverableContract(workDir),
     assessSemanticContract(workDir, enforced),
-    assessSolverReceipts(workDir),
+    assessSolverReceipts(workDir, options.taskId),
     assessEngineParticipation(workDir),
     assessValidationIntegrity(workDir),
     assessPaperTraceability(workDir),

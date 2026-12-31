@@ -12,15 +12,19 @@ def logical_range(ws, header_rows=1):
     return {'dataRows':data_rows,'columns':columns,'lastRow':last,'headerRows':header_rows,'physicalRows':ws.max_row}
 
 _TOKENS = re.compile(
-    r'\\begin\s*\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\s*\{(?P=env)\}'
-    r'|\\verb\*?[ \t]*(?P<sep>[^a-zA-Z\s])[^\r\n]*?(?P=sep)'
-    r'|\\end\s*\{document\}|\\input(?=[%"])'
+    r'\\begin(?:\s|%[^\n]*\n)*\{(?P<env>verbatim\*?|Verbatim|lstlisting|minted|comment)\}.*?\\end\s*\{(?P=env)\}'
+    r'|\\verb(?![a-zA-Z])\*?\s*(?P<sep>\S)[^\r\n]*?(?P=sep)'
+    r'|\\end(?:\s|%[^\n]*\n)*\{document\}|\\input(?=[%"])'
     r'|\\(?:iftrue|iffalse|else|fi|endinput)(?![a-zA-Z@])|\\.|%[^\n]*(?:\n[ \t]*)?', re.S)
 _REFERENCES = re.compile(
     r'\\\\|\\end\s*\{document\}'
     r'|\\(?:documentclass|usepackage)\s*\[(?P<options>[^]]*)\]\s*\{(?P<package>[^}]+)\}'
     r'|\\graphicspath\s*\{(?P<paths>(?:\s*\{[^{}]*\})*\s*)\}'
-    r'|\\setbox\s*\d+\s*=?\s*\\[hv]box\s*\{'
+    r'|\\setkeys\s*\{Gin\}\s*\{(?P<gin>[^}]*)\}'
+    r'|(?P<hidden>\\[hv]?phantom)\s*\{'
+    r'|\\sbox\s*\{(?P<save>[^}]+)\}\s*\{|\\setbox\s*(?P<set>\d+)\s*=?\s*\\[hv]box\s*\{'
+    r'|\\usebox\s*\{(?P<use>[^}]+)\}|\\(?:box|copy)\s*(?P<show>\d+)'
+    r'|\\[{}]|(?P<open>\{|\\begingroup\b)|(?P<close>\}|\\endgroup\b)'
     r'|\\includegraphics\*?\s*(?P<args>(?:\[[^]]*\]\s*){0,2})\{(?P<figure>[^}]+)\}'
     r'|\\(?:input|include)\s*\{(?P<chapter>[^}]+)\}|\\input\s+(?P<unbraced>"[^"\n]+"|[^\s{}\\"]+)')
 
@@ -28,7 +32,7 @@ _REFERENCES = re.compile(
 def draft_mode(options, default):
     for option in options.split(','):
         option = option.strip().replace(' ', '').lower()
-        if option in ('draft', 'draft=true', 'final=false'):
+        if option in ('demo', 'draft', 'draft=true', 'final=false'):
             default = True
         elif option in ('final', 'final=true', 'draft=false'):
             default = False
@@ -66,7 +70,7 @@ def active_source(text):
         elif branches and token == r'\fi':
             branches.pop()
         elif active and token.startswith(r'\end') and token != r'\endinput':
-            return ''.join(parts) + token
+            return ''.join(parts) + r'\end{document}'
         elif active and token == r'\input':
             parts.append(token + ' ')
         elif active and token == r'\endinput':
@@ -87,6 +91,8 @@ def active_tex(root, main):
     selected = None
     draft = False
     graphics_dirs = []
+    groups, boxes = [], {}
+    target = figures
 
     def figure_path(name):
         suffixes = [''] if Path(name).suffix.lower() in {'.png', '.pdf', '.jpg', '.jpeg', '.svg'} else [
@@ -99,7 +105,7 @@ def active_tex(root, main):
         return (main.parent / name).resolve()
 
     def walk(file, in_body=True):
-        nonlocal selected, draft, graphics_dirs
+        nonlocal selected, draft, graphics_dirs, target
         file = file.resolve()
         file.relative_to(root)
         if file in visited:
@@ -120,29 +126,51 @@ def active_tex(root, main):
         for match in _REFERENCES.finditer(text):
             if match.start() < skip_to:
                 continue
-            if match[0].startswith(r'\setbox'):
+            if match['hidden']:
                 skip_to = group_end(text, match.end())
+                continue
+            # Resolve images when a box is built, count them only when it is used.
+            store = match['save'] or match['set']
+            if store or match['open']:
+                groups.append((draft, graphics_dirs, target, store))
+                if store:
+                    target = set()
+                continue
+            if match['close']:
+                if groups:
+                    contents = target
+                    draft, graphics_dirs, target, store = groups.pop()
+                    if store:
+                        boxes[store.strip()] = contents
                 continue
             if match['paths'] is not None:
                 graphics_dirs = [main.parent / entry.strip().strip('"')
                                  for entry in re.findall(r'\{([^{}]*)\}', match['paths'])]
                 continue
+            if match['gin'] is not None:
+                draft = draft_mode(match['gin'], draft)
+                continue
             if match['options'] is not None:
                 if match[0].startswith(r'\documentclass') or re.search(r'\b(?:graphics|graphicx)\b', match['package']):
                     draft = draft_mode(match['options'], draft)
                 continue
-            if match[0] == r'\\':
+            if match[0] in (r'\\', r'\{', r'\}'):
                 continue
             if match[0].startswith(r'\end'):
                 texts.append(text[:match.start()])
                 return True
-            visible = in_body and match.start() >= body_start
+            visible = target is not figures or (in_body and match.start() >= body_start)
+            use = match['use'] or match['show']
+            if use:
+                if visible:
+                    target.update(boxes.get(use.strip(), ()))
+                continue
             if match['figure']:
                 if not visible or draft_mode(match['args'].strip(' []\n\t'), draft):
                     continue
                 p = figure_path(match['figure'].strip().strip('"'))
                 if p.is_relative_to(root):
-                    figures.add(p)
+                    target.add(p)
                 else:
                     missing.append(str(p))
                 continue

@@ -351,7 +351,9 @@ test('chapter rename resolves bare inputs from the paper root and preserves comm
   const h=harness(t),dir=path.join(h.project,'论文'),sub=path.join(dir,'chapters'),part=path.join(sub,'part.tex');
   fs.mkdirSync(sub,{recursive:true});
   for(const root of [dir,sub])fs.writeFileSync(path.join(root,'first.tex'),'Text');
-  const code='\\verb|\\input{first}| % \\include{first}\n\\begin{verbatim}\n\\input{first}\n\\end{verbatim}';
+  const code='\\verb|\\input{first}| % \\include{first}\n\\begin{verbatim}\n\\input{first}\n\\end{verbatim}\n'+
+    '\\verb |\\input{first}|\n\\verb X\\input{first}X\n\\begin {verbatim}\n\\input{first}\n\\end{verbatim}\n'+
+    '\\begin% note\n{verbatim}\n\\input{first}\n\\end{verbatim}\n\\iffalse\\input{first}\\fi';
   const before='\\input first\n\\input{first.tex}\n'+code;
   fs.writeFileSync(part,before);
   const rename=(relative,name)=>h.dispatch('fileRename',{path:h.project,relative,name});

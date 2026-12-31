@@ -589,7 +589,7 @@ async function runModelingPostRun(workDir, pythonEnv, options = {}) {
     benchmarkAudit: core.benchmarkReconciliation,
   });
   const generalCapabilities = assessGeneralCapabilities(workDir, {
-    taskId, plotQuestions,
+    taskId: options.taskId, plotQuestions,
     ...(Object.prototype.hasOwnProperty.call(options, 'contractVersion')
       ? { contractVersion: options.contractVersion }
       : {}),
