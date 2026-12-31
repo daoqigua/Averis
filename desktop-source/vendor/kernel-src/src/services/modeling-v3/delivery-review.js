@@ -39,12 +39,11 @@ function paperPolicy(workDir, spec) {
     competition,
     minPages: null,
     maxPages: null,
-    // A page count alone can be satisfied by large figures, captions, or
-    // empty space. These thresholds are advisory layout thresholds for a
-    // normal competition draft, not scientific acceptance criteria.
-    bodyMinCharsPerPage: 420,
-    bodySparsePageChars: 240,
-    bodySparsePageRatio: 0.35,
+    // The PDF text layer provides a measurable body-length check. Page targets
+    // remain separate because figures and tables still matter to presentation.
+    bodyMinCharsPerPage: 750,
+    bodySparsePageChars: 450,
+    bodySparsePageRatio: 0.15,
   };
   const specialized = automatic && ['亚太赛', '数维杯秋季赛', '数维杯', 'MCM/ICM'].includes(competition);
   if (!specialized && (!format || format === '高教社杯' || format === '自动识别')) {
@@ -62,6 +61,9 @@ function paperPolicy(workDir, spec) {
     policy.maxPages = Number(limit[2]);
     policy.wholePaper = limit[1] !== '正文';
   }
+  policy.bodyMinTotalCharacters = policy.minPages == null
+    ? null
+    : policy.minPages * policy.bodyMinCharsPerPage;
   return policy;
 }
 
@@ -86,30 +88,43 @@ function paperIssues(policy, layout, questions) {
   if (!layout.references) issues.push('参考文献没有实际条目，请核对正文使用的方法和资料，补入可核实来源与对应引用。');
   if (layout.uncitedReferences?.length) issues.push('正文未引用的文献为 ' + layout.uncitedReferences.join('、') + '。在实际使用处补引用，移除无关条目。');
   if (layout.overfullPt > 0.1) issues.push('排版超宽 ' + Number(layout.overfullPt.toFixed(2)) + ' pt，检查表格列宽、列间距和长数字。');
-  if (!policy.wholePaper && policy.minPages != null && layout.bodyPages >= 4
-      && Number.isFinite(layout.bodyTextCharactersPerPage)
-      && Number.isFinite(policy.bodyMinCharsPerPage)
-      && layout.bodyTextCharactersPerPage < policy.bodyMinCharsPerPage) {
-    issues.push('正文平均文字量为 ' + Math.round(layout.bodyTextCharactersPerPage)
-      + ' 字/页，低于交付门槛 ' + policy.bodyMinCharsPerPage
-      + ' 字/页。补充真实的输入口径、关键推导、算法步骤、定量结果解释和敏感性分析，不能用图表或重复句子代替论证。');
-  }
-  const sparseBodyPageCount = Number.isFinite(layout.sparseBodyPageCount)
-    ? layout.sparseBodyPageCount
-    : Array.isArray(layout.sparseBodyPages) ? layout.sparseBodyPages.length : null;
-  const sparseBodyPageRatio = Number.isFinite(layout.sparseBodyPageRatio)
-    ? layout.sparseBodyPageRatio
-    : Number.isFinite(sparseBodyPageCount) && layout.bodyPages > 0
-      ? sparseBodyPageCount / layout.bodyPages
-      : null;
-  if (!policy.wholePaper && policy.minPages != null && layout.bodyPages >= 4
-      && Number.isFinite(sparseBodyPageCount)
-      && Number.isFinite(sparseBodyPageRatio)
-      && Number.isFinite(policy.bodySparsePageRatio)
-      && sparseBodyPageRatio > policy.bodySparsePageRatio) {
-    issues.push('正文稀疏页为 ' + sparseBodyPageCount + '/' + layout.bodyPages
-      + ' 页，稀疏页比例为 ' + Math.round(sparseBodyPageRatio * 100)
-      + '%。图表不能代替正文论证，应在相应页面补写推导、方法选择和结果解释。');
+  if (!Number.isFinite(layout.bodyPages) || layout.bodyPages <= 0) {
+    issues.push('未能识别正文页数，无法核验正文篇幅；请检查正文起止标题并重新运行论文一致性检查。');
+  } else if (Number.isFinite(policy.bodyMinCharsPerPage)) {
+    const bodyCharacters = Number.isFinite(layout.bodyTextCharacters) ? layout.bodyTextCharacters : null;
+    const charsPerPage = Number.isFinite(layout.bodyTextCharactersPerPage)
+      ? layout.bodyTextCharactersPerPage
+      : Number.isFinite(bodyCharacters) ? bodyCharacters / layout.bodyPages : null;
+    if (!Number.isFinite(bodyCharacters) || !Number.isFinite(charsPerPage)) {
+      issues.push('缺少 PDF 正文总字数或逐页文字统计，无法核验论文篇幅；请重新运行论文一致性检查。');
+    } else {
+      if (Number.isFinite(policy.bodyMinTotalCharacters) && bodyCharacters < policy.bodyMinTotalCharacters) {
+        issues.push('正文实测 ' + Math.round(bodyCharacters) + ' 字，低于交付门槛 '
+          + policy.bodyMinTotalCharacters + ' 字。该门槛按最少正文页数 × '
+          + policy.bodyMinCharsPerPage + ' 字/页计算。补充真实的输入口径、关键推导、算法步骤、定量结果解释和敏感性分析。');
+      }
+      if (charsPerPage < policy.bodyMinCharsPerPage) {
+        issues.push('正文平均文字量为 ' + Math.round(charsPerPage)
+          + ' 字/页，低于交付门槛 ' + policy.bodyMinCharsPerPage
+          + ' 字/页。补充真实论证，不用图表或重复句子代替正文。');
+      }
+    }
+    const pageCounts = Array.isArray(layout.bodyPageCharacterCounts) ? layout.bodyPageCharacterCounts : null;
+    const sparseBodyPageCount = Number.isFinite(layout.sparseBodyPageCount)
+      ? layout.sparseBodyPageCount
+      : Array.isArray(layout.sparseBodyPages) ? layout.sparseBodyPages.length
+        : pageCounts ? pageCounts.filter(item => item.characters < policy.bodySparsePageChars).length : null;
+    const sparseBodyPageRatio = Number.isFinite(layout.sparseBodyPageRatio)
+      ? layout.sparseBodyPageRatio
+      : Number.isFinite(sparseBodyPageCount) ? sparseBodyPageCount / layout.bodyPages : null;
+    if (!Number.isFinite(sparseBodyPageCount) || !Number.isFinite(sparseBodyPageRatio)) {
+      issues.push('缺少正文逐页字数分布，无法核验稀疏页比例；请重新运行论文一致性检查。');
+    } else if (sparseBodyPageRatio > policy.bodySparsePageRatio) {
+      issues.push('正文稀疏页为 ' + sparseBodyPageCount + '/' + layout.bodyPages
+        + ' 页，稀疏页比例为 ' + Math.round(sparseBodyPageRatio * 100)
+        + '%，超过 ' + Math.round(policy.bodySparsePageRatio * 100)
+        + '%。图表不能代替正文论证，应在相应页面补写推导、方法选择和结果解释。');
+    }
   }
   if (layout.pdfPredatesSource) {
     const count = Number.isFinite(layout.pdfPredatesSourceCount) ? layout.pdfPredatesSourceCount : 1;

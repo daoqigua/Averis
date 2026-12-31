@@ -82,11 +82,14 @@ test('actual contest and stated page limits take precedence over default typeset
   setTemplate('自动识别');
   fs.writeFileSync(path.join(dir, '.parse-resource-provenance.json'), '{"paperFormat":"高教社杯"}');
   assert.equal(paperPolicy(dir, spec).minPages, 16);
+  assert.equal(paperPolicy(dir, spec).bodyMinTotalCharacters, 12000);
+  assert.equal(paperPolicy(dir, spec).bodyMinCharsPerPage, 750);
   fs.mkdirSync(path.join(dir, '题目'));
   const topic = path.join(dir, '题目', '题目内容.txt');
   fs.writeFileSync(topic, '正文页数控制在 8–12 页');
   assert.equal(paperPolicy(dir, spec).minPages, 8);
   assert.equal(paperPolicy(dir, spec).maxPages, 12);
+  assert.equal(paperPolicy(dir, spec).bodyMinTotalCharacters, 6000);
   fs.writeFileSync(topic, '论文全文不得超过 14 页');
   const policy = paperPolicy(dir, spec);
   assert.equal(policy.wholePaper, true);
@@ -108,8 +111,13 @@ test('missing optional project information does not break access to the solver',
 
 test('the delivery gate counts each question separately and measures the actual draft', () => {
   const questions = ['问题五', '问题六'].map(question => ({ question, questionDirectory: question, firstPassStatus: 'FIRST_PASS_PASS' }));
-  const layout = { pages: 19, bodyPages: 16, figures: { 问题五: 6, 问题六: 6 }, references: 2, overfullPt: 0.001 };
-  const policy = { minPages: 16, maxPages: 20 };
+  const layout = {
+    pages: 19, bodyPages: 16, bodyTextCharacters: 12000, bodyTextCharactersPerPage: 750,
+    sparseBodyPageCount: 0, sparseBodyPageRatio: 0,
+    figures: { 问题五: 6, 问题六: 6 }, references: 2, overfullPt: 0.001,
+  };
+  const policy = { minPages: 16, maxPages: 20, bodyMinCharsPerPage: 750,
+    bodyMinTotalCharacters: 12000, bodySparsePageChars: 450, bodySparsePageRatio: 0.15 };
   assert.deepEqual(paperIssues(policy, layout, questions), []);
   layout.figures.问题五 = 4;
   const issues = paperIssues(policy, { ...layout, bodyPages: 12, references: 0, overfullPt: 35 }, questions);
@@ -119,8 +127,9 @@ test('the delivery gate counts each question separately and measures the actual 
   assert.ok(paperIssues(policy, null, questions).length);
 });
 
-test('the delivery gate checks substantive body text separately from page count and figures', () => {
-  const policy = { minPages: 16, maxPages: 20, bodyMinCharsPerPage: 420, bodySparsePageChars: 240, bodySparsePageRatio: 0.35 };
+test('the delivery gate rejects short or sparse text even when the page count is met', () => {
+  const policy = { minPages: 16, maxPages: 20, bodyMinCharsPerPage: 750, bodyMinTotalCharacters: 12000,
+    bodySparsePageChars: 450, bodySparsePageRatio: 0.15 };
   const questions = [{ question: '问题一', questionDirectory: '问题一', firstPassStatus: 'FIRST_PASS_PASS' }];
   const layout = {
     pages: 19,
@@ -135,9 +144,36 @@ test('the delivery gate checks substantive body text separately from page count 
     figures: { 问题一: 6 }, references: 2, overfullPt: 0,
   };
   const issues = paperIssues(policy, layout, questions).join(' ');
+  assert.match(issues, /正文实测 4800 字.*12000 字/);
   assert.match(issues, /正文平均文字量.*300/);
   assert.match(issues, /正文.*稀疏页.*6.*16/);
-  assert.match(issues, /图表不能代替正文论证/);
+  assert.match(issues, /超过 15%.*图表不能代替正文论证/);
+});
+
+test('missing PDF body text statistics keep the delivery gate open', () => {
+  const policy = { minPages: 16, maxPages: 20, bodyMinCharsPerPage: 750, bodyMinTotalCharacters: 12000,
+    bodySparsePageChars: 450, bodySparsePageRatio: 0.15 };
+  const issues = paperIssues(policy, { pages: 19, bodyPages: 16, figures: { 问题一: 6 }, references: 2, overfullPt: 0 }, []);
+  assert.match(issues.join(' '), /缺少 PDF 正文总字数或逐页文字统计/);
+  assert.match(issues.join(' '), /缺少正文逐页字数分布/);
+});
+
+test('whole-paper page caps do not bypass body text density checks', () => {
+  const policy = { wholePaper: true, minPages: null, maxPages: 14, bodyMinCharsPerPage: 750,
+    bodySparsePageChars: 450, bodySparsePageRatio: 0.15 };
+  const issues = paperIssues(policy, {
+    pages: 13, bodyPages: 8, bodyTextCharacters: 5000, bodyTextCharactersPerPage: 625,
+    sparseBodyPages: [4, 7], sparseBodyPageCount: 2, sparseBodyPageRatio: 0.25,
+    figures: { 问题一: 6 }, references: 2, overfullPt: 0,
+  }, []);
+  assert.match(issues.join(' '), /正文平均文字量.*625/);
+  assert.match(issues.join(' '), /正文稀疏页为 2\/8 页/);
+});
+
+test('a format without an explicit page range still requires a readable body boundary', () => {
+  const policy = { bodyMinCharsPerPage: 750, bodySparsePageChars: 450, bodySparsePageRatio: 0.15 };
+  const issues = paperIssues(policy, { pages: 10, bodyPages: null, figures: {}, references: 2, overfullPt: 0 }, []);
+  assert.match(issues.join(' '), /未能识别正文页数/);
 });
 
 test('the delivery gate rejects a PDF older than active sources and supplement after back matter', () => {
@@ -152,11 +188,13 @@ test('the delivery gate rejects a PDF older than active sources and supplement a
   assert.match(issues, /页数补充\.tex.*参考文献或附录之后/);
 });
 
-test('a sufficiently dense body with a fresh PDF does not fail the new paper checks', () => {
-  const policy = { minPages: 16, maxPages: 20, bodyMinCharsPerPage: 420, bodySparsePageChars: 240, bodySparsePageRatio: 0.35 };
+test('a sufficiently long and dense body with a fresh PDF passes the paper-length checks', () => {
+  const policy = { minPages: 16, maxPages: 20, bodyMinCharsPerPage: 750, bodyMinTotalCharacters: 12000,
+    bodySparsePageChars: 450, bodySparsePageRatio: 0.15 };
   const layout = {
-    pages: 19, bodyPages: 16, bodyTextCharacters: 8000, bodyTextCharactersPerPage: 500,
-    sparseBodyPages: [3], bodyPageCharacterCounts: [{ page: 3, characters: 230 }],
+    pages: 19, bodyPages: 16, bodyTextCharacters: 12000, bodyTextCharactersPerPage: 750,
+    sparseBodyPages: [3], sparseBodyPageCount: 1, sparseBodyPageRatio: 1 / 16,
+    bodyPageCharacterCounts: [{ page: 3, characters: 230 }],
     figures: { 问题一: 6 }, references: 2, uncitedReferences: [], overfullPt: 0,
     pdfPredatesSource: false, bodySupplementAfterBackMatter: [],
   };

@@ -1,12 +1,13 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "63894626f5272136",
+  "version": "3a838974c8afa8db",
   "files": {
     "common/主引导.md": {
-      "size": 8718,
-      "hash": "19732aa379902e70f3d6bbcc0adb7933d4b9dbde4acfdc90d5086c1cd82d8748",
+      "size": 8940,
+      "hash": "52f2ef5c3a5d338ad408a8b681c95b97cf059b9818ae8858e115f1a92c015a9d",
       "previousHashes": [
         "165b39e10a5b5e4b34147a960a9b4aaeeab1d43c412c4670804f31308d92d2c0",
+        "19732aa379902e70f3d6bbcc0adb7933d4b9dbde4acfdc90d5086c1cd82d8748",
         "229e1c2bc7b2b4ab19e6701b4a58e0c16c44ff08afc5e8ed0504cf74d7232983",
         "4f37bc2628051d53bef07577c63fc5d5ecf4a452a441d65d3b07b0d7109d0306",
         "54e2243a00e8215ed8ae45bd3c3955f7cc8dea53de4b199dbc75554342e4b523",
@@ -74,10 +75,11 @@
       "hash": "571d12563e485ab32b7d42aab47aa051afb5966fa6dd210bbd7f5f57c20a316f"
     },
     "paper/rules.md": {
-      "size": 11186,
-      "hash": "22a7425d52fbe7fafac61b4ecfcb7b39c1609c22dcfe76b7f7ab1af6966ab8cc",
+      "size": 11465,
+      "hash": "29fd2d8bb99b3f965f77b7c1bd7f39e01e9026879ea518989cc201b104031117",
       "previousHashes": [
         "0fe45e3025a6b51635a60eb0aa7009b826407dca5ccef8f27fad262842b51095",
+        "22a7425d52fbe7fafac61b4ecfcb7b39c1609c22dcfe76b7f7ab1af6966ab8cc",
         "3fe5d2c3ceaab4cbac5fcd17fc6b6c22691fb9ac40947d46acc25cd6d8457386",
         "7ed733b141477fdd7d715f36c2db5087513f8bf223f173a37d53f9898c6c18bb",
         "e434dd150ffb18a39c994dcc8a141c60c49b65df4b031fc1b08ba914d77f5d7d",
@@ -1339,7 +1341,7 @@
     },
     "assets/modeling/paper_consistency.py": {
       "size": 22600,
-      "hash": "53008d64046923386e245111acfbca09965f389e1f893719f6d2ac892a7fba58"
+      "hash": "052154f8b4311399358990b76429d66775a73b36f7de70b306109fc90b671203"
     },
     "assets/modeling/domain_packs/__init__.py": {
       "size": 95,

@@ -161,9 +161,15 @@ function buildPrompt({ isModify, workDir, prompt, isResume, recentChat, preBlock
   const formatNote = policy.automatic
     ? '题面赛事为' + (policy.competition || '待核实') + '。自动装配的' + (policy.format || '通用') + '模板只提供排版骨架。请先核对题面与附件中的赛事、语言、匿名和页数要求，模板不匹配时按实际赛事调整正文、封面和提交格式。'
     : '沿用用户选择的论文模板' + policy.format + '，核对题面格式要求。';
-  const lengthNote = policy.minPages
+  const pageNote = policy.minPages
     ? '正文' + policy.minPages + '–' + policy.maxPages + '页'
     : policy.maxPages ? (policy.wholePaper ? '全文' : '正文') + '不超过' + policy.maxPages + '页' : '按赛事或指定模板控制篇幅';
+  const lengthNote = [
+    pageNote,
+    Number.isFinite(policy.bodyMinTotalCharacters) ? '正文至少' + policy.bodyMinTotalCharacters + '字' : '',
+    'PDF正文平均不少于' + policy.bodyMinCharsPerPage + '字/页',
+    '少于' + policy.bodySparsePageChars + '字的正文页不超过' + Math.round(policy.bodySparsePageRatio * 100) + '%',
+  ].filter(Boolean).join('；');
   const evidenceBlock = problemSpec ? [
     '', '## ProblemSpec 与结果证据契约',
     JSON.stringify(problemSpec, null, 2),

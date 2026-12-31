@@ -86,6 +86,8 @@ test('the paper target has one page rule, keeps six meaningful figures, and requ
   const runner = read('src/services/task/runner.js');
 
   assert.match(paperRules, /16.?20/);
+  assert.match(paperRules, /至少 12,000 字、平均每页不少于 750 字/);
+  assert.match(paperRules, /少于 450 字的正文页不超过正文页数的 15%/);
   assert.match(paperRules, /建模依据、关键推导、求解过程、定量结果和结果解释/);
   assert.doesNotMatch(paperRules, /每题\s*6[–-]12\s*页/);
   assert.doesNotMatch(abstract, /30\s*页以上/);
@@ -94,6 +96,8 @@ test('the paper target has one page rule, keeps six meaningful figures, and requ
   assert.match(plotRules, /流程图另计/);
   assert.match(prompt, /自然中文逐问概括实际结果/);
   assert.match(prompt, /文字充分、逻辑连贯、结构完整/);
+  assert.match(prompt, /bodyMinTotalCharacters/);
+  assert.match(prompt, /PDF正文平均不少于/);
   assert.match(prompt, /自然中文/);
   assert.match(runner, /finalScientificHandoff/);
   assert.match(runner, /qualityStatus === 'FAIL' && !finalScientificHandoff/);

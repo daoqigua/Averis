@@ -230,7 +230,7 @@ def inspect_paper(pages, graph, root, paper_path=None):
     body_pages = len(body_page_counts)
     sparse_pages = [
         item['page'] for item in body_page_counts
-        if item['characters'] < 240
+        if item['characters'] < 450
     ]
 
     pdf_predates_sources = []
