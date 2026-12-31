@@ -24,7 +24,7 @@ const { readTaskStream, canResumeStream, streamFailureMessage } = require('./str
 const { inferProviderFromConfig } = require('../modeling-v3/provider-usage');
 const { normalizeUsage, buildUsageRecord } = require('../modeling-v3/cost-recorder');
 const { runModelingPostRun, recordMaterialPause, recordReviewHandoff } = require('../modeling-v3/local-validation');
-const { assessQuestionFirstPass } = require('../modeling-v3/question-progress');
+const { assessQuestionFirstPass, questionKey } = require('../modeling-v3/question-progress');
 const { taskContractVersion } = require('../modeling-v3/general-capability');
 const {
   blockingGaps,
@@ -1231,7 +1231,10 @@ function createRunner(ctx) {
             ? 'INCOMPLETE'
             : (postRunEvidence.lifecycle?.completionStatus || 'COMPLETE');
         const materialLabel = value => value.trim().replace(/\s+/g, ' ').replace(/\s*·\s*/g, '·')
-          .replace(/^(问题[一二三四五六七八九十百\d]+|公开资料)\s*[:：]\s*/, '$1·');
+          .replace(/^([^·:：]+)[·:：]\s*/, (prefix, label) => {
+            const key = questionKey(label);
+            return /^问题\d+$/.test(key) || key === '公开资料' ? key + '·' : prefix;
+          });
         const requested = [], describedMaterials = new Set();
         for (const item of missingUserInputs) {
           for (const requirement of item.requirements || []) {
@@ -1239,7 +1242,7 @@ function createRunner(ctx) {
             const type = requirement.sourceType === 'public_source' ? '公开资料' : '';
             requested.push([question, type, requirement.description, requirement.source].filter(Boolean).join(' · '));
             const first = postRunEvidence.questionFirstPass?.questions?.find(row =>
-              (row.questionDirectory || row.question) === question);
+              questionKey(row.questionDirectory || row.question) === questionKey(question));
             const previous = requirement.id && first?.missingInputs?.find(input =>
               input.id === requirement.id && input.sourceType === requirement.sourceType);
             for (const entry of [requirement, previous].filter(Boolean)) {

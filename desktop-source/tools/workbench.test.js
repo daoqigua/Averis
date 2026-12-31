@@ -381,6 +381,32 @@ test('a late stop or cleanup from the previous attempt cannot finalize a retry w
   assert.deepEqual(row.artifacts.map(a=>a.relative),['result.csv']);
 });
 
+for(const suffix of ['.tex','.TEX','.ltx','']){
+  test('chapter rename leaves literal, inactive and discarded text intact for '+(suffix||'extensionless input'),t=>{
+    const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+    fs.mkdirSync(dir,{recursive:true});
+    const name='first'+suffix,ref='\\input{'+name+'}';
+    fs.writeFileSync(path.join(dir,name),'Original');
+    const prefix='\\documentclass{article}\n\\begin{document}\n% '+ref+'\n\\verb|'+ref+'|\n\\iffalse2025'+ref+'\\fi\n';
+    const tail='\n\\end{document}\n'+ref;
+    fs.writeFileSync(main,prefix+ref+tail);
+    h.dispatch('fileRename',{path:h.project,relative:'论文/'+name,name:'second'+suffix});
+    assert.equal(fs.readFileSync(main,'utf8'),prefix+'\\input{second'+suffix+'}'+tail);
+    h.dispatch('fileUndo',{path:h.project});
+    assert.equal(fs.readFileSync(main,'utf8'),prefix+ref+tail);
+  });
+}
+
+test('renaming a chapter keeps exact filenames distinct from the implicit tex fallback',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(main,'\\input{first}\\input{first.tex}\\input{second}');
+  for(const name of ['first','first.tex','second.tex','target'])fs.writeFileSync(path.join(dir,name),name);
+  h.dispatch('fileRename',{path:h.project,relative:'论文/first.tex',name:'explicit.tex'});
+  h.dispatch('fileRename',{path:h.project,relative:'论文/second.tex',name:'target.tex'});
+  assert.equal(fs.readFileSync(main,'utf8'),'\\input{first}\\input{explicit.tex}\\input{target.tex}');
+});
+
 test('a comma cannot split the selection when renaming an included chapter',t=>{
   const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
   fs.mkdirSync(dir);

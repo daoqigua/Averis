@@ -12,6 +12,7 @@ test('Word keeps the selected title and numbers TikZ figures where chapters are 
   const tools = path.join(base, '转word', '工具');
   const assets = path.join(__dirname, '../vendor/kernel-src/assets/word-export');
   fs.mkdirSync(tools, { recursive: true });
+  fs.copyFileSync(path.join(assets, '../modeling/paper_artifacts.py'), path.join(tools, 'paper_artifacts.py'));
   fs.copyFileSync(path.join(assets, 'paper_source.py'), path.join(tools, 'paper_source.py'));
   for (const [name, patch] of [['merge_paper.py', patchMergePaper], ['render_flowcharts.py', patchRenderFlowcharts]]) {
     fs.writeFileSync(path.join(tools, name), patch(fs.readFileSync(path.join(assets, name), 'utf8')));
@@ -38,6 +39,19 @@ test('Word keeps the selected title and numbers TikZ figures where chapters are 
     'render.main()',
   ].join('\n')], opts).toString();
   assert.match(order, /\}A\\end.*流程图1\.png\s+.*\}B\\end.*流程图2\.png/);
+  for (const name of ['one','two']) {
+    fs.mkdirSync(path.join(base,name));
+    fs.writeFileSync(path.join(base,name,'plot.png'),name);
+  }
+  fs.writeFileSync(path.join(base,'fig.tex'),'\\includegraphics [width=4cm] {plot}');
+  fs.writeFileSync(master, [
+    '\\graphicspath{{one/}}\\begin{document}',
+    '\\begin{center}\\graphicspath{{two/}}\\input{fig}\\end{center}',
+    '\\input{fig}\\end{document}',
+  ].join('\n'));
+  execFileSync(python, ['merge_paper.py'], opts);
+  const images = fs.readFileSync(path.join(base, '转word/merged.tex'), 'utf8');
+  assert.match(images, /\/two\/plot\.png.*\/one\/plot\.png/s);
   fs.writeFileSync(master,'\\begin{document}\\input{missing}\\end{document}');
   assert.throws(()=>execFileSync(python,['merge_paper.py'],{...opts,stdio:'pipe'}),error=>{
     const reason=error.stderr.toString().trim();
@@ -53,7 +67,7 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   const python=process.env.AVERIS_TEST_PYTHON||(process.platform==='win32'?'python':'python3');
   const expand=(input,preamble='')=>{
     fs.writeFileSync(file,preamble+'\\begin{document}\n'+input+'\nEnd\\end{document}');
-    return execFileSync(python,['-B','-c','from paper_source import document_body; import sys,os; print(document_body(open(sys.argv[1], encoding="utf8").read(),os.path.dirname(sys.argv[1])))',file],
+    return execFileSync(python,['-X','utf8','-B','-c','from paper_source import document_body; import sys,os; print(document_body(open(sys.argv[1], encoding="utf8").read(),os.path.dirname(sys.argv[1])))',file],
       {cwd:path.join(__dirname,'../vendor/kernel-src/assets/word-export'),windowsHide:true,stdio:'pipe'}).toString().replaceAll('\r\n','\n');
   };
   fs.writeFileSync(path.join(base,'content.tex'),'Current % \\input{old}\nNext');
@@ -95,6 +109,8 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   fs.writeFileSync(path.join(base,'actual'),'No extension');
   fs.writeFileSync(path.join(base,'chapter.ltx'),'Explicit extension');
   assert.equal(expand('\\input{last}\\input{missing}').trim(),'Last page');
+  assert.equal(expand('\\input{last}\\iffalse').trim(),'Last page');
+  assert.throws(()=>expand('\\iffalse unfinished'),/条件分支/);
   assert.match(expand('\\input{actual}\\input{chapter.ltx}'),/No extensionExplicit extension/);
   fs.writeFileSync(path.join(base,'loop.tex'),'\\input{loop}');
   assert.throws(()=>expand('\\input{loop}'),/loop.tex/);

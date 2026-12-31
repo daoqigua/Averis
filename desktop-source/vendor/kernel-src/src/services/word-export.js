@@ -161,6 +161,7 @@ function setupToolDir(projectPath) {
   fs.mkdirSync(toolDir, { recursive: true });
   fs.mkdirSync(path.join(workDir, '图片'), { recursive: true });
   fs.mkdirSync(path.join(workDir, '渲染'), { recursive: true });
+  fs.copyFileSync(path.join(__dirname, '../../assets/modeling/paper_artifacts.py'), path.join(toolDir, 'paper_artifacts.py'));
   for (const f of TOOL_FILES) {
     const s = path.join(src, f);
     if (fs.existsSync(s)) fs.copyFileSync(s, path.join(toolDir, f));

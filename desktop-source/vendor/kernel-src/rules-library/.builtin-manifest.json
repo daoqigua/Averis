@@ -1,6 +1,6 @@
 {
   "schemaVersion": "parse.builtin-manifest.2",
-  "version": "c7410260ea335420",
+  "version": "47c3f3d7fb964e9f",
   "files": {
     "common/主引导.md": {
       "size": 7613,
@@ -1368,8 +1368,8 @@
       "hash": "2c6e6c5d85feee12b42f792855c0cb12bdb10f2b5d85ec904572f01db9d547af"
     },
     "assets/modeling/paper_artifacts.py": {
-      "size": 11987,
-      "hash": "da1c1914237bff16a2bd91aa54a716bf5c06cf77ea4f533ead2e3d2b4f749732"
+      "size": 14141,
+      "hash": "26ad29e4a4d07a9fedbcf7ff84609d6eb95b1c21a7a6f00d67788750bbee10b5"
     },
     "assets/modeling/modeling_checks.py": {
       "size": 13097,

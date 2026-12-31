@@ -158,6 +158,12 @@ test('the final material request keeps all sources within the visible answer bud
   tracker.appendStreamText('text', 'DATA_V1\n' + 'x'.repeat(9000));
   assert.equal(tracker.parseFinal(), null);
   assert.equal(tracker.oversizedRequest(), true);
+  for (const padding of ['   ', '\t'.repeat(60)]) {
+    const request = 'AVERIS_NEEDS_DATA_V1' + padding + '\r\n' + JSON.stringify({ version: 1, missingItems: ['x'.repeat(9000)] });
+    tracker.startAssistantTurn();
+    for (const part of request.match(/.{1,23}/gs)) tracker.appendStreamText('text', part);
+    assert.equal(tracker.oversizedRequest(), true);
+  }
   tracker.startAssistantTurn();
   tracker.appendStreamText('text', 'x'.repeat(9000));
   assert.equal(tracker.oversizedRequest(), false);

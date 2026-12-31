@@ -105,17 +105,23 @@ function createLaunchDeduper(options = {}) {
 // This function is serialized into runner.js; keep all dependencies local.
 function createNeedsDataTracker() {
   const MARKER = 'AVERIS_NEEDS_DATA_V1';
+  const marker = new RegExp('(?:^|\\n)[ \\t]*' + MARKER + '[ \\t]*\\r?\\n');
   const MAX_TEXT_BYTES = 8192;
   let text = '';
   let textBytes = 0;
   let overflow = false;
-  let markerSeen = false, tail = '';
+  let bodyStart = -1, line = '';
   function append(value) {
     if (typeof value !== 'string' || !value) return;
-    if (!markerSeen) {
-      const part = tail + value;
-      markerSeen = /(?:^|\n)[ \t]*AVERIS_NEEDS_DATA_V1[ \t]*\r?\n/.test(part);
-      tail = part.slice(-MARKER.length - 2);
+    if (bodyStart < 0) {
+      const part = line + value;
+      const match = marker.exec(part);
+      if (match) bodyStart = text.length + match.index + match[0].length - line.length;
+      else {
+        // Keep only the unfinished line, including any internal whitespace.
+        line = part.slice(part.lastIndexOf('\n') + 1).replace(/[ \t]+/g, ' ');
+        if (line.length > MARKER.length + 3) line = '!'; // Compressed padding and optional CR.
+      }
     }
     if (overflow) return;
     const valueBytes = Buffer.byteLength(value, 'utf8');
@@ -130,11 +136,8 @@ function createNeedsDataTracker() {
     return value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function parseFinal() {
-    if (overflow || !text || textBytes > MAX_TEXT_BYTES) return null;
-    const re = /(?:^|\n)[ \t]*AVERIS_NEEDS_DATA_V1[ \t]*\r?\n([\s\S]*)$/g;
-    const matches = [...text.matchAll(re)];
-    if (matches.length !== 1) return null;
-    const raw = matches[0][1].trim();
+    if (overflow || bodyStart < 0) return null;
+    const raw = text.slice(bodyStart).trim();
     if (!raw) return null;
     let value;
     try { value = JSON.parse(raw); } catch { return null; }
@@ -151,8 +154,8 @@ function createNeedsDataTracker() {
     return items.length ? items : null;
   }
   return {
-    startAssistantTurn() { text = ''; textBytes = 0; overflow = false; markerSeen = false; tail = ''; },
-    oversizedRequest() { return overflow && markerSeen; },
+    startAssistantTurn() { text = ''; textBytes = 0; overflow = false; bodyStart = -1; line = ''; },
+    oversizedRequest() { return overflow && bodyStart >= 0; },
     appendStreamText(blockType, value) { if (blockType === 'text') append(value); },
     appendBatchedText(block) { if (block && block.type === 'text') append(block.text); },
     parseFinal,
@@ -366,15 +369,16 @@ function patchRunner(source) {
   }
   const streamStateAnchor = '    let _seq = 0, _blkSeq = 0, _lastToolUseId = null, _blockClosed = false, _streamedTurn = false;';
   const trackerDeclaration = 'const _needsDataTracker = ';
-  if (!source.includes(RUNNER_INSTANCE_MARKER)) {
+  const tracker = trackerDeclaration + injectFunction(createNeedsDataTracker) + '(); ' + RUNNER_INSTANCE_MARKER;
+  if (!source.includes(tracker)) {
     const declarationStart = source.indexOf(trackerDeclaration);
     if (declarationStart >= 0) {
       const nextDeclaration = source.indexOf('    const _texAutoInstalled', declarationStart);
       if (nextDeclaration < 0) throw new Error('task-lifecycle-v51: anchor missing (needs-data tracker boundary)');
-      source = source.slice(0, declarationStart) + `const _needsDataTracker = ${injectFunction(createNeedsDataTracker)}(); ${RUNNER_INSTANCE_MARKER}\n` + source.slice(nextDeclaration);
+      source = source.slice(0, declarationStart) + `${tracker}\n` + source.slice(nextDeclaration);
     } else {
       source = addAfter(source, RUNNER_MARKER, streamStateAnchor,
-        `\n    ${RUNNER_MARKER}\n    const _needsDataTracker = ${injectFunction(createNeedsDataTracker)}(); ${RUNNER_INSTANCE_MARKER}`,
+        `\n    ${RUNNER_MARKER}\n    ${tracker}`,
         'runner needs-data tracker');
     }
   }
@@ -385,6 +389,8 @@ function patchRunner(source) {
     '        const event = msg.event;',
     `\n        if (event.type === 'message_start' && typeof _needsDataTracker !== 'undefined') _needsDataTracker.startAssistantTurn(); ${RUNNER_STREAM_TURN_MARKER}`,
     'assistant stream turn reset');
+  const initialText = "          if (typeof _needsDataTracker !== 'undefined') _needsDataTracker.appendStreamText(blk.type, blk.text);";
+  source = addAfter(source, initialText, '          const blk = event.content_block;', '\n' + initialText, 'initial stream text');
   const oldStreamAppends = [
     "            _needsDataTracker.appendStreamText(cur && cur.type, event.delta.text); /* averis-task-lifecycle-v51-stream-text-v1 */",
     "            _needsDataTracker.appendStreamText(_blkByIndex.get(idx)?.type, event.delta.text); /* averis-task-lifecycle-v51-stream-text-v2 */",

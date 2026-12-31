@@ -1,7 +1,7 @@
 'use strict';
 
 // Consume literal examples, escapes and comments before looking for chapter commands.
-const tokens=/\\begin(?:\s|%[^\n]*\n)*\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}[\s\S]*?\\end\s*\{\1\}|\\verb(?![a-zA-Z])\*?\s*(\S)[^\r\n]*?\2|%[^\n]*|\\(input|include|includeonly)((?:\s|%[^\n]*\n)*)\{((?:[^{}%]|%[^\n]*\n)*)\}|\\input((?:\s|%[^\n]*\n)+|(?="))("[^"\r\n]+"|[^\s{}\\%"]+)|\\(?:documentclass|iftrue|iffalse|else|fi)\b|\\end(?:\s|%[^\n]*\n)*\{document\}|\\./g;
+const tokens=/\\begin(?:\s|%[^\n]*\n)*\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}[\s\S]*?\\end\s*\{\1\}|\\verb(?![a-zA-Z])\*?\s*(\S)[^\r\n]*?\2|%[^\n]*|\\(input|include|includeonly)((?:\s|%[^\n]*\n)*)\{((?:[^{}%]|%[^\n]*\n)*)\}|\\input((?:\s|%[^\n]*\n)+|(?="))("[^"\r\n]+"|[^\s{}\\%"]+)|\\(?:documentclass|iftrue|iffalse|else|fi)(?![a-zA-Z@])|\\end(?:\s|%[^\n]*\n)*\{document\}|\\./g;
 
 module.exports=function mapChapters(text,visit){
   const branches=[];

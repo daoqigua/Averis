@@ -711,3 +711,15 @@ test('a repair can replace the current receipt without rewriting first-pass hist
   assert.equal(assessQuestionFirstPass(dir).complete, true, 'older projects retain coverage from a verified success');
   assert.equal(JSON.parse(fs.readFileSync(state)).questions[0].firstPassStatus, 'FIRST_PASS_FAIL');
 });
+
+test('a multi-question model supplies each first-pass entry once when the spec has no questions', t => {
+  const dir = makeWorkspace([]);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeJson(path.join(dir, '求解/model-plan.json'), {
+    models: [{ questions: ['Q1', 'Q2'] }, { question: '问题一', questions: ['第 4 问'] }],
+  });
+  const progress = assessQuestionFirstPass(dir);
+  assert.deepEqual(progress.questions.map(q => [q.question, q.questionDirectory]), [
+    ['Q1', '问题1'], ['Q2', '问题2'], ['第 4 问', '问题4'],
+  ]);
+});

@@ -62,7 +62,7 @@ test('assembled project creation, template change, task input and exported backu
   const draft=path.join(project,'论文','论文.tex');
   const extra='% MY_MANUSCRIPT\n\\input{one}\\include{two}\n\\input three\n\\input% direct\n{four}\n'+
     '\\input % note\n  five.tex\n\\input % note\n  "six file.tex"\n\\input% note\n  "seven.tex"\n\\input"eight.tex"\n% \\input{ignored}\n\\verb|\\include{sample}|\n'+
-    '\\verb X\\input{first}X\n\\begin {verbatim}\n\\input{first}\n\\end{verbatim}\n\\iffalse\\input{first}\\fi\n';
+    '\\verb X\\input{first}X\n\\begin {verbatim}\n\\input{first}\n\\end{verbatim}\n\\iffalse\\input{first}\\fi\n\\iffalse2025\\input{first}\\fi\n';
   fs.writeFileSync(draft,fs.readFileSync(draft,'utf8').replace('\\end{document}',extra+'\\end{document}'));
   const unchanged=await call('projectTemplate',{paperTemplate:'亚太赛'});
   assert.ok(unchanged.success&&!unchanged.backup);

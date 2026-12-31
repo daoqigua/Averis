@@ -564,6 +564,29 @@ function receiptWorkspace(t) {
   return { dir, file, manifest, receipt, plan };
 }
 
+test('alternate names for the same question preserve missing inputs and accept only its verified receipt', t => {
+  const { assessMethodContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
+  const { dir, file, manifest, receipt, plan } = receiptWorkspace(t);
+  const need = { id: 'annual', description: '气象年报', sourceType: 'public_source', source: '甲市',
+    acquisitionStatus: 'NETWORK_DISABLED', impact: '用于估算', status: 'MISSING', blocking: true };
+  const eligible = () => completionEligibility([assessMethodContract(dir), assessSolverReceipts(dir)], dir).eligible;
+  for (const question of ['问题1', '第 1 问']) {
+    file('求解/question-first-pass.json', { schemaVersion: 'modeling-v3.question-first-pass.1',
+      questions: [{ question, firstPassStatus: 'FIRST_PASS_UNKNOWN', missingInputs: [need] }] });
+    plan([]);
+    manifest.question = '问题一';
+    receipt();
+    assert.equal(eligible(), false);
+    plan([{ ...need, source: '数据/input.json', status: 'RESOLVED', blocking: false, acquisitionStatus: 'AVAILABLE' }]);
+    manifest.question = question;
+    receipt();
+    assert.equal(eligible(), true);
+    manifest.question = '问题二';
+    receipt();
+    assert.equal(eligible(), false);
+  }
+});
+
 for (const sourceType of ['required_attachment', 'public_source']) {
   test('only a matching plan and verified solver input clear a historical ' + sourceType, t => {
     const { assessMethodContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
@@ -683,13 +706,15 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
   ['literal', 0], ['draft', 0], ['package-draft', 0], ['final', 6], ['after-end', 6], ['stored-box', 0],
   ['demo', 0], ['gin-draft', 0], ['phantom', 0], ['save-box', 0], ['letter-verb', 0], ['comment-env', 0],
   ['gin-final', 6], ['local-path', 6], ['local-draft', 6], ['use-box', 6], ['use-save-box', 6],
-  ['graphics-dir', 6], ['jpeg', 6], ['dotted', 6], ['double-option', 6], ['continued-input', 6]]) {
+  ['env-draft', 6], ['env-off', 0], ['demo-off', 0], ['repeat', 6],
+  ['box-hide', 0], ['box-keep', 6], ['savebox-hidden', 0], ['savebox-used', 6], ['lrbox-hidden', 0], ['lrbox-used', 6],
+  ['child-end', 6], ['nested', 6], ['graphics-dir', 6], ['jpeg', 6], ['dotted', 6], ['double-option', 6], ['continued-input', 6]]) {
   test('active manuscript counts the displayed charts for ' + name, async t => {
     const sharp = require(path.join(kernel, 'node_modules/sharp'));
     const { runModelingPostRun } = require(path.join(kernel, 'src/services/modeling-v3/local-validation'));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'Averis-CaseProbe-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const figures = path.join(dir, '求解/问题一/图片');
+    const figures = path.join(dir, '求解/问题一/图片', name === 'nested' ? '分组' : '');
     fs.mkdirSync(figures, { recursive: true });
     writeJson(path.join(dir, '论文/paper-consistency-input.json'), {});
     const refs = [];
@@ -701,14 +726,19 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
       const image = sharp(pixels, { raw: { width: 64, height: 64, channels: 3 } });
       await (jpeg ? image.jpeg() : image.png()).toFile(path.join(figures, stem + (jpeg ? '.jpg' : '.png')));
       const folder = ['graphics-dir', 'local-path'].includes(name) ? '' : '../求解/问题一/图片/';
-      const target = folder + stem + (jpeg || name === 'dotted' ? '' : '.png');
+      const target = folder + (name === 'nested' ? '分组/' : '') + stem + (jpeg || name === 'dotted' ? '' : '.png');
       refs.push('\\includegraphics[width=25pt]{' + target + '}');
     }
+    if (name === 'nested') fs.copyFileSync(path.join(figures, '1.png'), path.join(figures, '../原图.png'));
     const all = refs.join('\n');
     let preamble = '';
     let body = all;
     if (name === 'graphics-dir') preamble = '\\graphicspath{{other/}{../求解/问题一/图片/}}\n';
     if (name === 'double-option') body = all.replaceAll('[width=25pt]', '[0,0][64,64]');
+    if (name === 'child-end') {
+      fs.writeFileSync(path.join(dir, '论文/last.tex'), all + '\\end{document}');
+      body = '\\input{last}\\iffalse';
+    }
     if (name === 'continued-input') {
       fs.writeFileSync(path.join(dir, '论文/Charts.tex'), all);
       body = '\\input% comment\n Charts.tex';
@@ -720,6 +750,28 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
     if (name === 'use-box') body = '\\setbox0=\\hbox{' + all + '}\\box0';
     if (name === 'use-save-box') body = '\\newsavebox{\\store}\\sbox{\\store}{' + all + '}\\usebox{\\store}';
     if (name === 'demo') preamble = '\\usepackage[demo]{graphicx}\n';
+    if (name === 'env-draft') body = '\\begin{center}\\setkeys{Gin}{draft}X\\end{center}' + all;
+    if (name === 'env-off') {
+      preamble = '\\usepackage[draft]{graphicx}\n';
+      body = '\\begin{center}\\setkeys{Gin}{draft=false}X\\end{center}' + all;
+    }
+    if (name === 'demo-off') {
+      preamble = '\\usepackage[demo]{graphicx}\n';
+      body = all.replaceAll('[width', '[draft=false,width');
+    }
+    if (name === 'repeat') {
+      fs.writeFileSync(path.join(dir, '论文/charts.tex'), all);
+      body = '{\\setkeys{Gin}{draft}\\input{charts}}\\input{charts}';
+    }
+    if (name === 'box-hide' || name === 'box-keep') {
+      const [outer, inner] = name === 'box-hide' ? ['text', all] : [all, 'text'];
+      body = '\\sbox{\\store}{' + outer + '}{\\sbox{\\store}{' + inner + '}}\\usebox{\\store}';
+    }
+    if (name.startsWith('savebox-') || name.startsWith('lrbox-')) {
+      body = name.startsWith('savebox-') ? '\\savebox{\\store}[8cm][c]{' + all + '}'
+        : '\\begin{lrbox}{\\store}' + all + '\\end{lrbox}';
+      if (name.endsWith('-used')) body += '\\usebox{\\store}';
+    }
     if (name === 'gin-draft') body = '{\\setkeys{Gin}{draft}\n' + all + '}';
     if (name === 'phantom') body = '\\phantom{' + all + '}';
     if (name === 'save-box') body = '\\newsavebox{\\store}\\sbox{\\store}{' + all + '}';
@@ -752,6 +804,12 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
     assert.equal(result.generalCapabilities.capabilities.find(item => item.id === 'paper_figures').status,
       expected ? 'PASS' : 'REVIEW_REQUIRED');
     assert.equal(result.paper.status, expected ? 'PASS' : 'REVIEW_REQUIRED');
+    if (name === 'nested') {
+      fs.writeFileSync(path.join(figures, '../原图.png'), 'different image');
+      const changed = await runModelingPostRun(folder, null, { contractVersion: 1, finalize: false });
+      assert.equal(changed.plotUsage.questions[0].includedDistinctCount, 6);
+      assert.equal(changed.paper.status, 'REVIEW_REQUIRED');
+    }
   });
 }
 

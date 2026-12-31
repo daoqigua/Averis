@@ -10,15 +10,18 @@ const escape=value=>value.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
 function references(base,source,dest,managed) {
   const changes=[],chapters=new Map(),paper=path.join(base,'论文');
   const key=file=>process.platform==='win32'?file.toLowerCase():file;
+  const chapter=file=>/\.tex$/i.test(file)||(file.startsWith(paper+path.sep)&&(!path.extname(file)||/\.ltx$/i.test(file)));
+  const renameChapter=chapter(source);
   function walk(dir){
     for(const row of fs.readdirSync(dir,{withFileTypes:true})){
       if(row.name.startsWith('.')||row.isSymbolicLink()||['资料备份','node_modules'].includes(row.name))continue;
       const file=path.join(dir,row.name);
       if(row.isDirectory()){walk(file);continue;}
-      if(!row.isFile()||file===source||managed.has(file.toLowerCase())||!/\.(tex|bib|md|py|r|m|jl|ipynb|typ)$/i.test(row.name))continue;
+      if(!row.isFile()||file===source||managed.has(file.toLowerCase()))continue;
+      if(!chapter(file)&&!/\.(bib|md|py|r|m|jl|ipynb|typ)$/i.test(row.name))continue;
       const before=fs.readFileSync(file),text=before.toString('utf8');
       if(!Buffer.from(text).equals(before))continue;
-      if(/\.tex$/i.test(file)&&source.endsWith('.tex')){
+      if(chapter(file)&&renameChapter){
         chapters.set(key(file),{file,text,before,roots:new Set()});
         continue;
       }
@@ -35,7 +38,11 @@ function references(base,source,dest,managed) {
   }
   walk(base);
   // TeX resolves nested inputs from the main document's directory, not the including file.
-  const resolve=(root,name)=>path.resolve(root,name.endsWith('.tex')?name:name+'.tex');
+  const resolve=(root,name,command)=>{
+    const file=path.resolve(root,name);
+    if(command==='input'&&(key(file)===key(source)||chapters.has(key(file))))return file;
+    return /\.tex$/i.test(name)?file:file+'.tex';
+  };
   for(const main of chapters.values()){
     if(!mapChapters.isMain(main.text))continue;
     const root=path.dirname(main.file),pending=[main];
@@ -44,7 +51,7 @@ function references(base,source,dest,managed) {
       if(item.roots.has(root))continue;
       item.roots.add(root);
       mapChapters(item.text,(name,command)=>{
-        const child=chapters.get(key(resolve(root,name)));
+        const child=chapters.get(key(resolve(root,name,command)));
         if(child&&command!=='includeonly')pending.push(child);
         return name;
       });
@@ -53,11 +60,14 @@ function references(base,source,dest,managed) {
   for(const {file,text,before,roots} of chapters.values()){
     if(!roots.size)roots.add(file.startsWith(paper+path.sep)?paper:path.dirname(file));
     const next=mapChapters(text,(name,command)=>{
-      const matched=[...roots].filter(root=>!path.relative(source,resolve(root,name)));
+      const matched=[...roots].filter(root=>!path.relative(source,resolve(root,name,command)));
       if(!matched.length)return name;
       if(matched.length!==roots.size)throw Error('多个主稿对该引用的指向不同，请先核对 '+slash(path.relative(base,file)));
       if(command!=='input'&&path.basename(dest).includes(','))throw Error('选章引用的文件名不能含英文逗号，请使用其他名称');
-      return name.slice(0,name.lastIndexOf('/')+1)+path.basename(dest,name.endsWith('.tex')?'':'.tex');
+      const implicit=/\.tex$/i.test(source)&&!/\.tex$/i.test(name);
+      const short=path.basename(dest,path.extname(dest));
+      const shadowed=command==='input'&&chapters.has(key(path.join(path.dirname(dest),short)));
+      return name.slice(0,name.lastIndexOf('/')+1)+(implicit&&!shadowed?short:path.basename(dest));
     });
     if(next!==text)changes.push({file,before,after:Buffer.from(next)});
   }

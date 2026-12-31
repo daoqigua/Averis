@@ -76,9 +76,13 @@ function questionKey(value) {
   return order === Number.MAX_SAFE_INTEGER ? label : '问题' + order;
 }
 
-function modelQuestions(model) {
+function modelQuestionLabels(model) {
   return [model?.question, ...(Array.isArray(model?.questions) ? model.questions : [])]
-    .filter(id => typeof id === 'string' && id.trim()).map(questionKey);
+    .filter(id => typeof id === 'string' && id.trim()).map(id => id.trim());
+}
+
+function modelQuestions(model) {
+  return modelQuestionLabels(model).map(questionKey);
 }
 
 function existingQuestionDirectories(workDir) {
@@ -95,7 +99,7 @@ function existingQuestionDirectories(workDir) {
 
 function resolveQuestionDirectory(question, index, directories, declaredDirectory) {
   if (directories.includes(question)) return question;
-  const questionOrder = questionDirectoryOrder(question);
+  const questionOrder = questionDirectoryOrder(questionKey(question));
   const declaredLabel = String(declaredDirectory || '').trim();
   const declaredOrder = questionDirectoryOrder(declaredLabel);
   const order = questionOrder !== Number.MAX_SAFE_INTEGER
@@ -113,16 +117,17 @@ function resolveQuestionDirectory(question, index, directories, declaredDirector
 }
 
 function appendQuestionEntries(target, questions, directories, declaredDirectories, startIndex = 0) {
-  const seen = new Set(target.map(item => item.question));
+  const seen = new Set(target.map(item => questionKey(item.question)));
   questions.forEach((question, offset) => {
     const label = String(question || '').trim();
-    if (!label || seen.has(label)) return;
+    const key = questionKey(label);
+    if (!label || seen.has(key)) return;
     const index = startIndex + offset + 1;
     target.push({
       question: label,
       questionDirectory: resolveQuestionDirectory(label, index, directories, declaredDirectories[index - 1]),
     });
-    seen.add(label);
+    seen.add(key);
   });
   return target;
 }
@@ -170,8 +175,6 @@ function expectedQuestionEntries(workDir) {
     }
     return [...byOrder.entries()].sort(([left], [right]) => left - right).map(([, label]) => label);
   };
-  const plan = readJson(path.join(workDir, '求解', 'model-plan.json'));
-  const modelQuestions = Array.isArray(plan?.models) ? plan.models.map(item => String(item?.question || '').trim()).filter(Boolean) : [];
   const entries = [];
   const declaredQuestions = [];
   specQuestions.forEach((item, position) => {
@@ -184,21 +187,13 @@ function expectedQuestionEntries(workDir) {
       questionDirectory: resolveQuestionDirectory(question, index, directories, declaredQuestionLabels[index - 1]),
     });
   });
-  if (entries.length) {
-    return sortQuestionEntries(appendQuestionEntries(entries, additionalQuestionLabels(entries), directories, declaredQuestionLabels, entries.length));
+  if (!entries.length) {
+    const plan = readJson(path.join(workDir, '求解', 'model-plan.json'));
+    const labels = Array.isArray(plan?.models) ? plan.models.flatMap(modelQuestionLabels) : [];
+    appendQuestionEntries(entries, labels, directories, declaredQuestionLabels);
   }
-  if (modelQuestions.length) {
-    const uniqueModels = [...new Set(modelQuestions)];
-    uniqueModels.forEach((question, index) => {
-      entries.push({
-        question,
-        questionDirectory: resolveQuestionDirectory(question, index + 1, directories, declaredQuestionLabels[index]),
-      });
-    });
-    appendQuestionEntries(entries, additionalQuestionLabels(entries), directories, declaredQuestionLabels, uniqueModels.length);
-    return sortQuestionEntries(entries);
-  }
-  appendQuestionEntries(entries, allQuestionLabels, directories, declaredQuestionLabels);
+  const remaining = entries.length ? additionalQuestionLabels(entries) : allQuestionLabels;
+  appendQuestionEntries(entries, remaining, directories, declaredQuestionLabels, entries.length);
   return sortQuestionEntries(entries);
 }
 
@@ -227,7 +222,7 @@ function recordMap(state) {
   const records = Array.isArray(state?.questions) ? state.questions : [];
   const map = new Map();
   for (const record of records) {
-    const question = String(record?.question || '').trim();
+    const question = questionKey(record?.question);
     if (question && !map.has(question)) map.set(question, record);
   }
   return map;
@@ -251,7 +246,7 @@ function readQuestionReceipt(workDir, questionDir, question, filename = 'run-man
   const file = safeWorkspaceFile(workDir, relative);
   const receipt = file ? readJson(file) : null;
   const declaredQuestion = String(receipt?.question || '').trim();
-  if (declaredQuestion && ![question, path.basename(questionDir)].includes(declaredQuestion)) return null;
+  if (declaredQuestion && ![question, path.basename(questionDir)].map(questionKey).includes(questionKey(declaredQuestion))) return null;
   return receipt;
 }
 
@@ -287,7 +282,7 @@ function outputFilesExist(workDir, manifest, question, questionDirectory, requir
     const questionRoot = path.resolve(workDir, '求解', questionDirectory) + path.sep;
     if (!requireQuestionAssociation || path.resolve(file).startsWith(questionRoot)) return true;
     const declaredQuestion = String(item?.question || item?.questionId || '').trim();
-    return [question, questionDirectory].includes(declaredQuestion);
+    return [question, questionDirectory].map(questionKey).includes(questionKey(declaredQuestion));
   });
 }
 
@@ -388,7 +383,7 @@ function assessQuestionFirstPass(workDir) {
   const state = candidateState?.schemaVersion === SCHEMA_VERSION ? candidateState : null;
   const records = recordMap(state);
   const questions = expected.map(item => {
-    const record = records.get(item.question);
+    const record = records.get(questionKey(item.question));
     return record
       ? validateRecord(workDir, item.question, item.questionDirectory, record)
       : inferFirstPass(workDir, item.question, item.questionDirectory);

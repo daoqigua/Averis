@@ -400,12 +400,14 @@ function figurePathKey(file) {
 }
 
 async function inspectPlotUsage(questionDir, includedFigures = new Set()) {
-  const scripts = [];
-  const walk = dir => {
+  const scripts = [], figures = [];
+  const figureDir = path.join(questionDir, '图片');
+  const walk = (dir, inFigures = false) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
+      if (entry.isDirectory()) walk(full, inFigures || full === figureDir);
       else if (entry.isFile() && entry.name.endsWith('.py')) scripts.push(full);
+      else if (inFigures && entry.isFile() && /\.(png|jpg|jpeg|svg|pdf)$/i.test(entry.name)) figures.push(full);
     }
   };
   if (fs.existsSync(questionDir)) walk(questionDir);
@@ -415,13 +417,9 @@ async function inspectPlotUsage(questionDir, includedFigures = new Set()) {
     try { text = fs.readFileSync(file, 'utf8'); } catch {}
     if (/from\s+_common\s+import|import\s+_common/.test(text)) usesCommonPlotHelper = true;
   }
-  const figureDir = path.join(questionDir, '图片');
-  const figures = fs.existsSync(figureDir) && fs.lstatSync(figureDir).isDirectory()
-    ? fs.readdirSync(figureDir, { withFileTypes: true }).filter(x => x.isFile() && /\.(png|jpg|jpeg|svg|pdf)$/i.test(x.name))
-    : [];
   const distinct = new Set();
-  for (const { name } of figures) {
-    const file = path.join(figureDir, name);
+  for (const file of figures) {
+    const name = path.basename(file);
     if (!includedFigures.has(figurePathKey(file)) || /流程图|flow[-_ ]?chart/i.test(name)) continue;
     try {
       const { data, info } = await require('sharp')(file).flatten({ background: 'white' })

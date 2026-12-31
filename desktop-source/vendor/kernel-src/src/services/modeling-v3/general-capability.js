@@ -663,7 +663,7 @@ function outputIsAssociatedWithQuestion(workDir, questionDir, manifest, output) 
   const questionRoot = path.resolve(questionDir) + path.sep;
   if (path.resolve(file).startsWith(questionRoot)) return true;
   const declaredQuestion = text(output?.question || output?.questionId);
-  return Boolean(declaredQuestion && [text(manifest?.question), path.basename(questionDir)].includes(declaredQuestion));
+  return Boolean(declaredQuestion && [manifest?.question, path.basename(questionDir)].map(questionKey).includes(questionKey(declaredQuestion)));
 }
 
 function assessRunManifest(workDir, questionDir, questionId, taskId) {
@@ -696,7 +696,7 @@ function assessRunManifest(workDir, questionDir, questionId, taskId) {
   }
   if (!nonEmpty(manifest.question)) {
     problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_QUESTION_MISSING' });
-  } else if (![question, questionId].includes(text(manifest.question))) {
+  } else if (![question, questionId].map(questionKey).includes(questionKey(manifest.question))) {
     problems.push({ status: 'REVIEW_REQUIRED', reason: 'RUN_MANIFEST_QUESTION_MISMATCH' });
   }
   if (!nonEmpty(solver.id) || !nonEmpty(solver.kind) || !nonEmpty(solver.version)) {

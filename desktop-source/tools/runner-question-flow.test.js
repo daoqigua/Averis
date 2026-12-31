@@ -10,7 +10,7 @@ const vm = require('node:vm');
 const kernel = path.resolve(__dirname, '../vendor/kernel-src');
 const { createStore } = require(path.join(kernel, 'src/services/workbench-service.js'));
 const runnerSource = fs.readFileSync(path.join(kernel, 'src/services/task/runner.js'), 'utf8');
-const { assessQuestionFirstPass } = require(path.join(kernel, 'src/services/modeling-v3/question-progress.js'));
+const { assessQuestionFirstPass, questionKey } = require(path.join(kernel, 'src/services/modeling-v3/question-progress.js'));
 const { completionEligibility } = require(path.join(kernel, 'src/services/modeling-v3/general-capability.js'));
 const {
   blockingGaps,
@@ -205,7 +205,7 @@ function createRunnerFixture(workDir, queryPlan, evidenceForRun, assembled = fal
       ...require(path.join(kernel, 'src/services/modeling-v3/local-validation')),
       runModelingPostRun: async (_directory, _pythonEnv, options) => evidenceForRun(options),
     },
-    '../modeling-v3/question-progress': { assessQuestionFirstPass },
+    '../modeling-v3/question-progress': { assessQuestionFirstPass, questionKey },
     '../modeling-v3/general-capability': { taskContractVersion: () => 1 },
     '../modeling-v3/completion-gate': { blockingGaps, summarizeGaps, buildCapabilityContinuationPrompt, buildQuestionFirstPassContinuationPrompt },
     '../modeling-v3/provenance': {
@@ -515,6 +515,26 @@ function materialMessages() {
   return messages;
 }
 
+test('a streamed material request includes initial visible text from the block start', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-streamed-material-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const fixture = createRunnerFixture(dir, () => {
+    const messages = materialMessages();
+    const [header, data] = messages[1].message.content[0].text.split('\n');
+    messages.splice(1, 0, ...[
+      { type: 'message_start' },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: header } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '\n' + data } },
+      { type: 'content_block_stop', index: 0 },
+    ].map(event => ({ type: 'stream_event', event })));
+    return messages;
+  }, () => makeEvidence(), true);
+  await fixture.run();
+  assert.equal(fixture.wsState.status, 'waiting_material');
+  assert.deepEqual(Array.from(fixture.wsState.missingItems), ['统计年鉴']);
+});
+
 test('an assembled material pause writes one consistent terminal record and its manifest', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-paused-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -617,7 +637,7 @@ test('structured material requests replace bare duplicates and preserve other qu
   prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
   const messages = () => {
     const result = materialMessages();
-    result[1].message.content[0].text = result[1].message.content[0].text.replace('["统计年鉴"]', '["统计年鉴","问题一 · 统计年鉴","问题一·公开资料·统计年鉴","问题一：统计年鉴","公开资料 · 统计年鉴","问题一 · 公开资料 · 统计年鉴 · 旧版年报","问题三 · 统计年鉴","逐月实测值","问题一 · 公开资料 · 统计年鉴 · 其他来源"]');
+    result[1].message.content[0].text = result[1].message.content[0].text.replace('["统计年鉴"]', '["统计年鉴","问题一 · 统计年鉴","问题一·公开资料·统计年鉴","问题一：统计年鉴","问题1：统计年鉴","第 1 问：统计年鉴","Q1 · 公开资料 · 统计年鉴 · 旧版年报","公开资料 · 统计年鉴","问题一 · 公开资料 · 统计年鉴 · 旧版年报","问题三 · 统计年鉴","逐月实测值","问题一 · 公开资料 · 统计年鉴 · 其他来源"]');
     return result;
   };
   const fixture = createRunnerFixture(dir, messages, () => {
@@ -626,7 +646,7 @@ test('structured material requests replace bare duplicates and preserve other qu
       { id: 'stats', question: '问题一', description: '统计年鉴', source: '国家统计局', sourceType: 'public_source' },
       { question: '问题二', description: '统计年鉴', source: '地方档案' },
     ];
-    evidence.questionFirstPass = { questions: [{ question: '问题一', missingInputs: [
+    evidence.questionFirstPass = { questions: [{ question: '第 1 问', missingInputs: [
       { id: 'stats', description: '统计年鉴', sourceType: 'public_source', source: '旧版年报' },
     ] }] };
     return evidence;

@@ -1,5 +1,5 @@
 """Deterministic paper locators and active LaTeX resource graph."""
-import re,ast,json
+import re,ast,json,filecmp
 from pathlib import Path
 
 def logical_range(ws, header_rows=1):
@@ -22,9 +22,10 @@ _REFERENCES = re.compile(
     r'|\\graphicspath\s*\{(?P<paths>(?:\s*\{[^{}]*\})*\s*)\}'
     r'|\\setkeys\s*\{Gin\}\s*\{(?P<gin>[^}]*)\}'
     r'|(?P<hidden>\\[hv]?phantom)\s*\{'
-    r'|\\sbox\s*\{(?P<save>[^}]+)\}\s*\{|\\setbox\s*(?P<set>\d+)\s*=?\s*\\[hv]box\s*\{'
+    r'|\\(?:sbox|savebox)\s*\{(?P<save>[^}]+)\}\s*(?:\[[^]]*\]\s*){0,2}\{'
+    r'|\\begin\s*\{lrbox\}\s*\{(?P<lrbox>[^}]+)\}|\\setbox\s*(?P<set>\d+)\s*=?\s*\\[hv]box\s*\{'
     r'|\\usebox\s*\{(?P<use>[^}]+)\}|\\(?:box|copy)\s*(?P<show>\d+)'
-    r'|\\[{}]|(?P<open>\{|\\begingroup\b)|(?P<close>\}|\\endgroup\b)'
+    r'|\\[{}]|(?P<open>\{|\\begingroup\b|\\begin\s*\{[^}]+\})|(?P<close>\}|\\endgroup\b|\\end\s*\{[^}]+\})'
     r'|\\includegraphics\*?\s*(?P<args>(?:\[[^]]*\]\s*){0,2})\{(?P<figure>[^}]+)\}'
     r'|\\(?:input|include)\s*\{(?P<chapter>[^}]+)\}|\\input\s+(?P<unbraced>"[^"\n]+"|[^\s{}\\"]+)')
 
@@ -32,7 +33,7 @@ _REFERENCES = re.compile(
 def draft_mode(options, default):
     for option in options.split(','):
         option = option.strip().replace(' ', '').lower()
-        if option in ('demo', 'draft', 'draft=true', 'final=false'):
+        if option in ('draft', 'draft=true', 'final=false'):
             default = True
         elif option in ('final', 'final=true', 'draft=false'):
             default = False
@@ -51,8 +52,8 @@ def group_end(text, start):
     return len(text)
 
 
-def active_source(text):
-    """Keep static branches and escape sequences, omit comments and literal examples."""
+def active_source(text, literal=None):
+    """Keep active TeX and defer branch errors until included chapters have been visited."""
     parts, branches = [], []
     start, end = 0, len(text)
     for match in _TOKENS.finditer(text):
@@ -70,18 +71,61 @@ def active_source(text):
         elif branches and token == r'\fi':
             branches.pop()
         elif active and token.startswith(r'\end') and token != r'\endinput':
-            return ''.join(parts) + r'\end{document}'
+            return ''.join(parts) + r'\end{document}', False
         elif active and token == r'\input':
             parts.append(token + ' ')
         elif active and token == r'\endinput':
             newline = text.find('\n', start)
             if newline >= 0:
                 end = newline + 1
-        elif active and not (token.startswith('%') or match['env'] or match['sep']):
-            parts.append(token)
-    if branches:
-        raise ValueError('请检查论文中的条件分支是否完整')
-    return ''.join(parts) + text[start:end]
+        elif active and not token.startswith('%') and match['env'] != 'comment':
+            if match['env'] or match['sep']:
+                if literal:
+                    parts.append(literal(match))
+            else:
+                parts.append(token)
+    if all(branches):
+        parts.append(text[start:end])
+    return ''.join(parts), bool(branches)
+
+
+def graphics_paths(folder, paths):
+    return [folder / entry.strip().strip('"') for entry in re.findall(r'\{([^{}]*)\}', paths)]
+
+
+def figure_path(folder, graphics_dirs, name, root=None):
+    suffixes = [''] if Path(name).suffix.lower() in {'.png', '.pdf', '.jpg', '.jpeg', '.svg'} else [
+        '', '.pdf', '.png', '.jpg', '.jpeg', '.svg', '.PNG', '.JPG', '.JPEG']
+    for suffix in suffixes:
+        for directory in [folder, *graphics_dirs]:
+            candidate = (directory / (name + suffix)).resolve()
+            if (root is None or candidate.is_relative_to(root)) and candidate.is_file():
+                return candidate
+    return (folder / name).resolve()
+
+
+def resolve_graphics(preamble, body, folder):
+    """Expand image paths for Word after chapter expansion, before converting TeX to Pandoc."""
+    folder = Path(folder)
+    directories, groups = [], []
+
+    def replace(match):
+        nonlocal directories
+        if match['open'] or match['save'] or match['lrbox'] or match['set']:
+            groups.append(directories)
+        elif match['close'] and groups:
+            directories = groups.pop()
+        elif match['paths'] is not None:
+            directories = graphics_paths(folder, match['paths'])
+            return ''
+        elif match['figure']:
+            name = match['figure'].strip().strip('"\'')
+            source = figure_path(folder, directories, name)
+            return r'\includegraphics{' + source.as_posix() + '}'
+        return match[0]
+
+    _REFERENCES.sub(replace, preamble)
+    return _REFERENCES.sub(replace, body)
 
 
 def active_tex(root, main):
@@ -89,32 +133,23 @@ def active_tex(root, main):
     main = (root / main).resolve()
     visited, figures, texts, missing = set(), set(), [], []
     selected = None
-    draft = False
+    draft = demo = False
     graphics_dirs = []
     groups, boxes = [], {}
     target = figures
 
-    def figure_path(name):
-        suffixes = [''] if Path(name).suffix.lower() in {'.png', '.pdf', '.jpg', '.jpeg', '.svg'} else [
-            '', '.pdf', '.png', '.jpg', '.jpeg', '.svg', '.PNG', '.JPG', '.JPEG']
-        for suffix in suffixes:
-            for directory in [main.parent, *graphics_dirs]:
-                candidate = (directory / (name + suffix)).resolve()
-                if candidate.is_relative_to(root) and candidate.is_file():
-                    return candidate
-        return (main.parent / name).resolve()
-
-    def walk(file, in_body=True):
-        nonlocal selected, draft, graphics_dirs, target
+    def walk(file, in_body=True, stack=()):
+        nonlocal selected, draft, demo, graphics_dirs, target, boxes
         file = file.resolve()
         file.relative_to(root)
-        if file in visited:
+        # Only the active include chain is recursive. A later input may use different graphics settings.
+        if file in stack:
             return
         visited.add(file)
         if not file.is_file():
             missing.append(str(file))
             return
-        text = active_source(file.read_text(encoding='utf-8-sig'))
+        text, unfinished = active_source(file.read_text(encoding='utf-8-sig'))
         body_start = 0
         if file == main:
             begin = re.search(r'\\begin\s*\{document\}', text)
@@ -130,28 +165,28 @@ def active_tex(root, main):
                 skip_to = group_end(text, match.end())
                 continue
             # Resolve images when a box is built, count them only when it is used.
-            store = match['save'] or match['set']
+            store = match['save'] or match['lrbox'] or match['set']
             if store or match['open']:
-                groups.append((draft, graphics_dirs, target, store))
+                groups.append((draft, graphics_dirs, target, store, boxes.copy()))
                 if store:
                     target = set()
                 continue
             if match['close']:
                 if groups:
                     contents = target
-                    draft, graphics_dirs, target, store = groups.pop()
+                    draft, graphics_dirs, target, store, boxes = groups.pop()
                     if store:
                         boxes[store.strip()] = contents
                 continue
             if match['paths'] is not None:
-                graphics_dirs = [main.parent / entry.strip().strip('"')
-                                 for entry in re.findall(r'\{([^{}]*)\}', match['paths'])]
+                graphics_dirs = graphics_paths(main.parent, match['paths'])
                 continue
             if match['gin'] is not None:
                 draft = draft_mode(match['gin'], draft)
                 continue
             if match['options'] is not None:
                 if match[0].startswith(r'\documentclass') or re.search(r'\b(?:graphics|graphicx)\b', match['package']):
+                    demo = demo or any(opt.strip() == 'demo' for opt in match['options'].split(','))
                     draft = draft_mode(match['options'], draft)
                 continue
             if match[0] in (r'\\', r'\{', r'\}'):
@@ -166,9 +201,9 @@ def active_tex(root, main):
                     target.update(boxes.get(use.strip(), ()))
                 continue
             if match['figure']:
-                if not visible or draft_mode(match['args'].strip(' []\n\t'), draft):
+                if not visible or demo or draft_mode(match['args'].strip(' []\n\t'), draft):
                     continue
-                p = figure_path(match['figure'].strip().strip('"'))
+                p = figure_path(main.parent, graphics_dirs, match['figure'].strip().strip('"'), root)
                 if p.is_relative_to(root):
                     target.add(p)
                 else:
@@ -180,9 +215,11 @@ def active_tex(root, main):
             chapter = main.parent / name
             if not name.endswith('.tex') and not chapter.is_file():
                 chapter = Path(str(chapter) + '.tex')
-            if walk(chapter, visible):
+            if walk(chapter, visible, stack + (file,)):
                 texts.append(text[:match.start()])
                 return True
+        if unfinished:
+            raise ValueError('请检查论文中的条件分支是否完整')
         texts.append(text)
 
     walk(main)
@@ -202,8 +239,18 @@ def review(root,payload):
     for p in graph['figures']:add('included_figure:'+str(Path(p).relative_to(root)),'PASS' if Path(p).is_file() else 'FAIL',p)
     # Unused analysis figures are review items, never silently inserted into the paper.
     included = set(map(Path, graph['figures']))
-    for p in Path(root).glob('求解/**/图片/*.png'):
-        if p.resolve() not in included:add('unused_figure:'+str(p.relative_to(root)),'REVIEW_REQUIRED','generated but absent from active LaTeX graph')
+    for folder in Path(root).glob('求解/**/图片'):
+        if not folder.resolve().is_relative_to(root) or not folder.is_dir():
+            continue
+        used = [f for f in included if f.is_relative_to(folder) and f.is_file()]
+        for p in folder.rglob('*.png'):
+            actual = p.resolve()
+            if actual in included:
+                continue
+            # An identical copy under this question is already represented in the paper.
+            if actual.is_relative_to(folder) and any(filecmp.cmp(actual, f, shallow=False) for f in used):
+                continue
+            add('unused_figure:'+str(p.relative_to(root)),'REVIEW_REQUIRED','generated but absent from active LaTeX graph')
     for binding in payload.get('bindings',[]):
         try:
             value=float(resolve_source(root,binding));symbol=binding['macro'];m=re.search(r'\\(?:newcommand|renewcommand)\{\\'+re.escape(symbol)+r'\}\{([^}]+)\}',graph['text'])
