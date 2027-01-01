@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { patchMergePaper, patchRenderFlowcharts } = require('../task-word-patch');
 
@@ -114,6 +115,53 @@ test('Word respects LaTeX comments and includes, and stops on missing and recurs
   assert.match(expand('\\input{actual}\\input{chapter.ltx}'),/No extensionExplicit extension/);
   fs.writeFileSync(path.join(base,'loop.tex'),'\\input{loop}');
   assert.throws(()=>expand('\\input{loop}'),/loop.tex/);
+});
+
+test('Word keeps local paths after a phantom, loads preamble settings and emits stored images only at use', t => {
+  const base=fs.mkdtempSync(path.join(os.tmpdir(),'word-settings-'));
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  for (const sub of ['one','two']) {
+    fs.mkdirSync(path.join(base,sub));
+    fs.writeFileSync(path.join(base,sub,'plot.png'),sub);
+  }
+  fs.writeFileSync(path.join(base,'options.tex'),'\\graphicspath{{one/}}\\includeonly{kept}');
+  fs.writeFileSync(path.join(base,'kept.tex'),'KEPT');
+  fs.writeFileSync(path.join(base,'omitted.tex'),'OMITTED');
+  const image='\\includegraphics{plot}';
+  const tex=['\\input{options}\\newsavebox{\\store}\\sbox{\\store}{'+image+'}',
+    '\\begin{document}\\include{kept}\\include{omitted}',
+    '\\begin{center}\\graphicspath{{two/}}\\phantom{x}'+image+'\\usebox\\store\\end{center}',
+    '\\savebox\\store{'+image+'}\\end{document}'].join('\n');
+  const python=process.env.AVERIS_TEST_PYTHON||(process.platform==='win32'?'python':'python3');
+  const body=execFileSync(python,['-B','-X','utf8','-c',
+    'import sys; from paper_source import document_body; print(document_body(sys.stdin.read(), sys.argv[1]))',base],
+    {cwd:path.join(__dirname,'../vendor/kernel-src/assets/word-export'),input:tex,windowsHide:true}).toString();
+  assert.match(body,/KEPT/);
+  assert.doesNotMatch(body,/OMITTED/);
+  assert.deepEqual(body.match(/(?:one|two)\/plot\.png/g),['two/plot.png','one/plot.png']);
+});
+
+test('Pandoc image copies use local names and leave literal examples intact', t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'word-images-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const source=fs.readFileSync(path.join(__dirname,'../vendor/kernel-src/src/services/word-export.js'),'utf8');
+  const {patchWordExport}=require('../task-word-patch');
+  const script=patchWordExport(source);
+  assert.equal(patchWordExport(script),script);
+  const copy=new Function('fs','path','require',script.match(/function copyImagesForPandoc\([\s\S]*?\n\}/)[0] +
+    '\nreturn copyImagesForPandoc;')(fs,path,require);
+  const file=path.join(dir,'merged.tex');
+  const literal='\\verb|\\includegraphics{a.png}|\n\\begin{verbatim}\n\\includegraphics{b.png}\n\\end{verbatim}';
+  fs.writeFileSync(path.join(dir,'real.png'),'image');
+  fs.writeFileSync(file,literal+'\n\\includegraphics{real.png}');
+  assert.deepEqual(copy(file,dir,dir),[]);
+  const result=fs.readFileSync(file,'utf8');
+  assert.ok(result.startsWith(literal));
+  const image=result.split('\n').at(-1).match(/\{(.+)\}/)[1];
+  assert.equal(image,path.basename(image));
+  assert.equal(fs.readFileSync(path.join(dir,image),'utf8'),'image');
+  fs.writeFileSync(file,'\\includegraphics{missing.png}');
+  assert.equal(copy(file,dir,dir).length,1);
 });
 
 test('Word accepts legal environment spacing, keeps verbatim input examples and ignores discarded text', () => {

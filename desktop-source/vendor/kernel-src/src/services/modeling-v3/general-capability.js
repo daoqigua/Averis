@@ -14,7 +14,7 @@ const { assessBenchmarkReconciliation } = require('./benchmark-reconciliation');
 const { assessMetricContract } = require('./metric-definitions');
 const { assessInterpretations } = require('./interpretation-audit');
 const { resolveWorkbookTemplate, findDeliverablePath } = require('./workbook-contract');
-const { assessQuestionFirstPass, expectedQuestionEntries, modelQuestions, questionKey, solverExitCode, hasEvidenceContent } = require('./question-progress');
+const { assessQuestionFirstPass, expectedQuestionEntries, modelQuestionLabels, modelQuestions, questionKey, solverExitCode, hasEvidenceContent } = require('./question-progress');
 
 const SCHEMA_VERSION = 'modeling-v3.general-capability.1';
 const CAPABILITY_STATUSES = new Set(['PASS', 'FAIL', 'UNKNOWN', 'REVIEW_REQUIRED', 'NOT_APPLICABLE']);
@@ -328,6 +328,10 @@ function assessMethodContract(workDir) {
     .map(item => text(item?.id))
     .filter(Boolean);
   const modeledQuestions = new Set(plan.models.flatMap(modelQuestions));
+  const inputModels = plan.models.flatMap(model => {
+    const labels = modelQuestionLabels(model);
+    return labels.length > 1 ? labels.map(question => ({ ...model, question })) : [model];
+  });
   const missingQuestions = questionIds.filter(question => !modeledQuestions.has(questionKey(question)));
   const evidence = {
     path: '求解/model-plan.json',
@@ -346,8 +350,8 @@ function assessMethodContract(workDir) {
         ...(Array.isArray(item.structure?.reasons) ? item.structure.reasons : []),
       ])],
     })),
-    inputRequirements: unresolvedModelInputs(plan.models),
-    resolvedInputs: plan.models.flatMap(model => (Array.isArray(model?.inputRequirements) ? model.inputRequirements : [])
+    inputRequirements: unresolvedModelInputs(inputModels),
+    resolvedInputs: inputModels.flatMap(model => (Array.isArray(model?.inputRequirements) ? model.inputRequirements : [])
       .filter(item => item?.blocking !== true && ['AVAILABLE', 'RESOLVED', 'PASS'].includes(text(item?.status).toUpperCase()))
       .map(item => ({
         question: model.question, id: text(item.id), sourceType: text(item.sourceType).toLowerCase(),

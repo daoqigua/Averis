@@ -124,7 +124,9 @@ function createNeedsDataTracker() {
       }
     }
     if (overflow) return;
-    const valueBytes = Buffer.byteLength(value, 'utf8');
+    // Two isolated surrogate halves cost six bytes, their joined code point costs four.
+    const joined = /[\uD800-\uDBFF]$/.test(text) && /^[\uDC00-\uDFFF]/.test(value);
+    const valueBytes = Buffer.byteLength(value, 'utf8') - (joined ? 2 : 0);
     if (textBytes + valueBytes > MAX_TEXT_BYTES) {
       overflow = true;
       return;

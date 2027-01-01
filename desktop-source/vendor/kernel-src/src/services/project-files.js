@@ -40,8 +40,11 @@ function references(base,source,dest,managed) {
   // TeX resolves nested inputs from the main document's directory, not the including file.
   const resolve=(root,name,command)=>{
     const file=path.resolve(root,name);
-    if(command==='input'&&(key(file)===key(source)||chapters.has(key(file))))return file;
-    return /\.tex$/i.test(name)?file:file+'.tex';
+    if(/\.tex$/i.test(name))return file;
+    if(key(file)!==key(source)&&!chapters.has(key(file)))return file+'.tex';
+    if(command!=='input'&&fs.existsSync(file+'.tex')&&[file,file+'.tex'].some(f=>key(f)===key(source)))
+      throw Error('选章同时匹配原名和同名 .tex 文件，请先明确引用');
+    return file;
   };
   for(const main of chapters.values()){
     if(!mapChapters.isMain(main.text))continue;
@@ -61,12 +64,22 @@ function references(base,source,dest,managed) {
     if(!roots.size)roots.add(file.startsWith(paper+path.sep)?paper:path.dirname(file));
     const next=mapChapters(text,(name,command)=>{
       const matched=[...roots].filter(root=>!path.relative(source,resolve(root,name,command)));
-      if(!matched.length)return name;
+      if(!matched.length){
+        // A new exact filename would otherwise take over another chapter's implicit .tex reference.
+        if(!/\.tex$/i.test(name)&&chapters.has(key(dest+'.tex'))){
+          const captured=[...roots].filter(root=>key(path.resolve(root,name))===key(dest));
+          if(captured.length===roots.size)return name+'.tex';
+          if(captured.length)throw Error('多个主稿对该引用的指向不同，请先核对 '+slash(path.relative(base,file)));
+        }
+        return name;
+      }
       if(matched.length!==roots.size)throw Error('多个主稿对该引用的指向不同，请先核对 '+slash(path.relative(base,file)));
       if(command!=='input'&&path.basename(dest).includes(','))throw Error('选章引用的文件名不能含英文逗号，请使用其他名称');
+      if(command!=='input'&&!/\.tex$/i.test(dest)&&fs.existsSync(dest+'.tex'))
+        throw Error('选章目标已有同名 .tex 文件，请使用其他名称');
       const implicit=/\.tex$/i.test(source)&&!/\.tex$/i.test(name);
       const short=path.basename(dest,path.extname(dest));
-      const shadowed=command==='input'&&chapters.has(key(path.join(path.dirname(dest),short)));
+      const shadowed=chapters.has(key(path.join(path.dirname(dest),short)));
       return name.slice(0,name.lastIndexOf('/')+1)+(implicit&&!shadowed?short:path.basename(dest));
     });
     if(next!==text)changes.push({file,before,after:Buffer.from(next)});

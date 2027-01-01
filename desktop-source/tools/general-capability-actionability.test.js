@@ -564,6 +564,46 @@ function receiptWorkspace(t) {
   return { dir, file, manifest, receipt, plan };
 }
 
+test('one shared model validates and associates missing and resolved inputs with every distinct question', t => {
+  const { assessMethodContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
+  const { dir, file, plan } = receiptWorkspace(t);
+  const model = '求解/model-plan.json';
+  plan([]);
+  const base = JSON.parse(fs.readFileSync(path.join(dir, model))).models[0];
+  fs.unlinkSync(path.join(dir, '题目/problem-spec.json'));
+  const need = { id: 'annual', description: '气象年报', status: 'MISSING', blocking: true };
+  for (const question of [undefined, '问题一']) {
+    const save = item => file(model, { models: [{ ...base, question,
+      questions: ['问题一', '第 1 问', '问题二'], inputRequirements: [item] }] });
+    save(need);
+    const missing = assessMethodContract(dir);
+    assert.deepEqual(missing.evidence.errors, []);
+    assert.deepEqual(missing.evidence.inputRequirements.map(row => row.question), ['问题一', '问题二']);
+    save({ ...need, source: '数据/input.json', status: 'RESOLVED', blocking: false });
+    const ready = assessMethodContract(dir);
+    assert.equal(ready.status, 'PASS');
+    assert.deepEqual(ready.evidence.resolvedInputs.map(row => row.question), ['问题一', '问题二']);
+    assert.equal(ready.evidence.dispatch.length, 1);
+  }
+});
+
+test('separate first-pass rows for one question retain each unverified source in either order', t => {
+  const { assessMethodContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
+  const { dir, file, receipt, plan } = receiptWorkspace(t);
+  const item = id => ({ id, description: '年报', source: id, sourceType: 'public_source',
+    acquisitionStatus: 'NETWORK_DISABLED', impact: '核对用量' });
+  const rows = ['问题1', '问题一'].map((question, i) => ({
+    question, firstPassStatus: 'FIRST_PASS_UNKNOWN', missingInputs: [item(i ? '乙' : '甲')],
+  }));
+  receipt();
+  plan([{ ...item('甲'), source: '数据/input.json', status: 'RESOLVED', blocking: false }]);
+  for (const questions of [rows, rows.slice().reverse(), [...rows, rows[0]]]) {
+    file('求解/question-first-pass.json', { schemaVersion: 'modeling-v3.question-first-pass.1', questions });
+    const result = completionEligibility([assessMethodContract(dir), assessSolverReceipts(dir)], dir);
+    assert.deepEqual(result.inputBlockedGaps.flatMap(g => g.requirements.map(r => r.source)), ['乙']);
+  }
+});
+
 test('alternate names for the same question preserve missing inputs and accept only its verified receipt', t => {
   const { assessMethodContract } = require(path.join(kernel, 'src/services/modeling-v3/general-capability'));
   const { dir, file, manifest, receipt, plan } = receiptWorkspace(t);
@@ -708,6 +748,7 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
   ['gin-final', 6], ['local-path', 6], ['local-draft', 6], ['use-box', 6], ['use-save-box', 6],
   ['env-draft', 6], ['env-off', 0], ['demo-off', 0], ['repeat', 6],
   ['box-hide', 0], ['box-keep', 6], ['savebox-hidden', 0], ['savebox-used', 6], ['lrbox-hidden', 0], ['lrbox-used', 6],
+  ['selection-file', 0], ['bare-save', 0], ['bare-use', 6], ['bare-lrbox', 0], ['consume-box', 0], ['copy-box', 6],
   ['child-end', 6], ['nested', 6], ['graphics-dir', 6], ['jpeg', 6], ['dotted', 6], ['double-option', 6], ['continued-input', 6]]) {
   test('active manuscript counts the displayed charts for ' + name, async t => {
     const sharp = require(path.join(kernel, 'node_modules/sharp'));
@@ -735,6 +776,19 @@ for (const [name, expected] of [['hidden', 0], ['chapter', 6], ['spaced', 6], ['
     let body = all;
     if (name === 'graphics-dir') preamble = '\\graphicspath{{other/}{../求解/问题一/图片/}}\n';
     if (name === 'double-option') body = all.replaceAll('[width=25pt]', '[0,0][64,64]');
+    if (name === 'selection-file') {
+      fs.writeFileSync(path.join(dir, '论文/options.tex'), '\\includeonly{kept}');
+      fs.writeFileSync(path.join(dir, '论文/omitted.tex'), all);
+      preamble = '\\input{options}\n';
+      body = '\\include{omitted}';
+    }
+    if (name === 'bare-save') body = '\\savebox\\store{' + all + '}';
+    if (name === 'bare-use') body = '\\sbox{\\store}{' + all + '}\\usebox\\store';
+    if (name === 'bare-lrbox') body = '\\begin{lrbox}\\store ' + all + '\\end{lrbox}';
+    if (name === 'consume-box' || name === 'copy-box') {
+      const command = name === 'consume-box' ? '\\box0' : '\\copy0';
+      body = '\\setbox0=\\hbox{' + all + '}\\setbox1=\\hbox{' + command + '}\\box0';
+    }
     if (name === 'child-end') {
       fs.writeFileSync(path.join(dir, '论文/last.tex'), all + '\\end{document}');
       body = '\\input{last}\\iffalse';

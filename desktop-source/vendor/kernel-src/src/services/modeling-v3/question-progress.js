@@ -77,8 +77,13 @@ function questionKey(value) {
 }
 
 function modelQuestionLabels(model) {
-  return [model?.question, ...(Array.isArray(model?.questions) ? model.questions : [])]
-    .filter(id => typeof id === 'string' && id.trim()).map(id => id.trim());
+  const labels = new Map();
+  for (const id of [model?.question, ...(Array.isArray(model?.questions) ? model.questions : [])]) {
+    if (typeof id !== 'string' || !id.trim()) continue;
+    const key = questionKey(id);
+    if (!labels.has(key)) labels.set(key, id.trim());
+  }
+  return [...labels.values()];
 }
 
 function modelQuestions(model) {
@@ -116,13 +121,13 @@ function resolveQuestionDirectory(question, index, directories, declaredDirector
   return directories.find(name => questionDirectoryOrder(name) === order) || preferred;
 }
 
-function appendQuestionEntries(target, questions, directories, declaredDirectories, startIndex = 0) {
+function appendQuestionEntries(target, questions, directories, declaredDirectories) {
   const seen = new Set(target.map(item => questionKey(item.question)));
-  questions.forEach((question, offset) => {
+  questions.forEach(question => {
     const label = String(question || '').trim();
     const key = questionKey(label);
     if (!label || seen.has(key)) return;
-    const index = startIndex + offset + 1;
+    const index = target.length + 1;
     target.push({
       question: label,
       questionDirectory: resolveQuestionDirectory(label, index, directories, declaredDirectories[index - 1]),
@@ -193,7 +198,7 @@ function expectedQuestionEntries(workDir) {
     appendQuestionEntries(entries, labels, directories, declaredQuestionLabels);
   }
   const remaining = entries.length ? additionalQuestionLabels(entries) : allQuestionLabels;
-  appendQuestionEntries(entries, remaining, directories, declaredQuestionLabels, entries.length);
+  appendQuestionEntries(entries, remaining, directories, declaredQuestionLabels);
   return sortQuestionEntries(entries);
 }
 
@@ -223,7 +228,9 @@ function recordMap(state) {
   const map = new Map();
   for (const record of records) {
     const question = questionKey(record?.question);
-    if (question && !map.has(question)) map.set(question, record);
+    if (!question) continue;
+    if (!map.has(question)) map.set(question, []);
+    map.get(question).push(record);
   }
   return map;
 }
@@ -383,10 +390,22 @@ function assessQuestionFirstPass(workDir) {
   const state = candidateState?.schemaVersion === SCHEMA_VERSION ? candidateState : null;
   const records = recordMap(state);
   const questions = expected.map(item => {
-    const record = records.get(questionKey(item.question));
-    return record
-      ? validateRecord(workDir, item.question, item.questionDirectory, record)
-      : inferFirstPass(workDir, item.question, item.questionDirectory);
+    const rows = records.get(questionKey(item.question));
+    if (!rows) return inferFirstPass(workDir, item.question, item.questionDirectory);
+    const results = rows.map(row => validateRecord(workDir, item.question, item.questionDirectory, row));
+    const first = results[0];
+    if (results.length === 1) return first;
+    if (results.some(row => row.firstPassStatus !== first.firstPassStatus)) {
+      return { ...item, firstPassStatus: 'PENDING', reason: 'FIRST_PASS_RECORD_CONFLICT' };
+    }
+    if (!first.missingInputs) return first;
+    const inputs = new Map();
+    for (const input of results.flatMap(row => row.missingInputs)) {
+      const key = [input.sourceType, input.id, input.source || input.neededSource || input.sourceReference,
+        input.description || input.name || input.material];
+      inputs.set(JSON.stringify(key), input);
+    }
+    return { ...first, missingInputs: [...inputs.values()] };
   });
   const pending = questions.filter(item => item.firstPassStatus === 'PENDING');
   const complete = expected.length > 0 && pending.length === 0;
@@ -409,6 +428,7 @@ module.exports = {
   FIRST_PASS_STATUSES,
   expectedQuestions,
   expectedQuestionEntries,
+  modelQuestionLabels,
   modelQuestions,
   questionKey,
   solverExitCode,

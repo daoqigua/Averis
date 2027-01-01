@@ -16,18 +16,18 @@ _TOKENS = re.compile(
     r'|\\verb(?![a-zA-Z])\*?\s*(?P<sep>\S)[^\r\n]*?(?P=sep)'
     r'|\\end(?:\s|%[^\n]*\n)*\{document\}|\\input(?=[%"])'
     r'|\\(?:iftrue|iffalse|else|fi|endinput)(?![a-zA-Z@])|\\.|%[^\n]*(?:\n[ \t]*)?', re.S)
+_BOX = r'(?:\{[^}]+\}|\\[a-zA-Z@]+)'
 _REFERENCES = re.compile(
-    r'\\\\|\\end\s*\{document\}'
+    r'\\\\'
     r'|\\(?:documentclass|usepackage)\s*\[(?P<options>[^]]*)\]\s*\{(?P<package>[^}]+)\}'
     r'|\\graphicspath\s*\{(?P<paths>(?:\s*\{[^{}]*\})*\s*)\}'
     r'|\\setkeys\s*\{Gin\}\s*\{(?P<gin>[^}]*)\}'
     r'|(?P<hidden>\\[hv]?phantom)\s*\{'
-    r'|\\(?:sbox|savebox)\s*\{(?P<save>[^}]+)\}\s*(?:\[[^]]*\]\s*){0,2}\{'
-    r'|\\begin\s*\{lrbox\}\s*\{(?P<lrbox>[^}]+)\}|\\setbox\s*(?P<set>\d+)\s*=?\s*\\[hv]box\s*\{'
-    r'|\\usebox\s*\{(?P<use>[^}]+)\}|\\(?:box|copy)\s*(?P<show>\d+)'
+    r'|\\(?:sbox|savebox)\s*(?P<save>' + _BOX + r')\s*(?:\[[^]]*\]\s*){0,2}\{'
+    r'|\\begin\s*\{lrbox\}\s*(?P<lrbox>' + _BOX + r')|\\setbox\s*(?P<set>\d+)\s*=?\s*\\[hv]box\s*\{'
+    r'|\\usebox\s*(?P<use>' + _BOX + r')|\\(?:box|copy)\s*(?P<show>\d+)'
     r'|\\[{}]|(?P<open>\{|\\begingroup\b|\\begin\s*\{[^}]+\})|(?P<close>\}|\\endgroup\b|\\end\s*\{[^}]+\})'
-    r'|\\includegraphics\*?\s*(?P<args>(?:\[[^]]*\]\s*){0,2})\{(?P<figure>[^}]+)\}'
-    r'|\\(?:input|include)\s*\{(?P<chapter>[^}]+)\}|\\input\s+(?P<unbraced>"[^"\n]+"|[^\s{}\\"]+)')
+    r'|\\includegraphics\*?\s*(?P<args>(?:\[[^]]*\]\s*){0,2})\{(?P<figure>[^}]+)\}')
 
 
 def draft_mode(options, default):
@@ -104,130 +104,157 @@ def figure_path(folder, graphics_dirs, name, root=None):
     return (folder / name).resolve()
 
 
-def resolve_graphics(preamble, body, folder):
-    """Expand image paths for Word after chapter expansion, before converting TeX to Pandoc."""
-    folder = Path(folder)
-    directories, groups = [], []
+_CHAPTERS = re.compile(
+    r'\\\\|\\end\{document\}|\\(?:input|include)\s*\{([^}]+)\}|\\input\s+("[^"\n]+"|[^\s{}\\"]+)')
 
-    def replace(match):
-        nonlocal directories
-        if match['open'] or match['save'] or match['lrbox'] or match['set']:
-            groups.append(directories)
-        elif match['close'] and groups:
-            directories = groups.pop()
-        elif match['paths'] is not None:
-            directories = graphics_paths(folder, match['paths'])
-            return ''
-        elif match['figure']:
-            name = match['figure'].strip().strip('"\'')
-            source = figure_path(folder, directories, name)
-            return r'\includegraphics{' + source.as_posix() + '}'
-        return match[0]
 
-    _REFERENCES.sub(replace, preamble)
-    return _REFERENCES.sub(replace, body)
+def expand_chapters(main_tex, folder, *, root=None, literal=None):
+    """Expand static inputs in source order. An audit collects missing files, a Word export stops."""
+    strict = root is None
+    boundary = folder if strict else root
+    files, missing = set(), []
+    selected, ended = None, False
+
+    def prepare(text):
+        if '\x00' in text:
+            raise ValueError('论文中含有无效空字符')
+        return active_source(text, literal)
+
+    def expand(text, unfinished, stack=()):
+        nonlocal ended
+        parts, start = [], 0
+        for match in _CHAPTERS.finditer(text):
+            if match[0] == r'\\':
+                continue
+            parts.append(text[start:match.start()])
+            start = match.end()
+            if match[0] == r'\end{document}':
+                ended = True
+                break
+            name = (match[1] or match[2]).strip()
+            if match[0].startswith(r'\input') and name.startswith('"') and name.endswith('"'):
+                name = name[1:-1]
+            if selected is not None and match[0].startswith(r'\include') and name.removesuffix('.tex') not in selected:
+                continue
+            file = (folder / name).resolve()
+            if not name.endswith('.tex') and not file.is_file():
+                file = (folder / (name + '.tex')).resolve()
+            if not file.is_relative_to(boundary):
+                raise ValueError('章节超出论文目录: ' + name)
+            if file in stack:
+                raise ValueError('章节循环引用，请检查文件 ' + str(file.relative_to(boundary)))
+            if not file.is_file():
+                if strict:
+                    raise FileNotFoundError('找不到论文章节，请检查文件 ' + str(file.relative_to(folder)))
+                missing.append(str(file))
+                continue
+            files.add(file)
+            parts.append(expand(*prepare(file.read_text(encoding='utf-8-sig')), stack + (file,)))
+            if ended:
+                break
+        if not ended:
+            if unfinished:
+                raise ValueError('请检查论文中的条件分支是否完整')
+            parts.append(text[start:])
+        return ''.join(parts)
+
+    main, unfinished = prepare(main_tex)
+    begin = re.search(r'\\begin\s*\{document\}', main)
+    if not begin and strict:
+        raise ValueError('主稿缺少完整的 document 环境')
+    preamble = expand(main[:begin.start()], False) if begin else ''
+    # LaTeX compares include names before resolving them, including ./ prefixes.
+    only = re.findall(r'\\includeonly\s*\{([^}]*)\}', preamble)
+    if only:
+        selected = {n.strip().removesuffix('.tex') for n in only[-1].split(',')}
+    body = expand(main[begin.end():] if begin else main, unfinished)
+    if not ended and strict:
+        raise ValueError('主稿缺少完整的 document 环境')
+    return preamble, body, files, missing
+
+
+def resolve_graphics(preamble, body, folder, root=None):
+    """Resolve a stored box once, then emit its contents in each place it is used."""
+    word = root is None
+    groups, boxes, directories = [], {}, []
+    draft = demo = False
+
+    def render(text):
+        nonlocal boxes, directories, draft, demo
+        output = []
+        start = 0
+        for match in _REFERENCES.finditer(text):
+            if match.start() < start:
+                continue
+            if word:
+                output.append(text[start:match.start()])
+            start = match.end()
+            token = match[0]
+            if match['hidden']:
+                start = group_end(text, start)
+                continue
+            store = match['save'] or match['lrbox'] or match['set']
+            if store or match['open']:
+                groups.append((draft, directories, boxes.copy(), store, output))
+                if store:
+                    output = []
+                    continue
+            elif match['close'] and groups:
+                draft, directories, boxes, store, outer = groups.pop()
+                if store:
+                    boxes[store.strip('{} \t\n')] = output
+                    output = outer
+                    continue
+            elif match['paths'] is not None:
+                directories = graphics_paths(folder, match['paths'])
+                continue
+            elif match['gin'] is not None:
+                draft = draft_mode(match['gin'], draft)
+            elif match['options'] is not None:
+                if token.startswith(r'\documentclass') or re.search(r'\b(?:graphics|graphicx)\b', match['package']):
+                    demo = demo or any(opt.strip() == 'demo' for opt in match['options'].split(','))
+                    draft = draft_mode(match['options'], draft)
+            elif match['use'] or match['show']:
+                contents = boxes.get((match['use'] or match['show']).strip('{} \t\n'))
+                if contents is not None:
+                    output.extend(contents)
+                    # \box consumes the register even within another group. \copy leaves it intact.
+                    if token.startswith(r'\box'):
+                        contents.clear()
+                continue
+            elif match['figure']:
+                if not word and (demo or draft_mode(match['args'].strip(' []\n\t'), draft)):
+                    continue
+                name = match['figure'].strip().strip('"\'')
+                source = figure_path(folder, directories, name, root)
+                output.append(r'\includegraphics{' + source.as_posix() + '}' if word else source)
+                continue
+            if word:
+                output.append(token)
+        if word:
+            output.append(text[start:])
+        return output
+
+    render(preamble)
+    result = render(body)
+    return ''.join(result) if word else set(result)
 
 
 def active_tex(root, main):
     root = Path(root).resolve()
     main = (root / main).resolve()
-    visited, figures, texts, missing = set(), set(), [], []
-    selected = None
-    draft = demo = False
-    graphics_dirs = []
-    groups, boxes = [], {}
-    target = figures
-
-    def walk(file, in_body=True, stack=()):
-        nonlocal selected, draft, demo, graphics_dirs, target, boxes
-        file = file.resolve()
-        file.relative_to(root)
-        # Only the active include chain is recursive. A later input may use different graphics settings.
-        if file in stack:
-            return
-        visited.add(file)
-        if not file.is_file():
+    main.relative_to(root)
+    preamble, body, files, missing = expand_chapters(main.read_text(encoding='utf-8-sig'), main.parent, root=root)
+    files.add(main)
+    figures = resolve_graphics(preamble, body, main.parent, root)
+    for file in figures:
+        if not file.is_relative_to(root):
             missing.append(str(file))
-            return
-        text, unfinished = active_source(file.read_text(encoding='utf-8-sig'))
-        body_start = 0
-        if file == main:
-            begin = re.search(r'\\begin\s*\{document\}', text)
-            body_start = begin.end() if begin else 0
-            only = re.findall(r'\\includeonly\s*\{([^}]*)\}', text[:body_start])
-            if only:
-                selected = {name.strip().removesuffix('.tex') for name in only[-1].split(',')}
-        skip_to = 0
-        for match in _REFERENCES.finditer(text):
-            if match.start() < skip_to:
-                continue
-            if match['hidden']:
-                skip_to = group_end(text, match.end())
-                continue
-            # Resolve images when a box is built, count them only when it is used.
-            store = match['save'] or match['lrbox'] or match['set']
-            if store or match['open']:
-                groups.append((draft, graphics_dirs, target, store, boxes.copy()))
-                if store:
-                    target = set()
-                continue
-            if match['close']:
-                if groups:
-                    contents = target
-                    draft, graphics_dirs, target, store, boxes = groups.pop()
-                    if store:
-                        boxes[store.strip()] = contents
-                continue
-            if match['paths'] is not None:
-                graphics_dirs = graphics_paths(main.parent, match['paths'])
-                continue
-            if match['gin'] is not None:
-                draft = draft_mode(match['gin'], draft)
-                continue
-            if match['options'] is not None:
-                if match[0].startswith(r'\documentclass') or re.search(r'\b(?:graphics|graphicx)\b', match['package']):
-                    demo = demo or any(opt.strip() == 'demo' for opt in match['options'].split(','))
-                    draft = draft_mode(match['options'], draft)
-                continue
-            if match[0] in (r'\\', r'\{', r'\}'):
-                continue
-            if match[0].startswith(r'\end'):
-                texts.append(text[:match.start()])
-                return True
-            visible = target is not figures or (in_body and match.start() >= body_start)
-            use = match['use'] or match['show']
-            if use:
-                if visible:
-                    target.update(boxes.get(use.strip(), ()))
-                continue
-            if match['figure']:
-                if not visible or demo or draft_mode(match['args'].strip(' []\n\t'), draft):
-                    continue
-                p = figure_path(main.parent, graphics_dirs, match['figure'].strip().strip('"'), root)
-                if p.is_relative_to(root):
-                    target.add(p)
-                else:
-                    missing.append(str(p))
-                continue
-            name = (match['chapter'] or match['unbraced']).strip().strip('"')
-            if selected is not None and match[0].startswith(r'\include') and name.removesuffix('.tex') not in selected:
-                continue
-            chapter = main.parent / name
-            if not name.endswith('.tex') and not chapter.is_file():
-                chapter = Path(str(chapter) + '.tex')
-            if walk(chapter, visible, stack + (file,)):
-                texts.append(text[:match.start()])
-                return True
-        if unfinished:
-            raise ValueError('请检查论文中的条件分支是否完整')
-        texts.append(text)
-
-    walk(main)
-    text = '\n'.join(texts)
+    text = preamble + '\n' + body
     labels = set(re.findall(r'\\label\{([^}]+)\}', text))
     refs = set(re.findall(r'\\(?:ref|eqref|autoref)\{([^}]+)\}', text))
-    return {'text': text, 'figures': sorted(map(str, figures)), 'missingIncludes': missing,
-            'missingLabels': sorted(refs-labels), 'labels': sorted(labels), 'files': sorted(map(str, visited))}
+    return {'text': text, 'figures': sorted(str(p) for p in figures if p.is_relative_to(root)), 'missingIncludes': missing,
+            'missingLabels': sorted(refs-labels), 'labels': sorted(labels), 'files': sorted(map(str, files))}
 
 def review(root,payload):
     from modeling_checks import source_path,resolve_source

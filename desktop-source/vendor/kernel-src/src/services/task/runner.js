@@ -1256,7 +1256,12 @@ function createRunner(ctx) {
           }
         }
         const agentMissingItems = !isModify && !isDiscussion && completionStatus !== 'TEAM_REVIEW_PENDING'
-          ? requestedMaterial.filter(item => !describedMaterials.has(materialLabel(item))) : [];
+          ? requestedMaterial.filter(item => {
+            const label = materialLabel(item);
+            if (describedMaterials.has(label)) return false;
+            describedMaterials.add(label);
+            return true;
+          }) : [];
         const blockedReason = [
           agentMissingItems.length ? 'Agent 请求补充材料：' + agentMissingItems.join('、') : '',
           preFinishBaseIncomplete === missingPdf ? missingPdf : preFinishBaseIncomplete ? '基础交付缺失：' + preFinishBaseIncomplete : '',

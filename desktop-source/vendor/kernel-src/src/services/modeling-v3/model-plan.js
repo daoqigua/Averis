@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { dispatchModelPlan, createLocalProfessionalSolverRegistry } = require('./solver-registry');
+const { modelQuestionLabels } = require('./question-progress');
 
 const MODEL_PLAN_FILE = 'model-plan.json';
 
@@ -21,14 +22,19 @@ function emptyResult(reason, errors = [reason]) {
 function validateModelPlan(raw, options = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyResult('MODEL_PLAN_NOT_OBJECT');
   if (!Array.isArray(raw.models) || raw.models.length === 0) return emptyResult('MODEL_PLAN_EMPTY');
-  const dispatch = dispatchModelPlan(raw, {
+  // Dispatch a shared model once. Keep the full list for question-level checks.
+  const models = raw.models.map(model => {
+    if (!model || typeof model !== 'object') return model;
+    return { ...model, question: modelQuestionLabels(model)[0] };
+  });
+  const dispatch = dispatchModelPlan({ ...raw, models }, {
     registry: options.registry || createLocalProfessionalSolverRegistry(),
   });
   const unsupportedModels = dispatch
     .filter(x => x.reason === 'UNSUPPORTED_MODEL_FAMILY')
     .map(x => ({ modelId: x.modelId, declaredFamily: x.declaredFamily, reason: x.reason }));
   const errors = [];
-  for (const model of raw.models) {
+  for (const model of models) {
     if (!model || typeof model !== 'object') {
       errors.push('MODEL_NOT_OBJECT');
       continue;
@@ -56,7 +62,7 @@ function validateModelPlan(raw, options = {}) {
   return {
     schemaVersion: 'modeling-v3.model-plan-report.1',
     status,
-    models: raw.models,
+    models,
     dispatch,
     unsupportedModels,
     errors: [...new Set(errors)],

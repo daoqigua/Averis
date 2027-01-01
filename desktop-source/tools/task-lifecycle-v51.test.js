@@ -169,6 +169,21 @@ test('the final material request keeps all sources within the visible answer bud
   assert.equal(tracker.oversizedRequest(), false);
 });
 
+test('an emoji split across chunks costs exactly four UTF-8 bytes at the material limit', () => {
+  const tracker = patch.createNeedsDataTracker();
+  const marker = 'AVERIS_NEEDS_DATA_V1\n{"version":1,"missingItems":["🌍年报"]}';
+  for (const length of [8190, 8191, 8192, 8193]) {
+    const reply = marker + ' '.repeat(length - Buffer.byteLength(marker));
+    for (const offset of [0, 1, 2]) {
+      tracker.startAssistantTurn();
+      const cut = reply.indexOf('🌍') + offset;
+      for (const part of [reply.slice(0, cut), reply.slice(cut)]) tracker.appendStreamText('text', part);
+      assert.equal(tracker.oversizedRequest(), length > 8192);
+      assert.deepEqual(tracker.parseFinal(), length > 8192 ? null : ['🌍年报']);
+    }
+  }
+});
+
 function launchHandler() {
   const kernel = makeKernelFixture();
   patch.install(kernel);

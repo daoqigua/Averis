@@ -136,41 +136,22 @@ ${pandocAnchor}`;
   if (hasMainPatch && source.includes('  const paperLang = getPaperLanguage(projectPath, mainTex);')) {
     source = source.replace('  const paperLang = getPaperLanguage(projectPath, mainTex);\n', '');
   }
+  // The incremental build can also start from the previously patched image copier.
+  const imageCopy = source.replace(/\r\n/g, '\n').match(/(?:\/\/ averis-word-images-v1:[^\n]*\n)?function copyImagesForPandoc\(mergedTex, workDir, paperDir\) \{[\s\S]*?\n\}/);
+  if (!imageCopy) throw new Error('Word 补丁锚点缺失：copyImagesForPandoc');
   return apply(source, 'word-export.js', [
     [languageBefore, localizedLanguage],
     [selectionBefore, selectionAfter],
     [envBefore, "  env.AVERIS_WORD_MAIN_TEX = mainTex;\n  env.AVERIS_WORD_LANG = paperLang;\n  env.PYTHONUTF8 = '1';"],
-    [String.raw`function copyImagesForPandoc(mergedTex, workDir, paperDir) {
-  const crypto = require('crypto');
-  try {
-    let tex = fs.readFileSync(mergedTex, 'utf-8');
-    const imgDir = path.join(workDir, '图片', '外引');
-    fs.mkdirSync(imgDir, { recursive: true });
-    const re = /\\includegraphics(\[[^\]]*\])?\{([^}]+)\}/g;
-    tex = tex.replace(re, function(m, opt, rel) {
-      rel = String(rel).trim().replace(/^["']|["']$/g, '');   // 剥掉外围引号
-      const src = path.isAbsolute(rel) ? rel : path.resolve(paperDir, rel);
-      if (!fs.existsSync(src)) return m;   // 找不到的原样保留，pandoc 会提示
-      try {
-        const hash = crypto.createHash('md5').update(src + fs.statSync(src).mtimeMs).digest('hex').slice(0, 8);
-        const ext = path.extname(src) || '.png';
-        const name = 'img_' + hash + ext;
-        const dst = path.join(imgDir, name);
-        if (!fs.existsSync(dst)) fs.copyFileSync(src, dst);
-        return '\\includegraphics' + (opt || '') + '{' + dst.replace(/\\/g, '/') + '}';
-      } catch (_) { return m; }
-    });
-    fs.writeFileSync(mergedTex, tex, 'utf-8');
-  } catch (_) {}
-}`, String.raw`// averis-word-images-v1: unresolved images must fail the export, not disappear silently.
+    [imageCopy[0], String.raw`// averis-word-images-v1: unresolved images must fail the export, not disappear silently.
 function copyImagesForPandoc(mergedTex, workDir, paperDir) {
   const crypto = require('crypto');
   const issues = [];
   let tex = fs.readFileSync(mergedTex, 'utf-8');
-  const imgDir = path.join(workDir, '图片', '外引');
-  fs.mkdirSync(imgDir, { recursive: true });
-  const re = /\\includegraphics(\[[^\]]*\])?\{([^}]+)\}/g;
-  tex = tex.replace(re, function(m, opt, rel) {
+  // The merged source has restored examples. Only copy images outside literal text.
+  const re = /\\verb(?![a-zA-Z])\*?(\S)[^\r\n]*?\1|\\begin\{(verbatim|Verbatim|lstlisting|minted)\}[\s\S]*?\\end\{\2\}|\\includegraphics(\[[^\]]*\])?\{([^}]+)\}/g;
+  tex = tex.replace(re, function(m, sep, env, opt, rel) {
+    if (!rel) return m;
     rel = String(rel).trim().replace(/^["']|["']$/g, '');   // 剥掉外围引号
     const src = path.isAbsolute(rel) ? rel : path.resolve(paperDir, rel);
     try {
@@ -182,9 +163,10 @@ function copyImagesForPandoc(mergedTex, workDir, paperDir) {
       const hash = crypto.createHash('md5').update(src + stat.mtimeMs).digest('hex').slice(0, 8);
       const ext = path.extname(src) || '.png';
       const name = 'img_' + hash + ext;
-      const dst = path.join(imgDir, name);
+      // Pandoc uses its input path as the image description in the DOCX.
+      const dst = path.join(workDir, name);
       if (!fs.existsSync(dst)) fs.copyFileSync(src, dst);
-      return '\\includegraphics' + (opt || '') + '{' + dst.replace(/\\/g, '/') + '}';
+      return '\\includegraphics' + (opt || '') + '{' + name + '}';
     } catch (e) {
       const reason = e.code === 'ENOENT'
         ? '源文件不存在：' + src

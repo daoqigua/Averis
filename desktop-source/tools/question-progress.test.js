@@ -712,6 +712,16 @@ test('a repair can replace the current receipt without rewriting first-pass hist
   assert.equal(JSON.parse(fs.readFileSync(state)).questions[0].firstPassStatus, 'FIRST_PASS_FAIL');
 });
 
+test('repeated custom model labels do not advance the fallback directory index', t => {
+  const dir = makeWorkspace([]);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const label of ['问题一', '问题二']) fs.mkdirSync(path.join(dir, '求解', label), { recursive: true });
+  writeJson(path.join(dir, '求解/model-plan.json'), { models: ['A', 'A', 'B'].map(question => ({ question })) });
+  assert.deepEqual(assessQuestionFirstPass(dir).questions.map(q => [q.question, q.questionDirectory]), [
+    ['A', '问题一'], ['B', '问题二'],
+  ]);
+});
+
 test('a multi-question model supplies each first-pass entry once when the spec has no questions', t => {
   const dir = makeWorkspace([]);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

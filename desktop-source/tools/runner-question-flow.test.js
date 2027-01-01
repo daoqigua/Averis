@@ -631,6 +631,21 @@ test('resuming and completing a solve clear previous material requests on disk',
   assert.equal(read().missingItems, undefined);
 });
 
+test('marker-only material requests deduplicate question aliases and keep distinct sources and questions', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-marker-labels-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  prepareWorkspace(dir, { '问题一': 'FIRST_PASS_PASS', '问题二': 'FIRST_PASS_PASS' });
+  const items = ['问题1：年报', '问题一：年报', '第 1 问 · 年报', '问题二：年报', '问题一 · 年报 · 乙市'];
+  const fixture = createRunnerFixture(dir, () => {
+    const messages = materialMessages();
+    const block = messages[1].message.content[0];
+    block.text = block.text.replace('["统计年鉴"]', JSON.stringify(items));
+    return messages;
+  }, () => makeEvidence(), true);
+  await fixture.run();
+  assert.deepEqual(Array.from(fixture.wsState.missingItems), [items[0], items[3], items[4]]);
+});
+
 test('structured material requests replace bare duplicates and preserve other questions and items', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'averis-material-labels-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

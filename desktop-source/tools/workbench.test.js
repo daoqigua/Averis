@@ -407,6 +407,34 @@ test('renaming a chapter keeps exact filenames distinct from the implicit tex fa
   assert.equal(fs.readFileSync(main,'utf8'),'\\input{first}\\input{explicit.tex}\\input{target.tex}');
 });
 
+test('a new exact chapter name cannot capture an existing implicit tex reference',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir);
+  const before='\\input{first}\\input{second}\\input{./second}';
+  fs.writeFileSync(main,before);
+  for(const name of ['first','second.tex'])fs.writeFileSync(path.join(dir,name),name);
+  h.dispatch('fileRename',{path:h.project,relative:'论文/first',name:'second'});
+  assert.equal(fs.readFileSync(main,'utf8'),'\\input{second}\\input{second.tex}\\input{./second.tex}');
+  h.dispatch('fileUndo',{path:h.project});
+  assert.equal(fs.readFileSync(main,'utf8'),before);
+});
+
+test('selection and include follow an ltx rename without silently switching to a different chapter',t=>{
+  const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
+  fs.mkdirSync(dir);
+  const source='\\includeonly{first.ltx}\\include{first.ltx}';
+  fs.writeFileSync(main,source);
+  fs.writeFileSync(path.join(dir,'first.ltx'),'one');
+  const change=()=>h.dispatch('fileRename',{path:h.project,relative:'论文/first.ltx',name:'second.ltx'});
+  assert.equal(change().updated,1);
+  assert.equal(fs.readFileSync(main,'utf8'),source.replaceAll('first','second'));
+  h.dispatch('fileUndo',{path:h.project});
+  fs.writeFileSync(path.join(dir,'first.ltx.tex'),'two');
+  assert.throws(change,/同名/);
+  assert.equal(fs.readFileSync(main,'utf8'),source);
+  assert.ok(fs.existsSync(path.join(dir,'first.ltx')));
+});
+
 test('a comma cannot split the selection when renaming an included chapter',t=>{
   const h=harness(t),dir=path.join(h.project,'论文'),main=path.join(dir,'report.tex');
   fs.mkdirSync(dir);
